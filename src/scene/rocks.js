@@ -1,10 +1,10 @@
 // Weathered limestone in the Seiryu/Ryuoh family: plane-cut bodies, stepped bedding, fracture blocks, solution pits.
-import { Mesh, Vector3 } from 'three/webgpu';
+import { Vector3 } from 'three/webgpu';
 import { Fn, vec2, vec3, vec4, float, uv, attribute, positionWorld, cameraViewMatrix, normalWorldGeometry, mix, smoothstep, step, abs, sin, exp, length, fract, floor, min, fwidth, normalize, color, texture, max, dot } from 'three/tsl';
 import { rng, noise3, tnoise } from '../core/noise.js';
 import { tankMaterial } from '../core/material.js';
 import { WATER_Y } from '../config.js';
-import { hash, clamp01, sstep, vertexNormals, relief, eyePoint, mergeParts, proxy, fb, ridge, bakeRelief, triplanar, cellular, facets } from './meshkit.js';
+import { hash, clamp01, sstep, vertexNormals, relief, levels, eyePoint, mergeParts, placeSplit, proxy, fb, ridge, bakeRelief, triplanar, cellular, facets } from './meshkit.js';
 
 const DIP = (-12 * Math.PI) / 180; // bedding of the whole stone family
 
@@ -83,17 +83,17 @@ const SPAN = 40, FINE = 100, strata = (() => {
 
 /** The bank is three masses, split by two dark clefts: [x at mid height, lean, half width, depth]. */
 const CLEFTS = [[-7.2, -0.1, 0.42, 0.95], [-4.25, 0.07, 0.36, 0.8]];
-function cleave(p) {
+function cleave(p, mid) { // only the face towards the water is cut
   let most = 0;
   CLEFTS.forEach(([x, lean, half, depth], i) => {
     const d = Math.abs(p.x - x - lean * (p.y - 3.5) - 0.5 * (noise3(p.y * 0.8, i * 9, 2) - 0.5) - 0.14 * (noise3(p.y * 3.1, i * 9, 5) - 0.5));
-    const m = 1 - sstep(half * 0.55, half, d); p.z -= m * depth; most = Math.max(most, m);
+    const m = (1 - sstep(half * 0.55, half, d)) * sstep(-0.25, 0.25, p.z - mid); p.z -= m * depth; most = Math.max(most, m);
   });
   return most;
 }
 
 /** h half size; place(v) maps local to world in place. Returns a mesh part with shader attributes. */
-export function makeRock({ h, seed, res, q, c, ground, fill = 0.72, cave = null, big = true, mass = null, tone = hash(seed, 9), wetAt = null }) {
+export function makeRock({ h, seed, res, q, c, ground, fill = 0.72, cave = null, big = true, mass = null, tone = hash(seed, 9), wetAt = null, buried }) {
   const n = h.map((v) => Math.max(3, Math.round((2 * v) / res)));
   const { v, idx } = boxGrid(...n), nv = v.length / 3;
   const planes = cutPlanes(seed, fill);
@@ -161,7 +161,7 @@ export function makeRock({ h, seed, res, q, c, ground, fill = 0.72, cave = null,
       const e = ((p.x - cave.c[0]) / cave.r[0]) ** 2 + ((p.y - cave.c[1]) / cave.r[1]) ** 2 + wob2;
       if (e < 1 && p.z > cave.c[2] - cave.r[2] - 0.6) p.z = Math.min(p.z, cave.c[2] + 0.2 - (cave.r[2] + 0.2) * Math.pow(1 - e, 0.35) + 0.3 * (noise3(p.x * 3, p.y * 3, 8) - 0.5));
     }
-    if (mass !== null) cleft[i] = cleave(p);
+    if (mass !== null) cleft[i] = cleave(p, c.z);
     pos[i * 3] = press(p.x, 11.97, tone); pos[i * 3 + 1] = Math.max(0.03, p.y); pos[i * 3 + 2] = press(p.z, 4.47, tone);
   }
   const nrm = vertexNormals(pos, idx), cv = relief(pos, nrm, idx, big ? 9 : 3);
@@ -170,7 +170,7 @@ export function makeRock({ h, seed, res, q, c, ground, fill = 0.72, cave = null,
     B[i * 4 + 2] = pos[i * 3 + 1] - ground(pos[i * 3], pos[i * 3 + 2]);
     B[i * 4 + 3] = big ? 1 + (wetAt ? wetAt(pos[i * 3], pos[i * 3 + 1], pos[i * 3 + 2]) : 0) : 0;
   }
-  return { pos, nrm, idx, attrs: { aA: A, aB: B } };
+  return levels({ pos, nrm, idx, attrs: { aA: A, aB: B } }, Math.min(...h), buried);
 }
 const wob = (x, y, z) => noise3(x * 1.7, y * 1.7, z * 1.7) - 0.5;
 
@@ -232,7 +232,7 @@ function rockMaterial(renderer) {
   const dry = smoothstep(0.24, 0.46, y.sub(WATER_Y).add(rag.mul(0.22))).toVar();
   // The water film: whole at the waterline and under a seep, then torn into patches by dry islands, always broken by open pores.
   const above = smoothstep(0.0, 0.04, y.sub(WATER_Y)).toVar(), reach = max(smoothstep(0.75, 0.05, y.sub(WATER_Y)), run).toVar();
-  const film = above.mul(smoothstep(0.38, 0.6, reach.add(t3.extra.sub(0.5).mul(0.55)).add(t1.extra.sub(0.5).mul(0.35)).sub(h.sub(0.45).mul(0.3)))).toVar();
+  const film = above.mul(smoothstep(0.38, 0.6, reach.add(t3.extra.sub(0.5).mul(0.7)).add(t1.extra.sub(0.5).mul(0.8)).sub(h.sub(0.45).mul(0.5)))).toVar();
   const pores = smoothstep(0.3, 0.44, t2.h.add(t4.h.sub(0.5).mul(micro).mul(0.25))).toVar();
   // Thin laminae: a one-dimensional stack of bed colours read along the bedding coordinate.
   const lam = texture(tile).sample(vec2(0.31, q.y.mul(0.42).add(t3.h.mul(0.05)))).level(1).w.add(p1.y.mul(p1.x.oneMinus()).sub(0.5).mul(0.3).mul(flank).mul(big));
@@ -266,7 +266,7 @@ function rockMaterial(renderer) {
   const rim = y.sub(WATER_Y).add(rag.mul(0.22));
   c = mix(c, color(0x1d1c14).mul(h.add(0.3)), smoothstep(-0.1, 0.02, rim).mul(smoothstep(0.42, 0.24, rim)).mul(0.86));
   c = mix(c, color(0xb5b0a0), smoothstep(0.045, 0.0, abs(rim.sub(0.4))).mul(smoothstep(0.45, 0.65, t1.extra)).mul(0.4));
-  c = c.mul(film.mul(-0.42).add(1)); // wet stone is darker
+  c = c.mul(film.mul(-0.5).add(1)); // wet stone is darker
   // Lichen crusts on dry stone.
   c = mix(c, color(0x9aa088).mul(h.mul(0.6).add(0.5)), dry.mul(film.oneMinus()).mul(smoothstep(0.64, 0.69, t3.h.add(t2.extra.sub(0.5).mul(0.35)))).mul(0.4));
   // Grit thrown up against the foot.
@@ -283,21 +283,20 @@ function rockMaterial(renderer) {
   const rough = mix(mix(float(0.93), 0.46, polish), 0.34, vein.mul(0.6)).add(t4.h.sub(0.5).mul(micro).mul(0.22));
   const m = tankMaterial({
     name: 'rock', solid: true, color: c.mul(spark.mul(1.2).add(1)).max(0.004), normal: gN, ao,
-    roughness: mix(mix(rough, rough.mul(0.8), wet), 0.16, spark).clamp(0.1, 1), specular: mix(mix(float(0.45), 0.8, polish), 1, max(spark, film)),
-    clearcoat: film.mul(pores), clearcoatRoughness: mix(float(0.09), 0.3, t1.h),
+    roughness: mix(mix(rough, rough.mul(0.8), wet).add(film.mul(0.15)), 0.16, spark).clamp(0.1, 1), specular: mix(mix(float(0.45), 0.8, polish).mul(film.mul(-0.6).add(1)), 1, spark),
+    clearcoat: film.mul(pores).mul(0.8), clearcoatRoughness: mix(float(0.1), 0.38, smoothstep(0.25, 0.7, t1.h.add(t2.extra.sub(0.5).mul(0.6)))),
   });
   // Water rounds off what it covers: the film follows the stone, not its grain.
-  m.clearcoatNormalNode = normalize(cameraViewMatrix.transformDirection(normalize(mix(N, normal, 0.45))));
+  m.clearcoatNormalNode = normalize(cameraViewMatrix.transformDirection(normalize(mix(N, normal, 0.24))));
   return m;
 }
 
 export function buildRocks(world) {
   const { layout, ground, renderer } = world, r = rng(layout.seed * 97 + 3), v = new Vector3();
   const surface = (x, z) => (ground.isLand(x, z) ? ground.land(x, z) : ground.bed(x, z));
-  const rad = Math.PI / 180, wet = [], both = [];
+  const rad = Math.PI / 180, all = [];
   const add = (part, id) => {
-    let top = -9; for (let i = 1; i < part.pos.length; i += 3) top = Math.max(top, part.pos[i]);
-    (top < WATER_Y ? wet : both).push(part);
+    all.push(part);
     if (id) world.hard.push({ id, kind: 'rock', mesh: proxy(part) });
   };
   // How wet the seeps keep a point: full within 2 cm of a run, gone at 7.
@@ -318,7 +317,7 @@ export function buildRocks(world) {
     const res = Math.max(0.024, Math.min(0.062, 0.021 * Math.sqrt(area) ** 0.42 + 0.01)) * (k.id[0] === 'B' ? 1.2 : 1);
     const cave = k.id === 'R1' ? { c: [-5.5, 2.0, 0], r: [0.85, 0.6, 1.25] } : null;
     const seed = layout.seed * 100 + i * 7 + 1;
-    add(makeRock({ h, seed, res, q, c, ground: surface, fill: bank ? 0.76 : 0.68, cave, mass, wetAt, tone: k.id[0] === 'B' ? 1 + hash(i, 5) * 0.5 : mass === null ? undefined : [0.24, 0.72, 0.4][mass] }), k.id);
+    add(makeRock({ h, seed, res, q, c, ground: surface, buried: world.buried, fill: bank ? 0.76 : 0.68, cave, mass, wetAt, tone: k.id[0] === 'B' ? 1 + hash(i, 5) * 0.5 : mass === null ? undefined : [0.24, 0.72, 0.4][mass] }), k.id);
     const planes = cutPlanes(seed, bank ? 0.76 : 0.68);
     for (let x = -h[0]; x <= h[0]; x += 0.24) for (let y = -h[1]; y <= h[1]; y += 0.24) for (let z = -h[2]; z <= h[2]; z += 0.24) {
       const m = Math.max(Math.abs(x) / h[0], Math.abs(y) / h[1], Math.abs(z) / h[2], 1e-3);
@@ -332,10 +331,10 @@ export function buildRocks(world) {
     [-3.3, 6.6, -4.0, 0.6], [-11.35, 6.75, 0.95, 0.75], [-11.3, 1.9, 1.7, 0.7], [-8.6, 1.4, 1.5, 0.6], [-6.4, 1.2, 0.6, 0.5], [-5.2, 6.75, -1.7, 0.6], [-8.9, 6.55, 0.2, 0.55]];
   // Two tall slabs set back in the joints carry the cliff behind the front stones.
   for (const [x, y, z, hx, hy, hz, i] of [[-7.7, 3.5, -0.62, 1.0, 3.1, 0.8, 0], [-9.8, 3.6, 0.25, 0.8, 3.1, 0.7, 1], [-4.75, 3.5, -2.45, 0.8, 3.1, 0.7, 2]]) {
-    add(makeRock({ h: [hx, hy, hz], seed: 3900 + i, res: 0.075, q: world.rockRotation(0.2 - i * 0.2, 0, -0.17), c: new Vector3(x, y, z), ground: surface, fill: 0.8, mass: [0, 0, 2][i], tone: 0.3 }));
+    add(makeRock({ h: [hx, hy, hz], seed: 3900 + i, res: 0.075, q: world.rockRotation(0.2 - i * 0.2, 0, -0.17), c: new Vector3(x, y, z), ground: surface, buried: world.buried, fill: 0.8, mass: [0, 0, 2][i], tone: 0.3 }));
   }
   wedge.forEach(([x, y, z, s], i) => add(makeRock({
-    h: [s * (0.8 + r() * 0.4), s * (0.5 + r() * 0.3), s * (0.6 + r() * 0.3)], seed: 4000 + i, res: 0.055, q: world.rockRotation(r() * 6, (r() - 0.5) * 0.5, -0.2 + (r() - 0.5) * 0.4), c: new Vector3(x, y, z), ground: surface, fill: 0.72,
+    h: [s * (0.8 + r() * 0.4), s * (0.5 + r() * 0.3), s * (0.6 + r() * 0.3)], seed: 4000 + i, res: 0.055, q: world.rockRotation(r() * 6, (r() - 0.5) * 0.5, -0.2 + (r() - 0.5) * 0.4), c: new Vector3(x, y, z), ground: surface, buried: world.buried, fill: 0.72,
   })));
 
   // Mixed gravel where the path sand thins out into the soil, thickest at the front pane.
@@ -343,7 +342,7 @@ export function buildRocks(world) {
     const x = 0.2 + r() * 8.4, z = 4.36 - 3.4 * r() ** 2.6, e = ground.pathEdge(x, z);
     if (Math.abs(e + 0.05) > 0.36 * (0.4 + r())) continue;
     const s = 0.02 + 0.058 * r() ** 2, y = ground.bed(x, z) + s * 0.2;
-    add(makeRock({ h: [s * (0.9 + r() * 0.4), s * 0.7, s * (0.8 + r() * 0.3)], seed: 5200 + i, res: s / 2.2, q: world.rockRotation(r() * 6.28, r() - 0.5, r() - 0.5), c: new Vector3(x, y, z), ground: surface, fill: 0.55, big: false }));
+    add(makeRock({ h: [s * (0.9 + r() * 0.4), s * 0.7, s * (0.8 + r() * 0.3)], seed: 5200 + i, res: s / 2.2, q: world.rockRotation(r() * 6.28, r() - 0.5, r() - 0.5), c: new Vector3(x, y, z), ground: surface, buried: world.buried, fill: 0.55, big: false }));
     i++;
   }
 
@@ -363,7 +362,7 @@ export function buildRocks(world) {
       const s = size(), y = ground.bed(...p) + s * 0.18;
       if (world.solid(p[0], y, p[1]) < s * 0.15) continue;
       const h = [s * (0.8 + r() * 0.5), s * (0.4 + r() * 0.35), s * (0.6 + r() * 0.4)];
-      add(makeRock({ h, seed: 9000 + t + count * 40, res: res(s), q: world.rockRotation(r() * 6.28, (r() - 0.5) * 0.7, (r() - 0.5) * 0.7), c: new Vector3(p[0], y, p[1]), ground: surface, fill: big ? 0.66 : 0.6, big: false }));
+      add(makeRock({ h, seed: 9000 + t + count * 40, res: res(s), q: world.rockRotation(r() * 6.28, (r() - 0.5) * 0.7, (r() - 0.5) * 0.7), c: new Vector3(p[0], y, p[1]), ground: surface, buried: world.buried, fill: big ? 0.66 : 0.6, big: false }));
       i++;
     }
   };
@@ -377,12 +376,10 @@ export function buildRocks(world) {
     for (let n = 1 + ((r() * 2.6) | 0); n--; i++) {
       const px = x + (r() - 0.5) * 0.3, pz = Math.min(4.3, z + (r() - 0.5) * 0.3), s = 0.022 + 0.055 * r() ** 2.4, y = ground.bed(px, pz) + s * 0.12;
       if (world.solid(px, y, pz) < s) continue;
-      add(makeRock({ h: [s * (0.9 + r() * 0.5), s * 0.62, s * (0.8 + r() * 0.3)], seed: 7000 + i * 3, res: s / 3.4, q: world.rockRotation(r() * 6.28, 0.2 * (r() - 0.5), 0.2 * (r() - 0.5)), c: new Vector3(px, y, pz), ground: surface, fill: 0.5, big: false }));
+      add(makeRock({ h: [s * (0.9 + r() * 0.5), s * 0.62, s * (0.8 + r() * 0.3)], seed: 7000 + i * 3, res: s / 3.4, q: world.rockRotation(r() * 6.28, 0.2 * (r() - 0.5), 0.2 * (r() - 0.5)), c: new Vector3(px, y, pz), ground: surface, buried: world.buried, fill: 0.5, big: false }));
     }
   }
 
   const m = rockMaterial(renderer);
-  for (const [list, where] of [[wet, 'wet'], [both, 'both']]) {
-    const mesh = new Mesh(mergeParts(list), m); mesh.name = `rocks-${where}`; world.place(mesh, where);
-  }
+  placeSplit(world, mergeParts(all), m, 'rocks');
 }

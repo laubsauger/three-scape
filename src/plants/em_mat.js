@@ -171,7 +171,7 @@ export function coatMaterial(renderer, shells) {
   const lying = n.y.greaterThan(n.x.max(n.z)), side = n.x.greaterThan(n.z);
   const tri = (t, k) => { const q = positionWorld.mul(k); return select(lying, texture(t, q.xz), select(side, texture(t, q.zy), texture(t, q.xy))); };
   // A shell is a slab, not a sheet: each pixel samples another depth of it and temporal AA blends them, which hides the steps.
-  const s = s0.add(fract(interleavedGradientNoise(screenCoordinate.xy).add(fract(U.time.mul(37.17)))).sub(0.5).mul(1 / shells).mul(select(s0.lessThan(0.01), 0, 1))).toVar();
+  const s = s0.add(fract(interleavedGradientNoise(screenCoordinate.xy).add(fract(U.time.mul(37.17)))).sub(0.5).mul(1.4 / shells).mul(select(s0.lessThan(0.01), 0, 1))).toVar();
   const big = mx_noise_float(positionWorld.mul(0.9)).toVar(), mid = mx_noise_float(positionWorld.mul(4.3)).toVar(), fine = mx_noise_float(positionWorld.mul(19)).toVar();
   const sp = A.z.add(fine.mul(0.09)).add(mid.mul(0.06)), feather = smoothstep(0.42, 0.38, sp).toVar(), hair = smoothstep(0.6, 0.65, sp).toVar();
   const tx = mix(tri(stars, 2.7), tri(flat, 1.6), feather).toVar();

@@ -5,15 +5,14 @@ import {
   Shape, Path, ExtrudeGeometry, CylinderGeometry, CapsuleGeometry, TubeGeometry, CatmullRomCurve3, CircleGeometry, PlaneGeometry, CustomBlending, AddEquation, OneFactor, SrcAlphaFactor,
 } from 'three/webgpu';
 import {
-  Fn, vec2, vec3, vec4, float, bool, attribute, uv, texture, positionWorld, positionLocal, normalLocal, normalWorldGeometry, normalView, cameraPosition, cameraViewMatrix, screenSize, cameraProjectionMatrix,
-  normalize, dot, cross, reflect, length, max, min, mix, abs, exp, sin, floor, fract, sign, select, smoothstep, fwidth, step, luminance,
+  Fn, vec2, vec3, vec4, float, bool, attribute, uv, texture, positionWorld, positionLocal, normalWorldGeometry, normalView, cameraPosition, cameraViewMatrix, screenSize, cameraProjectionMatrix,
+  normalize, dot, cross, reflect, length, max, min, mix, abs, exp, sin, floor, fract, select, smoothstep, fwidth, step, luminance,
 } from 'three/tsl';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { HALF, TANK, WATER_Y, LAYER, LAMPS, TABLE_Y } from '../config.js';
 import { U } from '../core/env.js';
 import { outsideMask, path } from '../core/optics.js';
-import { causticTexture } from '../core/medium.js';
 import { bake } from '../core/bake.js';
 import { fbm3, hash1, tnoise, tfbm } from '../core/noise.js';
 
@@ -66,15 +65,8 @@ function bakeDetail(renderer) {
 
 // ---- Light that reaches the set from the tank and the room ----
 const outOfTank = (p) => length(max(abs(p.xz).sub(vec2(HALF.x, HALF.z)), 0));
-/** Irradiance of light that came through green water and leaves the panes, with a trace of caustic movement. */
-const tankSpill = Fn(([p, n]) => {
-  const d = outOfTank(p).toVar();
-  const c = p.xz.div(vec2(TANK.w, TANK.d)).mul(vec2(1, 0.9)).add(0.5), m = fract(c.mul(vec2(0.5, 1)).mul(0.5)).mul(2).sub(1).abs();
-  const net = causticTexture.sample(vec2(m.x, m.y.mul(0.48).add(0.01))).level(0).rgb.min(4);
-  const near = exp(d.mul(-0.62)), up = n.y.max(0).mul(0.85).add(0.15);
-  const through = vec3(0.42, 0.92, 0.62);
-  return U.skyColor.mul(0.75).add(U.keyColor.mul(0.055)).mul(through).mul(near).mul(up).mul(mix(vec3(0.7), net, exp(d.mul(-0.9)).mul(0.55)));
-});
+/** Faint green light that the lit planting sends out through the panes. The direct part, with its ripples, is in the lamps (medium.js). */
+const tankSpill = Fn(([p, n]) => U.skyColor.mul(0.3).add(U.keyColor.mul(0.012)).mul(vec3(0.42, 0.92, 0.62)).mul(exp(outOfTank(p).mul(-0.62))).mul(n.y.max(0).mul(0.85).add(0.15)));
 /** Soft boxes no one sees: a wide one overhead and a tall one to the left. They draw the edges of metal and oiled wood. */
 const softBoxes = Fn(([r]) => {
   const top = smoothstep(0.15, 0.95, r.y).mul(0.5), strip = smoothstep(0.62, 0.95, dot(r, normalize(vec3(-0.75, 0.3, 0.55))));
@@ -101,6 +93,18 @@ class ClothLighting extends PhysicalLightingModel {
 class ClothMaterial extends MeshPhysicalNodeMaterial {
   static get type() { return 'StudioClothMaterial'; }
   setupLightingModel() { return new ClothLighting(this.thin); }
+}
+/** Low sun can hit a flat housing square on. Film rolls such a highlight off; here it would bloom like a second lamp. */
+class SteelLighting extends PhysicalLightingModel {
+  finish(builder) {
+    const { outgoingLight, reflectedLight } = builder.context, s = reflectedLight.directSpecular, l = luminance(s).mul(0.75);
+    outgoingLight.subAssign(s.mul(l.div(l.add(1))));
+    super.finish(builder);
+  }
+}
+class SteelMaterial extends MeshPhysicalNodeMaterial {
+  static get type() { return 'StudioSteelMaterial'; }
+  setupLightingModel() { return new SteelLighting(); }
 }
 const outside = (m, name) => { m.name = `studio ${name}`; m.maskNode = outsideMask(); m.maskShadowNode = bool(true); return m; };
 
@@ -155,17 +159,33 @@ const merge = (l) => mergeGeometries(l.map(plain));
 const M = new Matrix4();
 
 // ---- The lamps ----
-function buildFixture(world, tex) {
+function steelMaterial(tex) {
+  const V = eyeDir(), N = normalize(normalWorldGeometry), { w, d } = LAMPS.size;
+  const under = N.y.negate().max(0);
+  const steel = outside(new SteelMaterial(), 'steel');
+  const br = texture(tex.brush, uv().mul(vec2(0.35, 1.1)).add(positionWorld.x.mul(0.013))).r;
+  steel.side = DoubleSide; steel.metalnessNode = float(1); steel.roughnessNode = br.mul(0.22).add(0.25);
+  const tone = br.mul(0.24).add(0.88);
+  steel.colorNode = vec3(0.60, 0.60, 0.59).mul(tone);
+  // The inner edge of each opening catches the lamp, and the undersides see the lit water.
+  const lx = LAMPS.x.map((x) => abs(positionWorld.x.sub(x))).reduce((a, b) => min(a, b)), dy = positionWorld.y.sub(LAMPS.y);
+  const inner = smoothstep(w / 2 - 0.06, w / 2 - 0.13, lx).mul(smoothstep(d / 2 - 0.04, d / 2 - 0.12, abs(positionWorld.z.sub(LAMPS.z)))).mul(smoothstep(0.12, 0.08, dy)).mul(step(-0.1, dy));
+  const R = reflect(V, N), below = smoothstep(0.25, -0.5, R.y);
+  steel.emissiveNode = softBoxes(R).add(U.skyColor.mul(vec3(0.10, 0.095, 0.08)).add(U.keyColor.mul(0.004)).mul(below)).mul(0.36).mul(tone).mul(vec3(0.62, 0.62, 0.61))
+    .add(U.keyColor.mul(vec3(1, 0.86, 0.66)).mul(inner.mul(0.06))).add(U.keyColor.mul(vec3(0.5, 0.7, 0.55)).mul(under).mul(0.003));
+  return steel;
+}
+function buildFixture(world, tex, steel) {
   const g = new Group(), { w, h, d } = LAMPS.size, metal = [], dark = [], bowl = [], tube = [], wires = [], glass = [];
   const at = (geo, x, y, z) => geo.clone().applyMatrix4(M.makeTranslation(x, y, z));
-  const cyl = (r, len, seg = 20) => { const c = new CylinderGeometry(r, r, len, seg); return c; };
+  const cyl = (r, len, seg = 14) => { const c = new CylinderGeometry(r, r, len, seg); return c; };
 
   // One pendant around its own opening at y = 0. The body carries a lid that floats on a shadow gap, which is also the vent.
-  const o = outline(w, d, 0.34, 8), ring = 0.13, gapY = h - 0.15;
+  const o = outline(w, d, 0.34, 6), ring = 0.13, gapY = h - 0.15;
   const body = loft(rounded([[ring + 0.02, 0.1], [ring, 0.0, 0.02], [0, 0, 0.028], [0, 0.2, 0.004], [0.016, 0.204, 0.004], [0.016, 0.216, 0.004], [0, 0.22, 0.004], [0, gapY - 0.05, 0.022], [0.3, gapY - 0.05]].map((q) => [q[0], q[1], q[2]])), o);
   const lidShape = pill(Shape, w - 0.05, d - 0.05, 0.32);
-  for (const z of [-0.62, 0, 0.62]) for (let i = 0; i < 17; i++) { const s = pill(Path, 0.085, 0.46, 0.042); s.curves.forEach((c) => { for (const k of ['v1', 'v2']) if (c[k]) c[k].set(c[k].x + (i - 8) * 0.215, c[k].y + z); if (c.aX !== undefined) { c.aX += (i - 8) * 0.215; c.aY += z; } }); s.currentPoint.set(0, 0); lidShape.holes.push(s); }
-  const lid = new ExtrudeGeometry(lidShape, { depth: 0.066, bevelEnabled: true, bevelThickness: 0.017, bevelSize: 0.017, bevelSegments: 3, curveSegments: 5 }).rotateX(-Math.PI / 2);
+  for (const z of [-0.62, 0, 0.62]) for (let i = 0; i < 17; i++) { if (!z && (i === 8 || i < 2 || i > 14)) continue; const s = pill(Path, 0.085, 0.46, 0.042); s.curves.forEach((c) => { for (const k of ['v1', 'v2']) if (c[k]) c[k].set(c[k].x + (i - 8) * 0.215, c[k].y + z); if (c.aX !== undefined) { c.aX += (i - 8) * 0.215; c.aY += z; } }); s.currentPoint.set(0, 0); lidShape.holes.push(s); }
+  const lid = new ExtrudeGeometry(lidShape, { depth: 0.066, bevelEnabled: true, bevelThickness: 0.017, bevelSize: 0.017, bevelSegments: 1, curveSegments: 3 }).rotateX(-Math.PI / 2);
   const core = loft(rounded([[0.13, gapY - 0.06], [0.13, h - 0.09]]), o);
   const floorIn = new PlaneGeometry(w - 0.3, d - 0.3).rotateX(-Math.PI / 2);
   // Parabolic trough in flat facets, closed at the top.
@@ -194,7 +214,7 @@ function buildFixture(world, tex) {
     const top = ARCH.y - y - h;
     for (const s of [-1.55, 1.55]) {
       metal.push(at(cyl(0.05, 0.16), x + s, y + h + 0.075, z), at(cyl(0.028, 0.1), x + s, y + h + 0.2, z), at(cyl(0.034, 0.16), x + s, ARCH.y - ARCH.r - 0.06, z));
-      metal.push(at(cyl(ARCH.r + 0.022, 0.12, 40).rotateZ(Math.PI / 2), x + s, ARCH.y, z));
+      metal.push(at(cyl(ARCH.r + 0.022, 0.12, 24).rotateZ(Math.PI / 2), x + s, ARCH.y, z));
       wires.push(at(new CylinderGeometry(1, 1, top, 8, 1, true), x + s, y + h + top / 2, z));
     }
     const V = (a, b, c) => new Vector3(x + a, y + h + b, z + c);
@@ -215,7 +235,7 @@ function buildFixture(world, tex) {
     });
     const a = new BufferGeometry(); a.setAttribute('position', new BufferAttribute(new Float32Array(pos), 3)); a.setAttribute('normal', new BufferAttribute(new Float32Array(nor), 3)); a.setAttribute('uv', new BufferAttribute(new Float32Array(uvs), 2)); a.setIndex(idx);
     metal.push(a);
-    const fl = loft(rounded([[0, 0], [0, 0.09, 0.03], [0.42, 0.09, 0.05], [0.44, 0.34, 0.02], [0.7, 0.34]]), { ...outline(1.42, 1.42, 0.70999, 16), r: 0.71 });
+    const fl = loft(rounded([[0, 0], [0, 0.09, 0.03], [0.42, 0.09, 0.05], [0.44, 0.34, 0.02], [0.7, 0.34]]), { ...outline(1.42, 1.42, 0.70999, 10), r: 0.71 });
     for (const s of [-1, 1]) {
       metal.push(at(fl, s * ARCH.x, foot, LAMPS.z));
       for (let k = 0; k < 4; k++) { const q = (k + 0.5) * Math.PI / 2, sx = s * ARCH.x + Math.cos(q) * 0.5, sz = LAMPS.z + Math.sin(q) * 0.5; metal.push(at(new CylinderGeometry(0.058, 0.064, 0.02, 20), sx, foot + 0.098, sz)); dark.push(at(new CylinderGeometry(0.03, 0.03, 0.004, 6), sx, foot + 0.1095, sz)); }
@@ -223,18 +243,6 @@ function buildFixture(world, tex) {
   }
 
   const V = eyeDir(), N = normalize(normalWorldGeometry);
-  const under = N.y.negate().max(0);
-  const steel = outside(new MeshPhysicalNodeMaterial(), 'steel');
-  const br = texture(tex.brush, uv().mul(vec2(0.35, 1.1)).add(positionWorld.x.mul(0.013))).r;
-  steel.side = DoubleSide; steel.metalnessNode = float(1); steel.roughnessNode = br.mul(0.22).add(0.25);
-  const tone = br.mul(0.24).add(0.88);
-  steel.colorNode = vec3(0.60, 0.60, 0.59).mul(tone);
-  // The inner edge of each opening catches the lamp, and the undersides see the lit water.
-  const lx = LAMPS.x.map((x) => abs(positionWorld.x.sub(x))).reduce((a, b) => min(a, b)), dy = positionWorld.y.sub(LAMPS.y);
-  const inner = smoothstep(w / 2 - 0.06, w / 2 - 0.13, lx).mul(smoothstep(d / 2 - 0.04, d / 2 - 0.12, abs(positionWorld.z.sub(LAMPS.z)))).mul(smoothstep(0.12, 0.08, dy)).mul(step(-0.1, dy));
-  steel.emissiveNode = softBoxes(reflect(V, N)).mul(0.34).mul(tone).mul(vec3(0.62, 0.62, 0.61))
-    .add(U.keyColor.mul(vec3(1, 0.86, 0.66)).mul(inner.mul(0.06))).add(U.keyColor.mul(vec3(0.5, 0.7, 0.55)).mul(under).mul(0.006));
-
   const black = outside(new MeshPhysicalNodeMaterial({ roughness: 0.6 }), 'black'); black.side = DoubleSide; black.colorNode = vec3(0.012); black.emissiveNode = softBoxes(reflect(V, N)).mul(0.012);
 
   // The reflector mirrors the arc tube: follow the reflected ray and see how close it passes.
@@ -246,7 +254,7 @@ function buildFixture(world, tex) {
     const s = dot(q, rv).negate().div(l2).max(0), miss = length(q.add(rv.mul(s))), ex = lp.x.add(r.x.mul(s)).abs();
     const hot = float(1).div(miss.mul(miss).mul(95).add(1)).pow(1.6).mul(smoothstep(1.35, 0.7, ex));
     const near = float(1).div(dot(q, q).mul(5).add(1)).mul(smoothstep(2.4, 0.6, lp.x.abs()));
-    const seam = smoothstep(0.5, 0.45, max(f.x.abs(), f.y.abs())).mul(0.55).add(0.45);
+    const seam = smoothstep(0.5, 0.45, max(f.x.abs(), f.y.abs())).mul(0.38).add(0.62);
     const deep = smoothstep(0.05, 0.2, lp.y).mul(0.5).add(0.5);
     return U.keyColor.mul(lp.w).mul(mix(vec3(1, 0.84, 0.62), vec3(1), hot)).mul(hot.mul(0.85).add(near.mul(0.07)).add(0.012)).mul(seam).mul(deep);
   })();
@@ -276,7 +284,7 @@ function buildFixture(world, tex) {
 
 // ---- Linen: a sheet laid over the table and left to settle ----
 function drape() {
-  const top = TABLE_Y + 0.035, bx = TABLE.x + 0.035, bz = TABLE.z + 0.035, R = 0.12, LX = CLOTH.x1 - CLOTH.x0, LZ = CLOTH.z1 - CLOTH.z0;
+  const top = TABLE_Y + 0.035, bx = TABLE.x + 0.035, bz = TABLE.z + 0.035, R = 0.08, LX = CLOTH.x1 - CLOTH.x0, LZ = CLOTH.z1 - CLOTH.z0;
   const held = (x, z) => Math.abs(x) < BOARD.x - 0.1 && Math.abs(z) < BOARD.z - 0.1;
   let nx = 0, nz = 0, P = null;
   const cr = (a, b, c, d, t) => 0.5 * (2 * b + (c - a) * t + (2 * a - 5 * b + 4 * c - d) * t * t + (3 * b - a - 3 * c + d) * t * t * t);
@@ -304,8 +312,8 @@ function drape() {
     const W = nx + 1, n = W * (nz + 1), O = Float32Array.from(P), hx = LX / nx, hz = LZ / nz, free = new Uint8Array(n), C = [];
     for (let j = 0; j <= nz; j++) for (let i = 0; i <= nx; i++) free[j * W + i] = held(CLOTH.x0 + i * hx, CLOTH.z0 + j * hz) ? 0 : 1;
     // Washed linen is never quite flat: the hanging parts are a little longer than the edge they hang from.
-    const full = (i, j) => { const x = CLOTH.x0 + i * hx, z = CLOTH.z0 + j * hz, o = Math.max(z - bz, -bx - x, 0); return 1 + 0.066 * Math.min(1, o / 2.6) * (0.75 + 0.5 * fbm3(x * 0.21, z * 0.21, 4, 2)); };
-    const add = (i, j, a, b, k) => { if (a < 0 || a > nx || b > nz) return; const p = j * W + i, q = b * W + a; if (free[p] || free[q]) C.push(p * 3, q * 3, Math.hypot((a - i) * hx, (b - j) * hz) * (b === j || a === i ? (b === j ? full(i, j) : 1) : (1 + full(i, j)) / 2), k); };
+    const full = (i, j, u) => { const x = CLOTH.x0 + i * hx, z = CLOTH.z0 + j * hz, o = Math.max(u ? z - bz : -bx - x, 0); return 1 + 0.066 * Math.min(1, o / 2.6) * (0.75 + 0.5 * fbm3(x * 0.21, z * 0.21, 4, 2)); };
+    const add = (i, j, a, b, k) => { if (a < 0 || a > nx || b > nz) return; const p = j * W + i, q = b * W + a; if (free[p] || free[q]) C.push(p * 3, q * 3, Math.hypot((a - i) * hx, (b - j) * hz) * (b === j ? full(i, j, 1) : a === i ? full(i, j, 0) : (full(i, j, 0) + full(i, j, 1)) / 2), k); };
     for (let j = 0; j <= nz; j++) for (let i = 0; i <= nx; i++) { add(i, j, i + 1, j, 0.5); add(i, j, i, j + 1, 0.5); add(i, j, i + 1, j + 1, 0.12); add(i, j, i - 1, j + 1, 0.12); add(i, j, i + 2, j, 0.05 * hgt); add(i, j, i, j + 2, 0.05 * hgt); }
     const c = Float32Array.from(C), g = 0.0016 * hgt * hgt * 4;
     for (let s = 0; s < steps; s++) {
@@ -328,7 +336,7 @@ function drape() {
   }
   settle(1, 220, 5, 0.97);
   let [mx, mz] = size(0.19); P = refine(mx, mz); nx = mx; nz = mz; settle(0.6, 50, 5, 0.93);
-  [mx, mz] = size(0.1); P = refine(mx, mz); nx = mx; nz = mz;
+  [mx, mz] = size(0.12); P = refine(mx, mz); nx = mx; nz = mz;
 
   // Rest coordinates, normals and thread direction; quads the board hides are left out.
   const W = nx + 1, n = W * (nz + 1), nor = new Float32Array(n * 3), tan = new Float32Array(n * 3), rest = new Float32Array(n * 2), idx = [], E = new Vector3(), F = new Vector3();
@@ -373,12 +381,11 @@ function linenMaterial(tex, LX, LZ) {
   const n = normalize(N0.add(T.mul(tilt.x)).add(B.mul(tilt.y))).toVar();
   m.normalNode = toView(n);
   const yarn = s.x.add(s.y).mul(0.5), broad = s2.z;
-  const base = mix(vec3(0.150, 0.128, 0.100), vec3(0.262, 0.232, 0.188), yarn.sub(0.5).mul(1.1).add(broad.sub(0.5).mul(0.25)).add(0.5).clamp(0, 1));
+  const base = mix(vec3(0.122, 0.106, 0.086), vec3(0.216, 0.194, 0.162), yarn.sub(0.5).mul(1.1).add(broad.sub(0.5).mul(0.25)).add(0.5).clamp(0, 1));
   const c = base.mul(w.z.mul(0.9).add(0.42)).mul(w.w.sub(0.5).mul(0.3).add(1)).mul(mix(1, 0.9, fold)).mul(stitch.mul(0.35).add(1)).toVar();
   const d = max(abs(p.xz).sub(vec2(BOARD.x, BOARD.z)), 0), touch = float(1).sub(exp(length(d).mul(-3.2)).mul(0.62)).mul(smoothstep(-0.02, 0.06, length(d)).mul(0.5).add(0.5));
   m.colorNode = c; m.roughnessNode = float(0.92); m.specularIntensityNode = float(0.35);
-  m.sheenNode = vec3(0.05, 0.045, 0.036); m.sheenRoughnessNode = float(0.6);
-  m.thin = vec3(0.13, 0.095, 0.055).mul(float(1).sub(w.z.mul(0.5))).mul(mix(1, 0.35, fold));
+  m.thin = vec3(0.036, 0.030, 0.021).mul(w.z.mul(0.7).add(0.6)).mul(mix(1, 0.35, fold));
   m.aoNode = touch;
   const fill = U.skyColor.mul(vec3(1, 0.96, 0.9)).mul(n.y.mul(0.5).add(0.5).mul(0.10).add(0.018).add(max(dot(n, normalize(vec3(-0.5, 0.2, 0.8))), 0).mul(0.05)));
   m.emissiveNode = c.mul(tankSpill(p, n).add(fill)).mul(touch);
@@ -388,15 +395,17 @@ function linenMaterial(tex, LX, LZ) {
 // ---- Table ----
 function woodMaterial(tex) {
   const m = outside(new MeshPhysicalNodeMaterial(), 'wood'), a = attribute('grain', 'vec4'), V = eyeDir(), n = normalize(normalWorldGeometry), p = positionWorld;
-  const big = sin(a.x.mul(0.23).add(sin(a.z.mul(0.55).add(a.x.mul(0.11))).mul(1.3))).mul(0.16).add(sin(a.x.mul(0.61).add(a.z.mul(0.9))).mul(0.06)).toVar(), mid = texture(tex.brush, vec2(a.x.mul(0.11).add(0.3), a.z.mul(0.42))).z.sub(0.5).toVar();
-  const depth = float(1.35).add(a.x.mul(0.055)).add(big.mul(2.6)).add(a.y);
-  const ring = depth.mul(depth).add(a.z.mul(a.z).mul(0.55)).sqrt().mul(5.2).add(mid.mul(0.9)).toVar(), wr = fwidth(ring).toVar(), f = fract(ring);
-  const late = mix(float(0.36), smoothstep(0.1, 0.9, f).pow(1.7).mul(smoothstep(1, float(0.94).sub(wr.min(0.4)), f)), smoothstep(0.9, 0.3, wr));
+  const big = sin(a.x.mul(0.23).add(sin(a.z.mul(0.55).add(a.x.mul(0.11))).mul(1.3))).mul(0.16).add(sin(a.x.mul(0.61).add(a.z.mul(0.9))).mul(0.06)).toVar(), mid = texture(tex.brush, vec2(a.x.mul(0.11).add(0.3), a.z.mul(0.2))).z.sub(0.5).toVar();
+  const depth = float(1.35).add(a.x.mul(0.17).abs()).add(big.mul(2.2)).add(a.y);
+  const ring0 = depth.mul(depth).add(a.z.mul(a.z).mul(1.1)).sqrt().mul(7.5).add(mid.mul(0.7)).toVar(), ring = ring0.add(sin(ring0.mul(1.7)).mul(0.15)).add(sin(ring0.mul(0.53).add(1)).mul(0.5)).toVar(), wr = fwidth(ring).toVar(), f = fract(ring), year = hash1(vec2(floor(ring), 5));
+  const late = mix(float(0.36), smoothstep(0.1, 0.9, f).pow(1.7).mul(smoothstep(1, float(0.94).sub(wr.min(0.4)), f)).mul(year.mul(0.4).add(0.72)), smoothstep(0.9, 0.3, wr));
   const end = smoothstep(0.75, 0.95, a.w), t = texture(tex.wood, vec2(a.x.div(3.6), a.z.add(a.y).div(1.15)));
   const e = texture(tex.wood, a.yz.div(0.9)).w, pore = mix(t.x.mul(late.mul(-0.5).add(1)), e, end), fibre = mix(t.y, 0.5, end);
   const tone = late.mul(0.62).add(fibre.sub(0.5).mul(0.55)).add(big.mul(0.9)).add(0.12).clamp(0, 1);
-  const c = mix(vec3(0.056, 0.0335, 0.0215), vec3(0.0135, 0.0082, 0.0060), tone).mul(pore.mul(-0.55).add(1)).mul(mix(1, 0.62, end)).toVar();
-  m.colorNode = c; m.roughnessNode = fibre.mul(0.14).add(pore.mul(0.22)).add(0.33).add(end.mul(0.15)); m.metalnessNode = float(0);
+  const c = mix(vec3(0.036, 0.0212, 0.0135), vec3(0.0080, 0.0049, 0.0037), tone).mul(pore.mul(-0.55).add(1)).mul(mix(1, 0.62, end)).toVar();
+  m.colorNode = c; m.specularIntensityNode = float(0.5); m.roughnessNode = fibre.mul(0.14).add(pore.mul(0.22)).add(0.33).add(end.mul(0.15)); m.metalnessNode = float(0);
+  // Nothing of the corner under the cloth can be seen; leaving it out keeps it from poking through the weave.
+  m.maskNode = outsideMask().and(p.x.lessThan(-TABLE.x + 0.9).and(p.z.greaterThan(TABLE.z - 0.9)).and(p.y.greaterThan(TABLE_Y - TABLE.t - 0.01)).not());
   // Oiled wood mirrors the bright tank when the eye is low.
   const r = reflect(V, n), F = float(1).sub(dot(n, V).abs()).pow(5).mul(0.6).add(0.04);
   const hitZ = p.z.abs().sub(HALF.z).max(0.02).div(max(r.z.mul(p.z.sign()).negate(), 0.02)), hx = p.x.add(r.x.mul(hitZ)).abs(), hy = p.y.add(r.y.mul(hitZ));
@@ -410,12 +419,12 @@ function woodMaterial(tex) {
   return m;
 }
 
-function buildTable(world, tex) {
+function buildTable(world, tex, steel) {
   const g = new Group(), parts = [], top = TABLE_Y, H = top - TABLE.t - FLOOR_Y;
   let seed = 0;
   /** A squared timber. axis: which way the grain runs. gz: overrides the coordinate across the grain (for matched planks). */
   const beam = (w, h, d, x, y, z, axis = 0, r = 0.045, gz = null) => {
-    const b = new RoundedBoxGeometry(w, h, d, 3, r), P = b.attributes.position, N = b.attributes.normal, a = new Float32Array(P.count * 4), s = ++seed;
+    const b = new RoundedBoxGeometry(w, h, d, 2, r), P = b.attributes.position, N = b.attributes.normal, a = new Float32Array(P.count * 4), s = ++seed;
     for (let i = 0; i < P.count; i++) {
       const v = [P.getX(i), P.getY(i), P.getZ(i)], k = [v[axis], v[axis === 1 ? 0 : 1], v[axis === 2 ? 0 : 2]];
       a.set([k[0] + (gz ? 0 : s * 7.3), k[1] + (gz ? 0 : (s * 0.37) % 1), gz ? gz(v[2]) : k[2] + ((s * 0.61) % 1) * 1.4 - 0.7, Math.abs([N.getX(i), N.getY(i), N.getZ(i)][axis])], i * 4);
@@ -442,21 +451,38 @@ function buildTable(world, tex) {
   beam(X * 2 + 2.9, 0.86, 0.5, 0, railY, 0, 0, 0.05);
   const table = new Mesh(mergeGeometries(parts), woodMaterial(tex));
 
+  // One tool left lying at the bare end: long planting tweezers.
+  {
+    const pos = [], idx = [], n = 48, L = 3.1;
+    for (const s of [-1, 1]) for (let i = 0; i <= n; i++) {
+      const t = i / n, h = 0.052 * (1 - t) ** 0.6 + 0.012, z = s * (0.012 + 0.105 * Math.sin(Math.PI * Math.min(1, t * 1.02) ** 0.8) ** 1.1), k = pos.length / 3;
+      for (const [a, b] of [[0, 1], [1, 1], [1, 0], [0, 0]]) pos.push((t - 0.5) * L, 0.004 + b * h * 2, z + s * (a - 0.5) * 0.022);
+      if (i < n) for (let q = 0; q < 4; q++) { const u = k + q, v = k + (q + 1) % 4; idx.push(u, v, u + 4, v, v + 4, u + 4); } else idx.push(k, k + 1, k + 2, k, k + 2, k + 3);
+      if (!i) idx.push(k, k + 2, k + 1, k, k + 3, k + 2);
+    }
+    let t = new BufferGeometry(); t.setAttribute('position', new BufferAttribute(new Float32Array(pos), 3)); t.setIndex(idx); t = t.toNonIndexed(); t.computeVertexNormals();
+    t.setAttribute('uv', new BufferAttribute(new Float32Array(t.attributes.position.count * 2).map((_, i) => t.attributes.position.array[(i >> 1) * 3 + (i & 1)]), 2));
+    const m = new Mesh(t.rotateY(0.16).translate(13.55, top, 5.35), steel); m.name = 'studio tweezers'; m.castShadow = true; m.receiveShadow = true; m.layers.set(LAYER.DEFAULT); m.layers.enable(LAYER.SHADOW); g.add(m);
+  }
+
   const { g: cg, LX, LZ } = drape();
   const cloth = new Mesh(cg, linenMaterial(tex, LX, LZ));
 
-  // The floor: dark, slightly polished, gone after a few steps.
-  const fm = outside(new MeshPhysicalNodeMaterial(), 'floor'), p = positionWorld, rad = length(p.xz.div(vec2(1.25, 1)));
+  // The floor: dark, slightly polished, gone after a few steps. The pool of light is modelled, not lit: lamps this size
+  // blur the shade under the table far more than a shadow map can, and the scene lights carry the ripples of the tank.
+  const fm = outside(new MeshBasicNodeMaterial(), 'floor'), p = positionWorld, rad = length(p.xz.div(vec2(1.25, 1)));
   const cloud = texture(tex.brush, p.xz.mul(0.037)).y, fine = texture(tex.brush, p.xz.mul(0.21)).z;
   const under = max(abs(p.x).sub(TABLE.x), abs(p.z).sub(TABLE.z)), legs = exp(length(max(abs(vec2(abs(p.x).sub(X), p.z)).sub(vec2(0.45, 5.6)), 0)).mul(-2.2));
-  const shade = smoothstep(-4, 5, under).mul(0.75).add(0.25).mul(float(1).sub(legs.mul(0.75))), fade = smoothstep(31, 7, rad).pow(1.6);
-  const fc = vec3(0.026, 0.025, 0.024).mul(cloud.mul(0.8).add(fine.mul(0.5)).add(0.35)).mul(fade).mul(shade);
-  fm.colorNode = fc; fm.roughnessNode = cloud.mul(0.25).add(fine.mul(0.12)).add(0.34); fm.specularIntensityNode = fade.mul(0.8); fm.aoNode = shade;
-  fm.emissiveNode = fc.mul(U.skyColor.mul(0.25).add(U.keyColor.mul(0.03)).mul(exp(rad.mul(rad).mul(-0.006)))).add(voidGlow().mul(fade.oneMinus()));
+  const shade = smoothstep(-5, 6, under).mul(0.88).add(0.12).mul(float(1).sub(legs.mul(0.7))), fade = smoothstep(31, 7, rad).pow(1.6);
+  const V = eyeDir(), pool = exp(rad.mul(rad).mul(-0.0042)), F = float(1).sub(V.y.abs()).pow(5).mul(0.5).add(0.03);
+  // What the polish shows of the lit cloth and tank above, smeared downwards as a rough floor does.
+  const back = p.z.abs().sub(TABLE.z).max(0).div(V.z.abs().max(0.05)), up = back.mul(V.y.abs()).add(FLOOR_Y), rx = p.x.add(V.x.mul(back)).abs();
+  const sheen = smoothstep(TABLE.x + 4, TABLE.x - 5, rx).mul(smoothstep(-5, 0, up)).mul(smoothstep(12, 3, up)).mul(step(0, p.z.mul(V.z.negate()))).mul(F);
+  fm.colorNode = vec3(0.026, 0.025, 0.024).mul(cloud.mul(0.8).add(fine.mul(0.5)).add(0.35)).mul(U.skyColor.mul(0.28).add(U.keyColor.mul(pool).mul(0.26)).add(U.winColor.mul(0.02))).mul(shade)
+    .add(U.skyColor.mul(vec3(0.16, 0.16, 0.13)).add(U.keyColor.mul(0.005)).mul(sheen).mul(cloud.mul(0.8).add(0.6))).mul(fade).add(voidGlow().mul(fade.oneMinus()));
   const floorM = new Mesh(new CircleGeometry(42, 64).rotateX(-Math.PI / 2), fm); floorM.position.y = FLOOR_Y;
 
   for (const m of [table, cloth, floorM]) { m.layers.set(LAYER.DEFAULT); m.receiveShadow = true; m.name = m.material.name; g.add(m); }
-  floorM.receiveShadow = false; // the shade under the table is modelled above: large lamps blur it far more than a shadow map can
   for (const m of [table, cloth]) { m.castShadow = true; m.layers.enable(LAYER.SHADOW); }
   return g;
 }
@@ -464,7 +490,7 @@ function buildTable(world, tex) {
 // ---- What the glass stands on, with or without a table ----
 function buildBase() {
   const always = new Group(), plinth = new Group(), n = normalize(normalWorldGeometry), p = positionWorld, V = eyeDir();
-  const board = outside(new MeshPhysicalNodeMaterial(), 'board'); board.colorNode = vec3(0.009, 0.0095, 0.0095); board.roughnessNode = float(0.42);
+  const board = outside(new MeshPhysicalNodeMaterial(), 'board'); board.colorNode = vec3(0.009, 0.0095, 0.0095); board.roughnessNode = float(0.42); board.specularIntensityNode = float(0.45);
   board.emissiveNode = vec3(0.012).mul(tankSpill(p, n)).add(softBoxes(reflect(V, n)).mul(float(1).sub(dot(n, V).abs()).pow(5).mul(0.5).add(0.03)).mul(0.4));
   const y0 = TABLE_Y + 0.04, y1 = -0.21;
   const add = (g, geo, m, y, cast = false) => { const e = new Mesh(geo, m); e.position.y = y; e.layers.set(LAYER.DEFAULT); e.receiveShadow = true; if (cast) { e.castShadow = true; e.layers.enable(LAYER.SHADOW); } e.name = m.name; g.add(e); };
@@ -473,14 +499,14 @@ function buildBase() {
   add(always, new RoundedBoxGeometry(TANK.w + 0.34, 0.05, TANK.d + 0.34, 2, 0.02), mat, y1 + 0.025);
   // The bottom pane: its polished edge carries green light sideways.
   const pane = outside(new MeshPhysicalNodeMaterial({ roughness: 0.12 }), 'bottom pane'); pane.colorNode = vec3(0.004, 0.014, 0.011);
-  pane.emissiveNode = vec3(0.05, 0.15, 0.115).mul(U.skyColor.add(U.keyColor.mul(0.05))).mul(smoothstep(-0.05, -0.012, p.y).mul(0.10).add(smoothstep(-0.11, -0.155, p.y).mul(0.05)).add(0.012));
+  pane.emissiveNode = vec3(0.035, 0.085, 0.068).mul(U.skyColor.add(U.keyColor.mul(0.05))).mul(smoothstep(-0.05, -0.012, p.y).mul(0.10).add(smoothstep(-0.11, -0.155, p.y).mul(0.05)).add(0.012));
   add(always, new RoundedBoxGeometry(TANK.w + 0.3, 0.15, TANK.d + 0.3, 2, 0.015), pane, -0.083);
   add(plinth, new RoundedBoxGeometry(31, 0.4, 11, 3, 0.04), board, TABLE_Y - 0.17);
   return { always, plinth };
 }
 
 export function buildStudio(world) {
-  const tex = bakeDetail(world.renderer), { always, plinth } = buildBase(), table = buildTable(world, tex), fixture = buildFixture(world, tex);
+  const tex = bakeDetail(world.renderer), steel = steelMaterial(tex), { always, plinth } = buildBase(), table = buildTable(world, tex, steel), fixture = buildFixture(world, tex, steel);
   world.scene.add(always, plinth, table, fixture);
   world.studio = { set(part, on) { if (part === 'table') { table.visible = on; plinth.visible = !on; } else if (part === 'fixture') fixture.visible = on; } };
   world.studio.set('table', true);

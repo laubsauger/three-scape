@@ -61,8 +61,8 @@ const smallLeaf = (L, W, shape, o = {}) => (f, at, D, R, i) => {
   const k = lerp(1, 0.42, clamp(i.top) ** 1.4) * (0.78 + i.rnd * 0.4) * (i.depth ? 0.85 : 1) * lerp(1.22, 0.86, i.e);
   const ang = lerp(o.low ?? 1.65, 0.45, clamp(i.top)) + (i.r() - 0.5) * 0.35;
   const dir = outward(D, R, i.top > 1.1 ? 0.22 : ang);
-  f.blade({ at, dir, up: V.add(D, R, -0.2), L: L * k, W: W * k, shape, nx: 2, ny: o.ny || 3, fold: 0.22, curl: (o.curl ?? 0.5) * (1 - clamp(i.top)) + (i.top > 0.8 ? -0.2 : 0),
-    twist: (i.r() - 0.5) * 0.7, bend: (i.r() - 0.5) * 0.3, age: i.age, rnd: i.rnd, ao: [i.ao * 0.75, i.ao], flex: [i.flex, i.flex + 0.004], round: o.round });
+  f.blade({ at, dir, up: V.add(D, R, -0.2), L: L * k, W: W * k, shape, nx: i.r() < 0.5 ? 2 : 1, ny: o.ny || 3, fold: 0.22, curl: (o.curl ?? 0.5) * (1 - clamp(i.top)) + (i.top > 0.8 ? -0.2 : 0),
+    twist: (i.r() - 0.5) * 0.7, bend: (i.r() - 0.5) * 0.3, age: i.age, rnd: i.rnd, ao: [i.ao * 0.75, i.ao], flex: [i.flex, i.flex + 0.004], round: o.round, far: i.ao > 0.45 || i.rnd < 0.35 ? 1 : 0 });
 };
 export const makeRotala = (seed, H, o = {}) => stemPlant({ seed, H, node: 0.079, whorl: 2, r: 0.0075, lean: 0.14, wander: 0.07, strip: 0.28, shoots: 2.4, flex: 0.02 + H * H * 0.013,
   leaf: smallLeaf(0.195, 0.056, SHAPE.lance(0.55, 0.9)), ...o });
@@ -74,23 +74,19 @@ export const makePogostemon = (seed, H) => stemPlant({ seed, H, node: 0.1, whorl
     f.blade({ at, dir: outward(D, R, i.top > 1.1 ? 0.2 : lerp(1.25, 0.45, clamp(i.top))), up: D, L: 0.24 * k, W: 0.017, shape: SHAPE.lance(0.3, 0.7), nx: 1, ny: 3, curl: lerp(0.35, -0.5, clamp(i.top)),
       age: i.age, rnd: i.rnd, ao: [i.ao * 0.7, i.ao], flex: [i.flex, i.flex + 0.006] });
   } });
-export const makeLimnophila = (seed, H) => stemPlant({ seed, H, node: 0.16, whorl: 8, r: 0.011, lean: 0.12, wander: 0.055, strip: 0.2, shoots: 0.6, flex: H * H * 0.013,
+export const makeLimnophila = (seed, H) => stemPlant({ seed, H, node: 0.175, whorl: 7, r: 0.011, lean: 0.12, wander: 0.055, strip: 0.2, shoots: 0.6, flex: H * H * 0.013,
   leaf: (f, at, D, R, i) => {
     const k = lerp(1, 0.32, clamp(i.top) ** 1.4) * (0.85 + i.rnd * 0.3), L = 0.2 * k;
     const dir = outward(D, R, i.top > 1.1 ? 0.2 : lerp(1.4, 0.5, clamp(i.top))), S = V.norm(V.cross(dir, D)), N = V.cross(S, dir);
     const fl = i.flex + 0.004;
-    f.scrap(at, dir, S, L, 0.009, { age: i.age, rnd: i.rnd, ao: i.ao, flex: fl, up: N });
-    for (let j = 1; j < 4; j++) for (const s of [-1, 1]) {
-      const q = V.add(at, dir, L * (0.2 + j * 0.18)), d = V.norm(V.add(V.add(dir, S, s * 0.85), N, 0.15));
-      f.scrap(q, d, V.cross(d, N), L * (0.5 - j * 0.07), 0.009, { age: i.age, rnd: i.rnd, ao: i.ao, flex: fl, up: N });
-    }
+    f.thread(at, dir, S, N, L, 0.009, i.depth ? 2 : 3, { age: i.age, rnd: i.rnd, ao: i.ao, flex: fl });
   } });
 
 /** Fine-leaved stem for the far end of the path: leaves half the size of Rotala, so it reads as distance. */
 export const makeMist = (seed, H) => stemPlant({ seed, H, node: 0.08, whorl: 5, r: 0.0055, lean: 0.16, wander: 0.08, strip: 0.12, shoots: 1.6, flex: 0.02 + H * H * 0.013,
   leaf: (f, at, D, R, i) => {
     const k = lerp(1, 0.4, clamp(i.top) ** 1.4) * (0.8 + i.rnd * 0.4);
-    f.blade({ at, dir: outward(D, R, i.top > 1.1 ? 0.2 : lerp(1.3, 0.45, clamp(i.top))), up: D, L: 0.105 * k, W: 0.017, shape: SHAPE.lance(0.35, 0.75), nx: 1, ny: 2, curl: 0.3, age: i.age, rnd: i.rnd, ao: [i.ao * 0.75, i.ao], flex: [i.flex, i.flex + 0.004] });
+    f.blade({ at, dir: outward(D, R, i.top > 1.1 ? 0.2 : lerp(1.3, 0.45, clamp(i.top))), up: D, L: 0.105 * k, W: 0.017, far: i.rnd < 0.6 ? 1 : 0, shape: SHAPE.lance(0.35, 0.75), nx: 1, ny: 2, curl: 0.3, age: i.age, rnd: i.rnd, ao: [i.ao * 0.75, i.ao], flex: [i.flex, i.flex + 0.004] });
   } });
 
 // ---------------------------------------------------------------- carpets
@@ -119,7 +115,7 @@ export function makeSpill(seed, { runners = 3, drop = 0.24, wide = 0.2, roots = 
 export function makeMonteCarlo(seed) {
   const f = new Foliage(), r = rng(seed), leaf = (at, D, R, top, ao, y) => {
     const L = lerp(0.05, 0.03, top) * (0.75 + r() * 0.5);
-    f.blade({ at, dir: outward(D, R, lerp(1.35, 0.6, top)), up: D, L, W: L * 0.86, shape: SHAPE.round, round: true, ny: r() < 0.25 ? 4 : 3, nx: r() < 0.45 ? 2 : 1, fold: 0.12, curl: 0.35 * (r() - 0.2), twist: (r() - 0.5) * 0.6,
+    f.blade({ at, dir: outward(D, R, lerp(1.35, 0.6, top)), up: D, L, W: L * 0.86, shape: SHAPE.round, round: true, ny: r() < 0.25 ? 4 : 3, nx: r() < 0.45 ? 2 : 1, far: ao > 0.5 ? 1 : 0, fold: 0.12, curl: 0.35 * (r() - 0.2), twist: (r() - 0.5) * 0.6,
       age: clamp(0.25 + y * 3.2 + top * 0.35 + (r() - 0.5) * 0.25), rnd: r(), ao: [ao * 0.7, ao], flex: [y * 0.05, y * 0.05 + 0.003] });
   };
   const shoot = (at, dir, n, depth) => {
@@ -144,7 +140,7 @@ export function makeHairgrass(seed, H, count, spread) {
     const a = r() * 6.28, d = Math.sqrt(r()) * spread, L = H * (0.45 + r() * 0.65), out = 0.12 + r() * 0.5 * (0.4 + d / spread);
     const yaw = a + (r() - 0.5) * 1.6, dir = V.norm([Math.cos(yaw) * out, 1, Math.sin(yaw) * out]);
     const up = V.norm([-Math.cos(yaw), out, -Math.sin(yaw)]);
-    f.blade({ at: [Math.cos(a) * d, -0.03, Math.sin(a) * d], dir, up, L, W: 0.0062 + r() * 0.0028, shape: (t) => Math.min(1, (1 - t) * 2.4), nx: 1, ny: 3, curl: 0.15 + r() * r() * 1.3, curlPow: 1.8,
+    f.blade({ at: [Math.cos(a) * d, -0.03, Math.sin(a) * d], dir, up, L, W: 0.0062 + r() * 0.0028, shape: (t) => Math.min(1, (1 - t) * 2.4), nx: 1, ny: 3, far: i % 4 ? 1 : 0, curl: 0.15 + r() * r() * 1.3, curlPow: 1.8,
       bend: (r() - 0.5) * 0.5, age: r() < 0.05 ? 0 : 0.3 + r() * 0.65, rnd: r(), ao: [0.22, 1], flex: [0, L * L * 0.12] });
   }
   return f;
@@ -190,7 +186,7 @@ const rhizome = (f, r, L, rad, flex = 0) => {
   f.tube({ pts, r0: rad, r1: rad * 0.8, sides: 5, cap: true, ao: [0.6, 0.8], age: 0.6 });
   for (let i = 0; i < 7; i++) { // gripping roots
     const b = V.mix(pts[0], pts[5], r()), a = r() * 6.28, l = 0.1 + r() * 0.18;
-    f.tube({ pts: [b, V.add(b, [Math.cos(a) * l * 0.5, -0.02, Math.sin(a) * l * 0.5]), V.add(b, [Math.cos(a) * l, -0.09, Math.sin(a) * l])], r0: 0.007, r1: 0.003, ao: [0.4, 0.3], age: 0.1 });
+    f.tube({ pts: [b, V.add(b, [Math.cos(a) * l * 0.5, -0.02, Math.sin(a) * l * 0.5]), V.add(b, [Math.cos(a) * l, -0.09, Math.sin(a) * l])], r0: 0.007, r1: 0.003, ao: [0.4, 0.3], age: 0.1, far: 0 });
   }
   return (t) => V.mix(pts[Math.min(4, Math.floor(t * 5))], pts[Math.min(5, Math.floor(t * 5) + 1)], (t * 5) % 1);
 };
@@ -264,11 +260,11 @@ export function makeBolbitis(seed) {
   return f;
 }
 /** Sprig of water moss: many triangular fronds of about 1 cm, overlapping like shingles; the material combs them into leaflets. hang: they trail down (+y). */
-export function makeMoss(seed, { fronds = 19, R = 0.085, L = 0.095, W = 0.034, hang = false } = {}) {
+export function makeMoss(seed, { fronds = 17, R = 0.085, L = 0.095, W = 0.034, hang = false } = {}) {
   const f = new Foliage(), r = rng(seed), shape = (t) => Math.min(1, 0.45 + t * 2.4) * (1 - t) ** 0.8;
   for (let i = 0; i < fronds; i++) {
     const q = Math.sqrt((i + 0.5) / fronds), a = i * GA + r() * 0.8, el = hang ? 1.1 + r() * 0.4 : 1.2 - q * 0.8 + (r() - 0.5) * 0.4, yaw = a + (r() - 0.5) * 1.4, k = 0.6 + r() * 0.7;
-    f.blade({ at: [Math.cos(a) * q * R, hang ? r() * 0.12 : 0.008 - q * q * 0.01, Math.sin(a) * q * R], dir: V.polar(yaw, el), up: V.polar(yaw, el + 1.57), L: L * k, W: W * (0.75 + k * 0.3), shape, nx: i % 3 ? 1 : 2, ts: [0, 0.45, 1], fold: i % 3 ? 0 : -0.3,
+    f.blade({ at: [Math.cos(a) * q * R, hang ? r() * 0.12 : 0.008 - q * q * 0.01, Math.sin(a) * q * R], dir: V.polar(yaw, el), up: V.polar(yaw, el + 1.57), L: L * k, W: W * (0.75 + k * 0.3), shape, nx: i % 3 ? 1 : 2, ts: [0, 0.45, 1], far: i % 2 ? [1, 2] : 0, fold: i % 3 ? 0 : -0.3,
       curl: hang ? (r() - 0.5) * 0.8 : 0.2 + r() * 0.7 * Math.max(0.2, el), bend: (r() - 0.5) * 0.8, twist: (r() - 0.5) * 0.8, age: 0.3 + (1 - q) * 0.25 + r() * 0.35, rnd: r(), ao: [0.12, 1], flex: [0, hang ? 0.012 : 0.004] });
   }
   return f;

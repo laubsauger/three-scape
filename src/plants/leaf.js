@@ -47,7 +47,7 @@ export const SHAPE = {
 };
 
 export class Foliage {
-  constructor() { this.p = []; this.n = []; this.l = []; this.a = []; this.s = []; this.i = []; }
+  constructor() { this.p = []; this.n = []; this.l = []; this.a = []; this.s = []; this.i = []; this.far = []; }
   get tris() { return this.i.length / 3; }
 
   /**
@@ -61,7 +61,7 @@ export class Foliage {
    */
   blade(o) {
     const { L, W, nx = 2, shape = SHAPE.round, fold = 0.2, camber = 0, curl = 0, curlPow = 1.3, bend = 0, twist = 0,
-      ruffle = 0, waves = 5, phase = 0, cord = 0, age = 0.5, rnd = 0.5, ao = [1, 1], flex = [0, 0], round = false, steer, ts = null } = o, rows = ts ? ts.length - 1 : o.ny ?? 4;
+      ruffle = 0, waves = 5, phase = 0, cord = 0, age = 0.5, rnd = 0.5, ao = [1, 1], flex = [0, 0], round = false, steer, ts = null, far = 1 } = o, rows = ts ? ts.length - 1 : o.ny ?? 4;
     const ny = rows;
     let at = o.at || [0, 0, 0], T = V.norm(o.dir), N = V.norm(V.add(o.up, T, -V.dot(o.up, T)));
     const v0 = this.p.length / 3, g = [], cols = nx + 1, asp = W / (2 * L);
@@ -104,11 +104,25 @@ export class Foliage {
       if (!same(a, b)) this.i.push(v0 + a, v0 + c, v0 + b);
       if (!same(c, d)) this.i.push(v0 + b, v0 + c, v0 + d);
     }
+    // Far version over the same vertices: outline only. far: 0 leaves the blade out, 1 decides by size, or a list of rows.
+    if (far) {
+      const w = (j) => shape(ts ? ts[j] : round ? (1 - Math.cos((Math.PI * j) / ny)) / 2 : j / ny), E = (j) => [v0 + j * cols, v0 + j * cols + nx];
+      let pick;
+      if (Array.isArray(far)) pick = far;
+      else if (W / L < 0.06 && L < 1) pick = [0, ny];
+      else if (L < 0.32) { let k = 1; for (let j = 2; j < ny; j++) if (w(j) > w(k) + 1e-6) k = j; pick = [0, k, ny]; }
+      else { const m = Math.min(ny, Math.max(3, Math.min(9, Math.round(L * 3)))); pick = Array.from({ length: m + 1 }, (_, i) => Math.round((i / m) * ny)); }
+      for (let q = 0; q < pick.length - 1; q++) {
+        const [a, b] = E(pick[q]), [c, d] = E(pick[q + 1]);
+        if (w(pick[q]) > (pick.length > 2 && q === 0 && L < 0.32 ? 0.6 : 0.02)) this.far.push(a, c, b);
+        if (w(pick[q + 1]) > 0.02) this.far.push(b, c, d);
+      }
+    }
     return { at, dir: T, up: N };
   }
 
   /** Round stem through pts. flex: number per point (array) or [base, tip]; sides 3 is enough for thin stems. */
-  tube({ pts, r0, r1 = r0, sides = 3, age = 0.5, rnd = 0.5, ao = [1, 1], flex = [0, 0], cap = false }) {
+  tube({ pts, r0, r1 = r0, sides = 3, age = 0.5, rnd = 0.5, ao = [1, 1], flex = [0, 0], cap = false, far = 1 }) {
     const n = pts.length, v0 = this.p.length / 3;
     let N = null;
     for (let j = 0; j < n; j++) {
@@ -126,21 +140,39 @@ export class Foliage {
       const a = v0 + j * (sides + 1) + i, b = a + 1, c = a + sides + 1, d = c + 1;
       this.i.push(a, b, c, b, d, c);
     }
+    // From afar two crossed sides of the tube are enough, with every third bend.
+    if (far) for (let j = 0; j < n - 1; j += 3) { const a = v0 + j * (sides + 1), c = v0 + Math.min(n - 1, j + 3) * (sides + 1); this.far.push(a, a + 1, c, a + 1, c + 1, c); if (r0 > 0.009) this.far.push(a + 1, a + 2, c + 1, a + 2, c + 2, c + 1); }
   }
 
   /** One-triangle leaflet from p along dir; `side` is its half-width direction. */
-  scrap(p, dir, side, L, W, { age = 0.5, rnd = 0.5, ao = 1, flex = 0, up = null } = {}) {
+  scrap(p, dir, side, L, W, { age = 0.5, rnd = 0.5, ao = 1, flex = 0, up = null, near = true, far = true } = {}) {
     const v0 = this.p.length / 3, n = up || V.norm(V.cross(side, dir));
     const q = [V.add(p, side, W / 2), V.add(p, side, -W / 2), V.add(p, dir, L)];
     for (let k = 0; k < 3; k++) { this.p.push(...q[k]); this.n.push(...n); this.l.push(k === 2 ? 0 : 1 - k * 2, k === 2 ? 1 : 0, ao, 0.2); this.a.push(flex, age, rnd, 0); this.s.push(side[0] * L, side[1] * L, side[2] * L, k === 2 ? 0 : W / 2 / L); }
-    this.i.push(v0, v0 + 1, v0 + 2);
+    if (near) this.i.push(v0, v0 + 1, v0 + 2);
+    if (far) this.far.push(v0, v0 + 1, v0 + 2);
   }
 
-  build() {
+  /** Finely divided leaf: a rachis with pairs of thread leaflets; from afar one slim triangle. */
+  thread(p, dir, S, N, L, W, pairs, o) {
+    this.scrap(p, dir, S, L, W, { ...o, up: N, far: false });
+    this.scrap(p, dir, S, L * 0.95, L * 0.2, { ...o, up: N, near: false });
+    for (let j = 0; j < pairs; j++) {
+      const t = 0.24 + (j / pairs) * 0.6, v = this.p.length / 3, l = L * (0.46 - 0.24 * (j / pairs));
+      const put = (q, u, w, T) => { this.p.push(...q); this.n.push(...N); this.l.push(u, t, o.ao, 0.2); this.a.push(o.flex, o.age, o.rnd, 0); this.s.push(T[0] * L, T[1] * L, T[2] * L, w); };
+      put(V.add(p, dir, L * t - W * 0.6), -1, (W * 0.6) / L, dir); put(V.add(p, dir, L * t + W * 0.6), 1, (W * 0.6) / L, dir);
+      for (const s of [-1, 1]) put(V.add(V.add(p, dir, L * t), V.norm(V.add(V.add(dir, S, s * 0.95), N, 0.15)), l), 0, 0, dir);
+      this.i.push(v, v + 1, v + 2, v + 1, v, v + 3);
+    }
+  }
+
+  build(shortAt = 0.0028) {
     const g = new BufferGeometry(), f = (a, k) => new BufferAttribute(new Float32Array(a), k);
     g.setAttribute('position', f(this.p, 3)); g.setAttribute('normal', f(this.n, 3));
     g.setAttribute('lf', f(this.l, 4)); g.setAttribute('aux', f(this.a, 4)); g.setAttribute('tangent', f(this.s, 4));
     g.setIndex(this.p.length / 3 > 65535 ? new BufferAttribute(new Uint32Array(this.i), 1) : new BufferAttribute(new Uint16Array(this.i), 1));
+    if (this.far.length) g.userData.short = Uint32Array.from(this.far);
+    g.userData.shortAt = shortAt; // size of a pixel over there, in units, from which the short mesh will do
     return g;
   }
 }

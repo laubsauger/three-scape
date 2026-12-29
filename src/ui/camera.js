@@ -7,7 +7,7 @@ const fovOf = (mm) => (2 * Math.atan(10.125 / mm) * 180) / Math.PI;
 
 export function createRig({ camera, canvas, world, layout, frame, veil }) {
   const pos = new Vector3(), tgt = new Vector3(), wantP = new Vector3(), wantT = new Vector3();
-  let mm = 50, wantMm = 50, focus = 40, wantFocus = 40, mode = 'still', smooth = 6, t = 0, shot = null, lastShot = '', fading = 0, idle = 0;
+  let paused = false, mm = 50, wantMm = 50, focus = 40, wantFocus = 40, mode = 'still', smooth = 6, t = 0, shot = null, lastShot = '', fading = 0, idle = 0;
   const keys = new Set();
   const v = new Vector3(), right = new Vector3(), up = new Vector3(), fwd = new Vector3();
   const inTank = (p) => Math.abs(p.x) < HALF.x && Math.abs(p.z) < HALF.z && p.y < TANK.h && p.y > 0;
@@ -120,6 +120,36 @@ export function createRig({ camera, canvas, world, layout, frame, veil }) {
     if (u >= 1 && !fading) curtain(1100, nextShot);
   }
 
+  // ---- window: the screen is the front pane, and the eye moves behind an off-axis frustum so the pane stays put ----
+  const eye = new Vector3(), wantEye = new Vector3(), look = { x: 0, y: 0, z: 0, live: false };
+  let clock = 0, eyeSet = false;
+  function pane() {
+    let h = TANK.h - 0.5, w = h * camera.aspect;
+    if (w > TANK.w - 0.3) { w = TANK.w - 0.3; h = w / camera.aspect; }
+    return { w, h, y: h > TANK.h - 0.6 ? TANK.h / 2 : Math.max(h / 2 + 0.2, Math.min(TANK.h - h / 2 - 0.2, 5.2)) };
+  }
+  function windowed(dt) {
+    clock += dt;
+    const p = pane(), D = p.h * 2.7;
+    // With no tracked head the pointer leans the view, and a slow drift keeps the depth alive.
+    const a = look.live ? 0 : 1;
+    wantEye.set(
+      (look.x + a * (Math.sin(clock * 0.11) * 0.16 + Math.sin(clock * 0.047 + 1) * 0.12)) * p.h,
+      p.y + (look.y + a * Math.sin(clock * 0.083 + 2) * 0.05) * p.h,
+      HALF.z + D * Math.max(0.45, Math.min(1.8, 1 + look.z)),
+    );
+    wantEye.x = Math.max(-p.h * 1.6, Math.min(p.h * 1.6, wantEye.x)); wantEye.y = Math.max(0.4, Math.min(TANK.h + 5, wantEye.y));
+    if (!eyeSet) { eye.copy(wantEye); eyeSet = true; } else eye.lerp(wantEye, 1 - Math.exp(-dt * (look.live ? 14 : 2.2)));
+    const d = eye.z - HALF.z, n = camera.near, k = n / d;
+    camera.position.copy(eye); camera.quaternion.identity(); camera.updateMatrixWorld();
+    camera.fov = (2 * Math.atan(p.h / 2 / d) * 180) / Math.PI;
+    camera.projectionMatrix.makePerspective((-p.w / 2 - eye.x) * k, (p.w / 2 - eye.x) * k, (p.y + p.h / 2 - eye.y) * k, (p.y - p.h / 2 - eye.y) * k, n, camera.far, camera.coordinateSystem, camera.reversedDepth);
+    camera.projectionMatrixInverse.copy(camera.projectionMatrix).invert();
+    pos.copy(eye); wantP.copy(eye); tgt.set(eye.x, eye.y, 0); wantT.copy(tgt);
+    frame.ui.focus.value = focus = d + 4; mm = 50; aperture();
+  }
+  canvas.addEventListener('pointermove', (e) => { if (mode === 'window' && !look.live) { look.x = (e.clientX / innerWidth - 0.5) * 1.5; look.y = (0.5 - e.clientY / innerHeight) * 0.5; } });
+
   // ---- input ----
   let drag = null;
   const pointers = new Map();
@@ -151,7 +181,7 @@ export function createRig({ camera, canvas, world, layout, frame, veil }) {
   canvas.addEventListener('pointerdown', (e) => { canvas.setPointerCapture(e.pointerId); pointers.set(e.pointerId, [e.clientX, e.clientY]); drag = { pan: e.button === 2 || e.shiftKey, moved: 0 }; pinch = 0; });
   canvas.addEventListener('pointermove', (e) => {
     const p = pointers.get(e.pointerId);
-    if (!p) return;
+    if (!p || mode === 'window') return;
     const dx = e.clientX - p[0], dy = e.clientY - p[1];
     pointers.set(e.pointerId, [e.clientX, e.clientY]);
     drag.moved += Math.abs(dx) + Math.abs(dy);
@@ -165,7 +195,7 @@ export function createRig({ camera, canvas, world, layout, frame, veil }) {
   const endPointer = (e) => { pointers.delete(e.pointerId); if (drag && drag.moved < 4 && e.type === 'pointerup') api.onTap?.(e); };
   canvas.addEventListener('pointerup', endPointer); canvas.addEventListener('pointercancel', endPointer);
   canvas.addEventListener('contextmenu', (e) => e.preventDefault());
-  canvas.addEventListener('wheel', (e) => { e.preventDefault(); takeOver(); smooth = 6; dolly(Math.exp(Math.max(-80, Math.min(80, e.deltaY)) * 0.0022)); }, { passive: false });
+  canvas.addEventListener('wheel', (e) => { e.preventDefault(); if (mode === 'window') return; takeOver(); smooth = 6; dolly(Math.exp(Math.max(-80, Math.min(80, e.deltaY)) * 0.0022)); }, { passive: false });
   addEventListener('keydown', (e) => { if (!e.metaKey && !e.ctrlKey && !e.target.closest?.('input')) keys.add(e.code); });
   addEventListener('keyup', (e) => keys.delete(e.code)); addEventListener('blur', () => keys.clear());
 
@@ -173,11 +203,20 @@ export function createRig({ camera, canvas, world, layout, frame, veil }) {
     onTap: null, onMode: null, onCut: null,
     blink(fn) { if (!fading) curtain(700, fn); },
     get mode() { return mode; }, target: tgt,
-    setMode(m) { if (m === mode) return; mode = m; shot = null; cancel(); if (m === 'drift') curtain(700, nextShot); api.onMode?.(m); },
+    /** Where the viewer's head is, in screen heights from the middle of the screen; z as a change of distance. Used by head tracking. */
+    look,
+    setMode(m) {
+      if (m === mode) return;
+      const was = mode; mode = m; shot = null; cancel();
+      if (m === 'drift') curtain(700, nextShot);
+      else if (m === 'window') { eyeSet = false; look.x = look.y = look.z = 0; paused = true; curtain(700, () => { paused = false; frame.reset(); }); }
+      else if (was === 'window') jump(load('hero'));
+      api.onMode?.(m);
+    },
     /** Glide to a named view; cut when asked or when the way would lead through things. */
     view(name, cut = false) {
       const s = load(name);
-      if (mode === 'drift') api.setMode('still');
+      if (mode !== 'still') api.setMode('still');
       cancel();
       if (cut) { jump(s); return; }
       let far = inTank(s.p) !== inTank(pos);
@@ -189,6 +228,7 @@ export function createRig({ camera, canvas, world, layout, frame, veil }) {
     /** For stills: focus without moving. */
     settle(dt) { autofocus(dt); focus = wantFocus; frame.ui.focus.value = focus; aperture(); },
     update(dt) {
+      if (mode === 'window' && !paused) { windowed(dt); return; }
       if (mode === 'drift' && (keys.has('KeyW') || keys.has('KeyA') || keys.has('KeyS') || keys.has('KeyD') || keys.has('KeyQ') || keys.has('KeyE'))) takeOver();
       if (mode === 'drift') { if (!fading || shot) direct(dt); } else {
         const f = (keys.has('KeyW') ? 1 : 0) - (keys.has('KeyS') ? 1 : 0), s = (keys.has('KeyD') ? 1 : 0) - (keys.has('KeyA') ? 1 : 0), h = (keys.has('KeyE') ? 1 : 0) - (keys.has('KeyQ') ? 1 : 0);

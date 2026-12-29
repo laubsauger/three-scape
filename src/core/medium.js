@@ -7,13 +7,13 @@ import { vApparent, waterEntry } from './optics.js';
 
 // ---- Light volume: directional-ish sky visibility and bounce, baked per layout (see lightvolume.js) ----
 export const VOL = { x: 96, y: 44, z: 36 };
-const data = new Uint16Array(VOL.x * VOL.y * VOL.z * 4).fill(DataUtils.toHalfFloat(1));
-export const volumeTex = new Data3DTexture(data, VOL.x, VOL.y, VOL.z);
-Object.assign(volumeTex, { format: RGBAFormat, type: HalfFloatType, minFilter: LinearFilter, magFilter: LinearFilter, wrapS: ClampToEdgeWrapping, wrapT: ClampToEdgeWrapping, wrapR: ClampToEdgeWrapping, unpackAlignment: 1 });
-volumeTex.needsUpdate = true;
+const volume = (v) => Object.assign(new Data3DTexture(new Uint16Array(VOL.x * VOL.y * VOL.z * 4).fill(DataUtils.toHalfFloat(v)), VOL.x, VOL.y, VOL.z), { format: RGBAFormat, type: HalfFloatType, minFilter: LinearFilter, magFilter: LinearFilter, wrapS: ClampToEdgeWrapping, wrapT: ClampToEdgeWrapping, wrapR: ClampToEdgeWrapping, unpackAlignment: 1, needsUpdate: true });
+export const volumeTex = volume(1), lampVolumeTex = volume(0);
 const toVol = (p) => p.add(vec3(HALF.x, 0, HALF.z)).div(vec3(TANK.w, TANK.h, TANK.d));
 /** rgb: bounced, tinted light per unit of sky light. a: plain sky visibility. */
 export const sampleVolume = (p) => texture3D(volumeTex, toVol(p)).level(0);
+/** rgb: lamp light after bouncing off sand, leaves and stone, per unit of key light. */
+export const sampleLampBounce = (p) => texture3D(lampVolumeTex, toVol(p)).level(0).rgb;
 
 export const depthBelow = (p) => max(float(WATER_Y).sub(p.y), 0);
 export const extinction = U.absorb.add(U.scatter);
@@ -69,14 +69,16 @@ export const ambientAt = Fn(([p, n]) => {
   const sky = U.skyColor.mul(transmit(d.mul(1.25))).mul(v.a.mul(up.mul(0.8).add(0.2)));
   const bounce = U.skyColor.mul(v.rgb).mul(transmit(d.mul(1.4))).mul(0.55);
   const inScatter = U.fogColor.mul(U.skyColor).mul(step(0.001, d)).mul(v.a.mul(0.5).add(0.12)).mul(0.35);
-  return sky.add(bounce).add(inScatter).add(U.roomColor.mul(float(1).sub(up.mul(0.4))));
+  // Taken a little way out along the normal, so a face picks up the colour of what it looks at.
+  const lamp = U.keyColor.mul(sampleLampBounce(p.add(n.mul(0.4)))).mul(U.gi).mul(0.6 / Math.PI);
+  return sky.add(bounce).add(lamp).add(inScatter).add(U.roomColor.mul(float(1).sub(up.mul(0.4))));
 });
 
 /** Light scattered towards the eye along a stretch of water, without the shafts (those come from the volumetric pass). */
 export const inscatter = Fn(([p, len]) => {
   const d = depthBelow(p);
   const src = U.fogColor.mul(U.skyColor.add(U.keyColor.mul(0.1))).mul(transmit(d.mul(0.8)));
-  return src.mul(float(1).sub(exp(len.mul(U.scatter).mul(2.2).negate())));
+  return src.mul(float(1).sub(exp(len.mul(U.scatter).mul(1.5).negate())));
 });
 /** Applies the water between the eye and this fragment. */
 export const throughWater = Fn(([rgb]) => {

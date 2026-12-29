@@ -22,6 +22,7 @@ export const U = {
   scatter: uniform(0.0013),
   fogColor: uniform(new Color(0.16, 0.36, 0.34)),
   godray: uniform(2.2),
+  gi: uniform(1.15), // strength of bounced lamp light
   mist: uniform(0.0002), // light caught by the humid air under the lamps
   caustic: uniform(1.8),
   halo: uniform(1), // soft glow in the void behind the tank

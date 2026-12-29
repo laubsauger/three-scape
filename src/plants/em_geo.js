@@ -1,5 +1,6 @@
 // Geometry kit for the land plants: curved spines, blades, tubes and fans written into one indexed buffer.
 // aA = (u across -1..1, v along 0..1, flex, occlusion), aB = (age 0 old .. 0.5 grown .. 1 young, part id: 0 leaf, 1 stem, 2.. species parts, random, thin)
+// Every part also writes a coarse index for far cells (userData.short, read by core/cull.js) that shares the vertices of the full one.
 // thin (only when Geo.thin is set): > 0 radius of a tube, which the material keeps at least a pixel wide; < 0 half width of a leaflet that may drop out far away.
 import { BufferGeometry, BufferAttribute } from 'three/webgpu';
 
@@ -10,7 +11,7 @@ export const norm = (a) => { const l = Math.hypot(a[0], a[1], a[2]) || 1; return
 export const mixv = (a, b, t) => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t];
 
 export class Geo {
-  constructor() { this.p = []; this.n = []; this.a = []; this.b = []; this.i = []; this.thin = false; }
+  constructor() { this.p = []; this.n = []; this.a = []; this.b = []; this.i = []; this.f = []; this.thin = false; }
   get count() { return this.p.length / 3; }
   vert(p, n, u, v, ao, age, part, rnd, w = 0) {
     this.p.push(p[0], p[1], p[2]); this.n.push(n[0], n[1], n[2]);
@@ -18,6 +19,7 @@ export class Geo {
     return this.p.length / 3 - 1;
   }
   tri(a, b, c) { this.i.push(a, b, c); }
+  far(a, b, c) { this.f.push(a, b, c); }
   /** flex grows with the square of the distance to the root; aoR darkens the heart of the plant. */
   finish(flex = 0.2, aoR = 0, aoMin = 0.3) {
     const { p, a } = this;
@@ -32,6 +34,7 @@ export class Geo {
     g.setAttribute('aA', new BufferAttribute(new Float32Array(a), 4));
     g.setAttribute('aB', new BufferAttribute(new Float32Array(this.b), 4));
     g.setIndex(new BufferAttribute(new Uint32Array(this.i), 1));
+    if (this.f.length) g.userData.short = this.f;
     return g;
   }
 }
@@ -87,10 +90,20 @@ export function blade(g, sp, { w, prof = 'lance', nx = 2, fold = 0.12, dish = 0,
     if (soft) n = norm(add(n, soft, 1));
     g.vert(at(i, j), n, (i / nx) * 2 - 1, v0 + (v1 - v0) * sp[j].t, ao, age, part, rnd, -w);
   }
-  const W = nx + 1;
+  const W = nx + 1, tip = f(sp[ny].t) < 0.1; // a pointed end needs one triangle per column, not two
   for (let j = 0; j < ny; j++) for (let i = 0; i < nx; i++) {
     const a = base + j * W + i;
-    g.tri(a, a + 1, a + W); g.tri(a + 1, a + W + 1, a + W);
+    g.tri(a, a + 1, a + W); if (j < ny - 1 || !tip) g.tri(a + 1, a + W + 1, a + W);
+  }
+  const V = (i, j) => base + j * W + i;
+  if (tip && ny <= 4) { // small leaflet: a kite
+    if (nx < 2) g.far(V(0, 0), V(nx, 0), V(0, ny)); else { const j = ny > 2 ? Math.round(ny * 0.4) : 1; g.far(V(nx >> 1, 0), V(0, j), V(nx, j)); g.far(V(0, j), V(nx, j), V(nx >> 1, ny)); }
+    return;
+  }
+  const rows = ny >= 7 ? [0, Math.round(ny * 0.3), Math.round(ny * 0.65), ny] : ny > 2 ? [0, Math.round(ny * 0.45), ny] : [0, ny], cols = nx >= 6 ? [0, nx >> 1, nx] : [0, nx];
+  for (let j = 1; j < rows.length; j++) for (let i = 1; i < cols.length; i++) {
+    const a = V(cols[i - 1], rows[j - 1]), b = V(cols[i], rows[j - 1]), c = V(cols[i - 1], rows[j]), d = V(cols[i], rows[j]);
+    g.far(a, b, c); if (j < rows.length - 1 || !tip) g.far(b, d, c);
   }
 }
 /** Tube along a spine, radius r0 to r1. */
@@ -106,6 +119,11 @@ export function tube(g, sp, r0, r1, { sides = 3, ao = 1, age = 0.5, part = 1, rn
     const a = base + j * sides + i, b = base + j * sides + ((i + 1) % sides);
     g.tri(a, b, a + sides); g.tri(b, b + sides, a + sides);
   }
+  const last = rows.length - 1, m = Math.max(1, Math.round(last / (g.thin ? 1.6 : 3))), k = [0, Math.floor(sides / 3), Math.floor((sides * 2) / 3)], at = (q) => base + Math.round((q / m) * last) * sides;
+  for (let q = 0; q < m; q++) for (let i = 0; i < 3; i++) {
+    const a = at(q) + k[i], b = at(q) + k[(i + 1) % 3], c = at(q + 1) + k[i], d = at(q + 1) + k[(i + 1) % 3];
+    g.far(a, b, c); g.far(b, d, c);
+  }
 }
 /** Fan-shaped leaflet: u is the angle, v the radius. */
 export function fan(g, c, d, u, R, { half = 1.15, n = 6, cup = 0.15, ao = 1, age = 0.5, part = 0, rnd = 0 } = {}) {
@@ -116,6 +134,7 @@ export function fan(g, c, d, u, R, { half = 1.15, n = 6, cup = 0.15, ao = 1, age
     g.vert(add(add(c, dir, R), u, -cup * R * (0.4 + Math.abs(a))), norm(add(u, dir, cup)), (i / n) * 2 - 1, 1, ao, age, part, rnd);
     if (i) g.tri(o, o + i, o + i + 1);
   }
+  const h = n >> 1; if (n > 2) { g.far(o, o + 1, o + 1 + h); g.far(o, o + 1 + h, o + 1 + n); }
 }
 /** Round leaf on a central stalk (pennywort), or any disc: u is angle/pi, v radius. */
 export function disc(g, c, up, R, { n = 16, rings = [0.3, 0.72, 1], cup = 0.12, wave = 0.05, ao = 1, age = 0.5, part = 0, rnd = 0 } = {}) {
@@ -135,6 +154,7 @@ export function disc(g, c, up, R, { n = 16, rings = [0.3, 0.72, 1], cup = 0.12, 
     }
     prev = row;
   }
+  for (let i = 0; i < n; i += 2) g.far(o, prev + i, prev + Math.min(n, i + 2));
 }
 /** Small closed body of revolution (capsules, buds, drops). */
 export function bead(g, c, up, r, h, { sides = 6, rows = 3, ao = 1, age = 0.5, part = 1, rnd = 0 } = {}) {
@@ -150,4 +170,24 @@ export function bead(g, c, up, r, h, { sides = 6, rows = 3, ao = 1, age = 0.5, p
     const a = base + j * sides + i, b = base + j * sides + ((i + 1) % sides);
     g.tri(a, b, a + sides); g.tri(b, b + sides, a + sides);
   }
+  const mid = base + (rows >> 1) * sides, top = base + rows * sides;
+  for (let i = 0; i < 3; i++) { const a = mid + Math.floor((i * sides) / 3), b = mid + (Math.floor(((i + 1) * sides) / 3) % sides); g.far(base, a, b); g.far(a, b, top); }
+}
+/** A water drop resting on a leaf: a dome of a few triangles with the normals of a sphere. */
+export function dome(sides, rings) {
+  const p = [0, 1, 0], n = [0, 1, 0], ix = [];
+  for (let j = 1; j <= rings; j++) for (let i = 0; i < sides; i++) {
+    const e = (j / rings) * 1.75, a = ((i + j * 0.5) / sides) * 6.2832, v = [Math.sin(e) * Math.cos(a), Math.cos(e), Math.sin(e) * Math.sin(a)], b = (i + 1) % sides, k = 1 + (j - 1) * sides;
+    p.push(...v); n.push(...v);
+    if (j === 1) ix.push(0, k + i, k + b); else ix.push(k - sides + i, k + i, k - sides + b, k - sides + b, k + i, k + b);
+  }
+  const g = new BufferGeometry();
+  g.setAttribute('position', new BufferAttribute(new Float32Array(p), 3)); g.setAttribute('normal', new BufferAttribute(new Float32Array(n), 3)); g.setIndex(ix);
+  g.userData.short = [0, 0, 0]; // smaller than a pixel far away: not drawn
+  return g;
+}
+/** Splits a merged surface into the part that never touches the water (drawn in one pass) and the rest (drawn in several). */
+export function splitAt(g, y) {
+  const p = g.attributes.position, pick = (ix, dry) => { const o = []; for (let i = 0; i < ix.length; i += 3) if ((Math.min(p.getY(ix[i]), p.getY(ix[i + 1]), p.getY(ix[i + 2])) > y) === dry) o.push(ix[i], ix[i + 1], ix[i + 2]); return o; };
+  return [true, false].map((dry) => { const h = g.clone(); h.setIndex(new BufferAttribute(Uint32Array.from(pick(g.index.array, dry)), 1)); if (g.userData.short) { const s = pick(g.userData.short, dry); h.userData = { short: s.length ? s : [0, 0, 0] }; } return h; });
 }

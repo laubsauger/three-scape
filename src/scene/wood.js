@@ -1,11 +1,11 @@
 // Horn wood: twisted, fluted, checked limbs that share one smooth-union body, plus roots, twigs and splinters.
-import { CatmullRomCurve3, Mesh, Vector3 } from 'three/webgpu';
+import { CatmullRomCurve3, Vector3 } from 'three/webgpu';
 import { Fn, vec2, vec3, vec4, float, uv, attribute, positionWorld, cameraViewMatrix, normalWorldGeometry, mix, smoothstep, abs, floor, step, normalize, color, cross, texture, max, dot, positionLocal, normalLocal, cameraPosition, cameraProjectionMatrix, screenSize } from 'three/tsl';
 import { rng, noise3, tnoise, hash2 } from '../core/noise.js';
 import { tankMaterial } from '../core/material.js';
 import { WATER_Y } from '../config.js';
 import { stone } from './rocks.js';
-import { clamp01, sstep, vertexNormals, relief, mergeParts, proxy, fb, ridge, bakeRelief, cellular } from './meshkit.js';
+import { clamp01, sstep, vertexNormals, relief, levels, mergeParts, placeSplit, proxy, fb, ridge, bakeRelief, cellular } from './meshkit.js';
 
 const crease = (n) => 1 - Math.abs(n * 2 - 1);
 const V = (a) => new Vector3(a[0], a[1], a[2]);
@@ -117,7 +117,7 @@ function makeLimb(o) {
       }
       q.addScaledVector(dir, rr + grow);
       pos[v * 3] = Math.max(-11.96, Math.min(11.96, q.x)); pos[v * 3 + 1] = q.y; pos[v * 3 + 2] = Math.max(-4.46, Math.min(4.46, q.z));
-      A[v * 4] = ((tw - th) * 0.159155 + j / segs) * reps; A[v * 4 + 1] = (s + along) / 2.1 + seed * 0.37; A[v * 4 + 3] = g.jag ? 1 : rot * 0.7 - (g.jag ? 0 : o.damp ? o.damp(q) : 0); hole[v] = clamp01(-kd / 0.12);
+      A[v * 4] = ((tw - th) * 0.159155 + j / segs) * reps; A[v * 4 + 1] = (s + along) / 2.1 + seed * 0.37; A[v * 4 + 3] = g.jag ? 1 : (o.pale ?? 0) + rot * 0.7 - (g.jag ? 0 : o.damp ? o.damp(q) : 0); hole[v] = clamp01(-kd / 0.12);
       B[v * 4] = g.t.x; B[v * 4 + 1] = g.t.y; B[v * 4 + 2] = g.t.z; B[v * 4 + 3] = Math.min(1, r);
     }
   }
@@ -133,7 +133,7 @@ function makeLimb(o) {
   for (let i = 0; i < nrm.length; i += 3) { const l = Math.hypot(nrm[i], nrm[i + 1], nrm[i + 2]) || 1; nrm[i] /= l; nrm[i + 1] /= l; nrm[i + 2] /= l; }
   const cv = relief(pos, nrm, ix, segs > 40 ? 8 : 2); seam(cv, 1);
   for (let i = 0; i < nv; i++) A[i * 4 + 2] = cv[i] / (0.02 + 0.035 * B[i * 4 + 3]) - 2.2 * hole[i];
-  return { pos, nrm, idx: ix, attrs: { aW: A, aT: B }, spine: sp };
+  return levels({ pos, nrm, idx: ix, attrs: { aW: A, aT: B }, spine: sp }, R0, o.buried);
 }
 const capsules = (pts) => pts.slice(1).map((b, i) => [pts[i], b]);
 function field(caps, x, y, z) {
@@ -270,7 +270,7 @@ export function buildWood(world) {
       { at: new Vector3(3.6, 3.4, 1.4), r: 0.24, hole: 0.5 }, { at: new Vector3(-1.6, 6.5, 0.4), r: 0.3, hole: 0.1 },
       { at: new Vector3(2.6, 4.2, 1.2), r: 0.15, hole: 0.7 }, { at: new Vector3(4.5, 2.6, 1.7), r: 0.17, hole: -0.5 }, { at: new Vector3(4.2, 2.9, 0.6), r: 0.13, hole: 0.8 }, { at: new Vector3(0.2, 5.2, 0.8), r: 0.18, hole: 0.4 },
     ] : [{ at: V(w.pts[Math.min(1, w.pts.length - 1)]).add(new Vector3(0.1, 0.1, 0.5)), r: Math.max(0.12, R * 0.4), hole: 0.3 }];
-    const part = makeLimb({
+    const part = makeLimb({ buried: world.buried,
       pts: w.pts, seed: layout.seed + w.i * 3 + 1, rings: Math.round(trunk ? L / 0.046 : L / 0.06), segs: trunk ? 164 : Math.round(24 + R * 84),
       tip: w.tip === 'splintered' ? 'splintered' : 'taper', cap: trunk || w.id === 'W5', gnarl: trunk ? 1 : 1.15, wander: trunk ? 0.5 : 0.8, flare: trunk || w.id === 'W5' ? 0 : 0.45,
       twist: trunk ? 0.13 : 0.32, knots, others, damp, blend: trunk ? 0.5 : 0.42,
@@ -295,7 +295,7 @@ export function buildWood(world) {
         twig(q.clone(), side, len * (0.3 + r() * 0.35), pts[i][3] * 0.75, { ...o, depth: o.depth - 1 });
       }
     }
-    parts.push(makeLimb({ pts, seed: 200 + parts.length * 1.37, rings: n * 3, segs: Math.max(5, Math.min(12, Math.round(4 + r0 * 50))), tip: 'taper', damp, wander: 0.6, gnarl: 0.8, twist: 1.2, flare: o.flare ?? 0.3, point: o.point }));
+    parts.push(makeLimb({ buried: world.buried, pts, seed: 200 + parts.length * 1.37, rings: n * 3, segs: Math.max(5, Math.min(12, Math.round(4 + r0 * 50))), tip: 'taper', damp, wander: 0.6, gnarl: 0.8, twist: 1.2, flare: o.flare ?? 0.3, point: o.point, pale: o.pale }));
   };
   const from = (id, u, jitter = 0.6) => { const s = out[id].spine, k = Math.min(s.length - 2, Math.floor(u * s.length)); v.copy(s[k + 1].p).sub(s[k].p).normalize(); v.x += (r() - 0.5) * 2 * jitter; v.y += (r() - 0.3) * 2 * jitter; v.z += (r() - 0.5) * 2 * jitter; return [s[k].p.clone(), v.clone().normalize(), s[k].r]; };
   const has = (id) => out[id];
@@ -315,7 +315,7 @@ export function buildWood(world) {
     });
   }
   // One old root lies slantwise over the crown's front.
-  if (has('W1')) parts.push(makeLimb({ pts: [[-8.75, 9.9, -1.9, 0.17], [-8.3, 9.25, -1.42, 0.19], [-7.75, 8.6, -1.32, 0.16], [-7.55, 7.8, -1.45, 0.12], [-7.2, 7.0, -1.2, 0.06]], seed: 311, rings: 60, segs: 18, tip: 'taper', damp, wander: 0.9, gnarl: 1.1, twist: 0.6, flare: 0.3 }));
+  if (has('W1')) parts.push(makeLimb({ buried: world.buried, pts: [[-8.75, 9.9, -1.9, 0.17], [-8.3, 9.25, -1.42, 0.19], [-7.75, 8.6, -1.32, 0.16], [-7.55, 7.8, -1.45, 0.12], [-7.2, 7.0, -1.2, 0.06]], seed: 311, rings: 60, segs: 18, tip: 'taper', damp, wander: 0.9, gnarl: 1.1, twist: 0.6, flare: 0.3 }));
   // W7: roots reaching from the land edge down into the water.
   const edge = [[-3.7, -3.6], [-4.2, -2.7], [-5.0, -1.9], [-5.9, -0.35], [-7.0, 0.15], [-7.7, 0.45], [-8.4, 1.0], [-9.2, 1.75], [-10.0, 2.15]];
   for (let i = 0; i < 16; i++) {
@@ -337,7 +337,7 @@ export function buildWood(world) {
   // Behind the bank: old roots pressed to the glass, and rootlets that hang into the hollows.
   layout.back.wood.forEach((w, i) => {
     const pts = w.map(cm4), L = pts.slice(1).reduce((a, b, k) => a + Math.hypot(b[0] - pts[k][0], b[1] - pts[k][1], b[2] - pts[k][2]), 0), R = pts[0][3];
-    const part = makeLimb({ pts, seed: 520 + i * 3, rings: Math.round(L / 0.075), segs: Math.round(20 + R * 50), tip: 'taper', gnarl: 1.2, wander: 0.9, flare: 0, twist: 0.3, knots: [{ at: V(pts[1]).add(new Vector3(0, 0.1, -0.5)), r: R * 0.4, hole: 0.4 }] });
+    const part = makeLimb({ buried: world.buried, pts, seed: 520 + i * 3, rings: Math.round(L / 0.075), segs: Math.round(20 + R * 50), tip: 'taper', gnarl: 1.2, wander: 0.9, flare: 0, twist: 0.3, pale: 0.6, knots: [{ at: V(pts[1]).add(new Vector3(0, 0.1, -0.5)), r: R * 0.4, hole: 0.4 }] });
     parts.push(part); world.hard.push({ id: `W-back${i}`, kind: 'wood', mesh: proxy(part) });
     for (const q of part.spine) if (Math.round(q.s / 0.05) % 4 === 0) world.occ.splat(q.p.x, q.p.y, q.p.z, Math.max(0.1, q.r * 0.8), 1, [0.1, 0.062, 0.036]);
   });
@@ -346,13 +346,12 @@ export function buildWood(world) {
     const y0 = r() < 0.6 ? top - 0.12 - r() * 0.5 : 2.5 + r() * (top - 3), wall = (q) => (left ? world.hollow(-11.988, q.y, q.z) : world.hollow(q.x, q.y, -4.488));
     const p = left ? new Vector3(-11.9, y0, u) : new Vector3(u, y0, -4.4), hug = 0.35 + 0.65 * r();
     twig(p, v.set(left ? 0 : (r() - 0.5) * 1.4, -1, left ? (r() - 0.5) * 1.4 : 0).clone(), 1.1 + 2.9 * r() ** 1.5, 0.012 + 0.04 * r() ** 3, {
-      depth: 1, fork: 0.34, kink: 0.26, lift: -1.4, step: 0.2, flare: 0, stay: (q) => {
+      depth: 1, fork: 0.34, kink: 0.42, lift: -2.6, step: 0.17, flare: 0, point: true, pale: 1, stay: (q) => {
         const d = Math.max(0.03, wall(q) * hug - 0.02); q.y = Math.max(0.1, q.y);
         if (left) { q.x = -11.988 + d; q.z = Math.max(-4.4, Math.min(0.9, q.z)); } else { q.z = -4.488 + d; q.x = Math.max(-11.9, Math.min(-3.6, q.x)); }
       },
     });
   }
-  // One merged mesh: one draw per optical path.
-  const mesh = new Mesh(mergeParts(parts), woodMaterial(world.renderer)); mesh.name = 'wood';
-  world.place(mesh, 'both');
+  // One merged surface: one or two draws per optical path.
+  placeSplit(world, mergeParts(parts), woodMaterial(world.renderer), 'wood');
 }

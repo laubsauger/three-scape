@@ -8,7 +8,7 @@ class Water extends AudioWorkletProcessor {
     this.rand = () => { s ^= s << 13; s ^= s >>> 17; s ^= s << 5; return (s >>> 0) / 4294967296; };
     // per bubble: x, y (rotating pair), cos, sin, amplitude, decay, output, frequency, rise per block
     this.b = Array.from({ length: N }, () => ({ x: 1, y: 0, c: 1, s: 0, a: 0, d: 0, o: 0, f: 0, up: 1, wait: 0 }));
-    this.flow = 0.5; this.goal = 0.5; this.next = 0; this.lone = 2; this.train = 0; this.size = 500; this.air = [0, 0, 0, 0]; this.sway = [0, 0];
+    this.flow = 0.5; this.goal = 0.5; this.next = 0; this.lone = 2; this.train = 0; this.size = 500; this.air = [0, 0, 0, 0, 0, 0];
     this.port.onmessage = ({ data }) => { for (let i = 0; i < data.plips; i++) this.add(1, 520 + this.rand() * 900, 0.16 + 0.12 * this.rand(), 1, Math.floor((0.02 + i * 0.05 + this.rand() * 0.09) * sampleRate)); };
   }
   add(o, f, a, rise, wait = Math.floor(this.rand() * 128)) {
@@ -22,7 +22,7 @@ class Water extends AudioWorkletProcessor {
     // The flow swells and thins over seconds, as a wet rock drips in runs.
     if ((this.next -= dt) < 0) { this.goal = 0.25 + R() * 0.75; this.next = 1.5 + R() * 6; }
     this.flow += (this.goal - this.flow) * dt * 0.7;
-    if (R() < 46 * this.flow * dt) { const f = 420 * 2 ** (2.7 * (0.55 * R() + 0.45 * R())); this.add(0, f, (0.05 + 0.2 * R() ** 3) * (900 / (f + 500)), R() < 0.35 ? 1 : 0); }
+    if (R() < 46 * this.flow * dt) { const f = 420 * 2 ** (3.3 * (0.55 * R() + 0.45 * R())); this.add(0, f, (0.05 + 0.2 * R() ** 3) * (900 / (f + 500)), R() < 0.35 ? 1 : 0); }
     if ((this.lone -= dt) < 0) { // now and then a short string of bubbles, each a little smaller than the last
       if (this.train <= 0) { this.train = 1 + Math.floor(R() * R() * 7); this.size = 300 + R() * 420; }
       this.add(1, this.size * (0.94 + R() * 0.14), 0.1 + 0.16 * R(), 1); this.size *= 1.03;
@@ -32,11 +32,11 @@ class Water extends AudioWorkletProcessor {
       if (b.a < 1e-5) continue;
       const d = out[b.o]; let i = 0;
       if (b.wait >= 128) { b.wait -= 128; continue; }
-      for (i = b.wait, b.wait = 0; i < 128; i++) { d[i] += b.y * b.a; const t = b.x * b.c - b.y * b.s; b.y = b.x * b.s + b.y * b.c; b.x = t; b.a *= b.d; }
+      for (i = b.wait, b.wait = 0; i < 128; i++) { d[i] += b.y * b.a * 2.2; const t = b.x * b.c - b.y * b.s; b.y = b.x * b.s + b.y * b.c; b.x = t; b.a *= b.d; }
       if (b.up > 1 && b.f < 4200) { b.f *= b.up; const w = (2 * Math.PI * b.f) / sampleRate; b.c = Math.cos(w); b.s = Math.sin(w); }
     }
-    const g = Math.exp((-2 * Math.PI * 260) / sampleRate), h = Math.exp((-2 * Math.PI * 38) / sampleRate), q = this.air;
-    for (let c = 0; c < 2; c++) for (let i = 0, d = air[c]; i < 128; i++) { q[c] = q[c] * g + (R() * 2 - 1) * (1 - g); q[c + 2] = q[c + 2] * h + q[c] * (1 - h); d[i] = (q[c] - q[c + 2]) * 2; }
+    const g = Math.exp((-2 * Math.PI * 240) / sampleRate), h = Math.exp((-2 * Math.PI * 70) / sampleRate), q = this.air;
+    for (let c = 0; c < 2; c++) for (let i = 0, d = air[c]; i < 128; i++) { q[c] = q[c] * g + (R() * 2 - 1) * (1 - g); q[c + 2] = q[c + 2] * g + q[c] * (1 - g); q[c + 4] = q[c + 4] * h + q[c + 2] * (1 - h); d[i] = (q[c + 2] - q[c + 4]) * 0.16; }
     return true;
   }
 }

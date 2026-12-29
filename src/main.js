@@ -101,7 +101,7 @@ renderer.setAnimationLoop((now) => {
   if (!manual) { ui.update(dt, now); rig.update(dt); } else rig.settle(dt);
   water.update(dt);
   world.update(dt, camera);
-  frame.ui.exposure.value = lights.exposure * 0.72; frame.ui.night.value = lights.night;
+  frame.ui.exposure.value = lights.exposure * 0.72; frame.ui.night.value = lights.night; frame.ui.balance.value.copy(lights.balance);
   frame.render();
   n++;
   if (!shotMode && n > 120) pace(dt);

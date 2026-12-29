@@ -32,7 +32,7 @@ export function buildLife(world) {
   const rand = rng(fixed ? 20261228 % 9973 + 11 : (Date.now() % 1e9) + 1), rig = createRig(world), nav = createNav(world);
   const agents = [], by = {}, cells = new Map(), hits = [], log = [], lights = [];
   const sim = { hour: null, day: null, mute: false };
-  const M = {
+  const M = { rig,
     world, nav, rand, layout: world.layout, agents, by, foods: world.foods, shoals: [], t: 100, day: 1, hour: 13, flow: 1, excite: 0, viewer: null,
     near(x, y, z, r) { // spatial hash lookup; the returned array is reused
       const out = []; const a = Math.floor(x - r), b = Math.floor(x + r), c = Math.floor(z - r), d = Math.floor(z + r), r2 = r * r;

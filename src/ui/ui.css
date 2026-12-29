@@ -1,0 +1,69 @@
+/* The interface: line icons on the tank, and a print margin for the rest. No cards, no pills, one accent: the lamps' own colour. */
+:root{--glow:#ebe5da;--soft:.9s cubic-bezier(.3,0,.1,1);--l:env(safe-area-inset-left,0px);--r:env(safe-area-inset-right,0px);--b:env(safe-area-inset-bottom,0px)}
+body{-webkit-tap-highlight-color:transparent}
+#view{position:fixed;inset:0;transform-origin:0 0;clip-path:inset(0);transition:transform var(--soft),clip-path var(--soft)}
+.idle:not(.open),.idle:not(.open) #view{cursor:none}
+[hidden]{display:none!important}
+
+/* One quiet line, only while somebody is there. */
+#caption{position:fixed;left:0;right:0;bottom:calc(var(--cap,88px) + var(--b));text-align:center;text-wrap:balance;padding:0 32px;font:italic 19px/1.4 var(--serif);color:var(--ink);text-shadow:0 0 18px #000,0 0 5px #000,0 0 2px #000;opacity:0;transition:opacity 1.4s;pointer-events:none}
+#caption::before{content:"";position:absolute;z-index:-1;left:50%;top:50%;width:min(620px,100%);height:130px;transform:translate(-50%,-50%);background:radial-gradient(closest-side,rgba(0,0,0,.5),transparent)}.open #caption::before{opacity:.6}
+#caption.on{opacity:.95}.idle #caption:not(.must),.bare #caption:not(.must){opacity:0}
+
+/* Icons. The short mark below says "on", in the colour the lamps have at this hour. */
+#quiet button,#panel button{appearance:none;border:0;background:none;padding:0;cursor:pointer}
+.i{position:relative;flex:none;width:44px;height:44px;display:grid;place-items:center;color:var(--ink);opacity:.66;transition:opacity .3s}
+.i svg{width:26px;height:26px;fill:none;stroke:currentColor;stroke-width:1.2;stroke-linecap:round;stroke-linejoin:round;pointer-events:none}.i svg .dot{fill:currentColor;stroke:none}
+.i[aria-pressed=true],.i[aria-checked=true],.i:focus-visible{opacity:1}
+.i::before{content:"";position:absolute;left:50%;bottom:2px;width:12px;height:1.5px;margin-left:-6px;border-radius:1px;background:var(--glow);transform:scaleX(0);transition:transform .45s cubic-bezier(.3,0,.1,1)}
+.i[aria-pressed=true]::before,.i[aria-checked=true]::before{transform:none}
+button.i::after,.s::after{content:attr(data-label);position:absolute;z-index:2;top:46px;left:50%;transform:translateX(-50%);white-space:nowrap;font:italic 14px/1 var(--serif);color:var(--ink);opacity:0;transition:opacity .25s;pointer-events:none;text-shadow:0 0 8px #000,0 0 2px #000}
+.i.named::after,.i:focus-visible::after,.s:focus-within::after{opacity:1}
+@media(hover:hover){.i:hover{opacity:1}.i:hover::after,.s:hover::after{opacity:1;transition-delay:.25s}}
+#quiet :focus-visible,#panel :focus-visible{outline:1px solid var(--dim);outline-offset:-3px;border-radius:2px}
+
+#quiet{position:fixed;z-index:2;right:calc(20px + var(--r));bottom:calc(26px + var(--b));display:flex;transition:opacity .9s}
+#quiet::before{content:"";position:absolute;z-index:-1;inset:-90px -20px -26px -120px;background:radial-gradient(closest-side at 62% 62%,rgba(0,0,0,.72),transparent);pointer-events:none;transition:opacity .6s}.open #quiet::before{opacity:0}
+#quiet .i{opacity:.86}#quiet .i:nth-last-child(-n+2)::after{left:auto;right:10px;transform:none}
+#quiet svg{filter:drop-shadow(0 0 3px rgba(0,0,0,.8))}
+.idle:not(.open) #quiet{opacity:0;pointer-events:none}
+.bare #quiet,.opening #quiet,.opening #panel,.opening #caption{opacity:0;visibility:hidden;pointer-events:none}
+
+/* Opening the rest draws the picture back like a print in its margin. Everything sits on that margin, never on the tank. */
+#panel{position:fixed;inset:0;pointer-events:none;opacity:0;visibility:hidden;transition:opacity .35s,visibility 0s .35s}
+.open #panel{opacity:1;visibility:visible;transition:opacity .8s .3s,visibility 0s}
+.open :is(#views,#foot){pointer-events:auto}
+#views{position:absolute;left:calc(var(--px) + var(--pw) + 22px);top:var(--py);height:var(--ph);display:flex;flex-flow:column wrap;align-content:flex-start;justify-content:center;gap:0 4px}
+#views .gap{height:18px}#views .i{height:clamp(36px,calc((var(--ph) - 18px)/9),58px)}#views .i::after{top:calc(100% - 9px)}#views .i:is(:hover,.named,:focus-visible)::before{opacity:0}
+#foot{position:absolute;left:var(--px);width:var(--pw);top:calc(var(--py) + var(--ph));padding-top:18px}
+#time{display:flex;align-items:center;gap:6px}
+#hour{font:34px/44px var(--serif);font-variant-numeric:tabular-nums lining-nums;letter-spacing:-.01em;width:100px}
+#day{position:relative;flex:1;height:44px;margin-right:14px;cursor:ew-resize;touch-action:none}
+#band{position:absolute;left:0;right:0;top:19px;height:6px;border-radius:1px}
+#knob{position:absolute;top:9px;width:1.5px;height:26px;margin-left:-.75px;background:#fff}
+#now{position:absolute;top:30px;width:1px;height:6px;background:var(--dim);transition:opacity .6s}.clocked #now{opacity:0}
+#row{display:flex;flex-wrap:wrap;gap:6px clamp(14px,2.2vw,38px);align-items:center;margin:12px 0 0 -10px}
+#row>div{display:flex;align-items:center}
+.s{position:relative;display:flex;align-items:center}.s .i{width:40px}.s+.s{margin-left:14px}.s:hover .i,.s:focus-within .i{opacity:1}
+.s input{appearance:none;width:clamp(64px,7.2vw,116px);height:44px;margin:0;background:none;cursor:ew-resize;touch-action:none}
+.s input::-webkit-slider-runnable-track{height:1.5px;background:var(--rail,linear-gradient(90deg,var(--ink) var(--v,50%),#4a463f var(--v,50%)))}
+.s input::-moz-range-track{height:1.5px;background:var(--rail,linear-gradient(90deg,var(--ink) var(--v,50%),#4a463f var(--v,50%)))}
+.s input::-webkit-slider-thumb{appearance:none;width:11px;height:11px;margin-top:-4.75px;border-radius:50%;background:var(--ink);box-shadow:0 0 0 4px #000}
+.s input::-moz-range-thumb{width:11px;height:11px;border:0;border-radius:50%;background:var(--ink);box-shadow:0 0 0 4px #000}
+#warmth{--rail:linear-gradient(90deg,#8fb0dc,#e9e4da 50%,#eda25c)}
+
+/* For those who come by keyboard or screen reader while everything is hidden. */
+#back{position:fixed;left:0;top:0;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);color:var(--ink);background:#000;border:0;font:italic 16px/1 var(--serif)}
+#back:focus{left:20px;top:20px;width:auto;height:44px;padding:0 16px;clip-path:none}
+body:not(.bare) #back{display:none}
+
+/* Upright screens: the picture keeps its width and gives up its lower half. */
+@media(max-aspect-ratio:1/1){
+#views{left:calc(10px + var(--l));right:calc(10px + var(--r));top:calc(var(--py) + var(--ph) + 112px);height:auto;flex-flow:row nowrap;justify-content:space-between;gap:0}
+#views .gap{display:none}#views .i{height:48px;width:auto;flex:1 1 0}#views .i::after{top:46px}#views .i:first-child::after{left:6px;transform:none}#views .i:last-child::after{left:auto;right:6px;transform:none}
+#foot{left:calc(20px + var(--l));width:auto;right:calc(20px + var(--r));padding-top:10px}#day{position:absolute;left:0;right:0;top:58px;margin:0}#time{gap:0}#hour{margin-right:auto}
+#row{margin:116px -10px 0;gap:6px 0;justify-content:space-between}#row .pair{width:100%;gap:18px}#row .pair .s{flex:1;margin:0}#row .pair input{flex:1;width:0;min-width:0}
+#quiet{right:calc(10px + var(--r));bottom:calc(10px + var(--b))}#quiet .i::after{top:auto;bottom:48px}#caption{font-size:18px}}
+@media(max-height:520px) and (min-aspect-ratio:1/1){#views .gap{display:none}#views .i{height:calc(var(--ph)/5)}#foot{padding-top:2px}#time{height:36px}#row{margin-top:0;gap:0 12px}#hour{font-size:26px;width:78px}#quiet{right:calc(8px + var(--r));bottom:calc(4px + var(--b))}#quiet .i::after{top:auto;bottom:44px}}
+@media(prefers-reduced-motion:reduce){#view,#panel,.open #panel,#quiet,.i::before,#caption{transition-duration:.01s;transition-delay:0s}}
+@media(prefers-contrast:more){.i,#quiet .i{opacity:1}:root{--dim:#d5cfc4}}

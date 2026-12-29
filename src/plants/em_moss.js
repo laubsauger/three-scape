@@ -18,6 +18,7 @@ function mound(g, R, H, seed, sides = 9, skirt = 0.05) {
       const y = [H * 0.82, H * 0.3, -skirt][j];
       g.vert([Math.cos(a) * R * q * k, y, Math.sin(a) * R * q * k], norm([Math.cos(a) * q, 1.1 - q * 0.8, Math.sin(a) * q]), 0, q, 0.3 - j * 0.08, 0.3, 2, 0.5);
     }
+    if (j === 2) for (let i = 0; i < sides; i += 1) g.far(top, row + i, row + ((i + 1) % sides));
     for (let i = 0; i < sides; i++) {
       const b = (i + 1) % sides;
       if (prev < 0) g.tri(top, row + i, row + b); else { g.tri(prev + i, row + i, prev + b); g.tri(prev + b, row + i, row + b); }
@@ -28,7 +29,7 @@ function mound(g, R, H, seed, sides = 9, skirt = 0.05) {
 
 /** Cushion moss: a tight dome of needle rosettes, some with spore capsules on wire stalks. R radius, H height. */
 export function cushion(r, { R = 0.3, H = 0.17, spores = 0, gap = R < 0.2 ? 0.0225 : R < 0.26 ? 0.0265 : 0.031 } = {}) {
-  const g = new Geo(), sd = r() * 50, tufts = Math.round((2.1 * R * (R + H)) / (gap * gap) * 0.75);
+  const g = new Geo(), sd = r() * 50, tufts = Math.round((2.1 * R * (R + H)) / (gap * gap) * 0.44);
   mound(g, R * 0.92, H * 0.86, sd);
   for (let k = 0; k < tufts; k++) {
     const q = Math.sqrt((k + 0.5) / tufts), a = k * G + r() * 0.5, ca = Math.cos(a), sa = Math.sin(a);
@@ -36,17 +37,18 @@ export function cushion(r, { R = 0.3, H = 0.17, spores = 0, gap = R < 0.2 ? 0.02
     const n = norm(add(dirOn(a, el), [(r() - 0.5) * 0.5, 0.35, (r() - 0.5) * 0.5]));
     const lump = noise3(ca * q * R * 14 + sd, sd, sa * q * R * 14), bump = 0.88 + 0.26 * lump;
     const c = [ca * q * R * wob, Math.sin(el) * H * bump, sa * q * R * wob];
-    const age = 0.3 + 0.3 * r() + 0.3 * lump, rn = r(), L = 0.024 + r() * 0.014, deep = 0.55 + 0.45 * lump;
+    const age = 0.3 + 0.3 * r() + 0.3 * lump, rn = r(), L = 0.029 + r() * 0.016, deep = 0.55 + 0.45 * lump;
     const t1 = norm([n[1], -n[0], 0.13]), t2 = [n[1] * t1[2] - n[2] * t1[1], n[2] * t1[0] - n[0] * t1[2], n[0] * t1[1] - n[1] * t1[0]];
-    const m = 6 + (r() * 2 | 0), a0 = r() * 6;
+    const m = 6, a0 = r() * 6, tips = [];
     for (let i = 0; i < m; i++) {
       const b = a0 + (i / m) * 6.283, sp = i % 2 ? 0.45 : 0.9, cb = Math.cos(b), sb = Math.sin(b);
       const o = [t1[0] * cb + t2[0] * sb, t1[1] * cb + t2[1] * sb, t1[2] * cb + t2[2] * sb];
       const s = [t2[0] * cb - t1[0] * sb, t2[1] * cb - t1[1] * sb, t2[2] * cb - t1[2] * sb];
-      const nn = norm(add(n, o, -0.45)), base = add(add(c, n, -L * 0.3), o, L * 0.1), w = 0.0038;
+      const nn = norm(add(n, o, -0.45)), base = add(add(c, n, -L * 0.3), o, L * 0.1), w = 0.005;
       const x = g.vert(add(base, s, w), nn, -1, 0, 0.18 * deep, age - 0.25, 0, rn), y = g.vert(add(base, s, -w), nn, 1, 0, 0.18 * deep, age - 0.25, 0, rn);
-      g.tri(x, y, g.vert(add(add(c, n, L * (1.1 - sp * 0.35)), o, L * sp), norm(add(n, o, 0.3)), 0, 1, deep, age + 0.15, 0, rn));
+      tips.push(g.vert(add(add(c, n, L * (1.1 - sp * 0.35)), o, L * sp), norm(add(n, o, 0.3)), 0, 1, deep, age + 0.15, 0, rn)); g.tri(x, y, tips[i]);
     }
+    g.far(tips[0], tips[2], tips[4]);
   }
   for (let k = 0; k < spores; k++) {
     const a = r() * 6.28, q = Math.sqrt(r()) * 0.7, p = [Math.cos(a) * q * R, H * Math.sqrt(1 - q * q) * 0.9, Math.sin(a) * q * R];
@@ -63,19 +65,21 @@ function feather(g, r, p, d, L, { pairs = 11, w = 0.034, droop = 1.1, ao = 1, ag
   const x = sp[0], z = sp[pairs], k0 = 0.0028;
   const i = g.vert(add(x.p, x.s, k0), x.u, 0, 0, ao * 0.5, age - 0.3, 0, rn), j = g.vert(add(x.p, x.s, -k0), x.u, 0, 0, ao * 0.5, age - 0.3, 0, rn), h = sp[pairs >> 1];
   const m = g.vert(add(h.p, h.u, 0.001), h.u, 0, 0, ao, age - 0.2, 0, rn); g.tri(i, j, m);
-  g.tri(g.vert(add(h.p, h.s, k0), h.u, 0, 0, ao, age - 0.2, 0, rn), g.vert(add(h.p, h.s, -k0), h.u, 0, 0, ao, age - 0.2, 0, rn), g.vert(z.p, z.u, 0, 0, ao, age + 0.2, 0, rn));
+  const end = g.vert(z.p, z.u, 0, 0, ao, age + 0.2, 0, rn);
+  g.tri(g.vert(add(h.p, h.s, k0), h.u, 0, 0, ao, age - 0.2, 0, rn), g.vert(add(h.p, h.s, -k0), h.u, 0, 0, ao, age - 0.2, 0, rn), end);
   for (let k = 0; k < pairs; k++) {
     const q = sp[k], t = (k + 0.5) / pairs, len = w * (0.3 + 0.95 * Math.sin(Math.PI * Math.min(1, t * 0.8 + 0.2))) * (0.75 + r() * 0.5), W = 0.0062 * (1 - t * 0.35);
     for (const s of [-1, 1]) {
       const f = 0.55 + r() * 0.35, sd = norm([q.s[0] * s + q.d[0] * f, q.s[1] * s + q.d[1] * f, q.s[2] * s + q.d[2] * f]);
       const A = age + (r() - 0.5) * 0.15, n1 = norm(add(q.u, sd, -0.25));
-      g.tri(g.vert(add(q.p, q.d, -W), n1, -1, 0, ao * 0.6, A - 0.1, 0, rn), g.vert(add(q.p, q.d, W), n1, 1, 0, ao * 0.6, A - 0.1, 0, rn),
-        g.vert(add(add(q.p, sd, len), q.u, -len * (0.15 + r() * 0.3)), norm(add(q.u, sd, 0.5)), 0, 1, ao, A + 0.2, 0, rn));
+      const out = g.vert(add(add(q.p, sd, len), q.u, -len * (0.15 + r() * 0.3)), norm(add(q.u, sd, 0.5)), 0, 1, ao, A + 0.2, 0, rn);
+      g.tri(g.vert(add(q.p, q.d, -W), n1, -1, 0, ao * 0.6, A - 0.1, 0, rn), g.vert(add(q.p, q.d, W), n1, 1, 0, ao * 0.6, A - 0.1, 0, rn), out);
+      if (k === 1 && s > 0) g.far(i, out, end); // far away a frond is a sliver over the felt
     }
   }
 }
 /** A hand's width of fern moss: overlapping shingles of fronds in two layers. hang > 0 lets them drape downhill (+z). */
-export function fernMoss(r, { fronds = 21, R = 0.17, hang = 0 } = {}) {
+export function fernMoss(r, { fronds = 17, R = 0.17, hang = 0 } = {}) {
   const g = new Geo();
   mound(g, R * 0.72, 0.024, r() * 40, 8, 0.015);
   const a1 = r() * 6.28;
@@ -84,7 +88,7 @@ export function fernMoss(r, { fronds = 21, R = 0.17, hang = 0 } = {}) {
     let d = [Math.cos(flow), 0.2 + top * 0.3 + r() * 0.3, Math.sin(flow)];
     if (top > 0.45) q *= 0.75;
     if (hang) d = [d[0] * 0.5, 0.35, 1.1];
-    feather(g, r, add([Math.cos(a) * q, 0.012 + top * 0.03, Math.sin(a) * q], norm([d[0], 0, d[2]]), top > 0.45 ? -0.05 : 0), d, (0.095 + r() * 0.075) * (1 + hang), { pairs: 8 + (r() * 4 | 0), droop: 0.9 + r() * 0.6 + hang, age: 0.25 + top * 0.25 + r() * 0.2, ao: 0.4 + 0.6 * top });
+    feather(g, r, add([Math.cos(a) * q, 0.012 + top * 0.03, Math.sin(a) * q], norm([d[0], 0, d[2]]), top > 0.45 ? -0.05 : 0), d, (0.095 + r() * 0.075) * (1 + hang), { pairs: 7 + (r() * 3 | 0), droop: 0.9 + r() * 0.6 + hang, age: 0.25 + top * 0.25 + r() * 0.2, ao: 0.4 + 0.6 * top });
   }
   return g.finish(0.08);
 }
@@ -124,10 +128,10 @@ export function strand(r, { len = 1, threads = 4 } = {}) {
     for (let k = 1; k < n * 3; k++) {
       const f = sp[Math.min(n, Math.floor(k / 3))], e = sp[Math.min(n, Math.floor(k / 3) + 1)], c = mixv(f.p, e.p, (k % 3) / 3);
       const b = k * 2.2 + r(), o = norm(add([f.s[0] * Math.cos(b), f.s[1] * Math.cos(b) - 0.35, f.s[2] * Math.cos(b)], f.u, Math.sin(b)));
-      const l = (0.026 + r() * 0.024) * (1 - f.t * 0.5), s = [f.d[0] * 0.0052, f.d[1] * 0.0052, f.d[2] * 0.0052], nn = norm(add(f.u, [0, 1, 0]));
+      const l = (0.026 + r() * 0.024) * (1 - f.t * 0.5), s = [f.d[0] * 0.007, f.d[1] * 0.007, f.d[2] * 0.007], nn = norm(add(f.u, [0, 1, 0]));
       const age = 0.35 + r() * 0.3 + f.t * 0.2, rn = r(), W = -0.006, i = g.vert(add(c, s), nn, -1, 0, 0.7, age, 0, rn, W), j = g.vert(add(c, s, -1), nn, 1, 0, 0.7, age, 0, rn, W);
-      const m = add(c, o, l * 0.5), i2 = g.vert(add(m, s), nn, -1, 0.5, 1, age, 0, rn, W), j2 = g.vert(add(m, s, -1), nn, 1, 0.5, 1, age, 0, rn, W), t = g.vert(add(add(c, o, l), [0, -l * 0.3, 0]), nn, 0, 1, 1, age + 0.2, 0, rn, W);
-      g.tri(i, j, i2); g.tri(j, j2, i2); g.tri(i2, j2, t);
+      const t = g.vert(add(add(c, o, l), [0, -l * 0.3, 0]), nn, 0, 1, 1, age + 0.2, 0, rn, W);
+      g.tri(i, j, t); if (k % 2) g.far(i, j, t);
     }
   }
   return g.finish(0.5);
@@ -138,11 +142,13 @@ export function turf(r, { shoots = 24, R = 0.085, tall = 1 } = {}) {
   const g = new Geo();
   for (let k = 0; k < shoots; k++) {
     const q = Math.sqrt((k + 0.5) / shoots), a = k * G + r() * 0.7, c = [Math.cos(a) * q * R, -0.012 - q * q * 0.02, Math.sin(a) * q * R];
-    const n = norm([Math.cos(a) * q * 0.5 + (r() - 0.5) * 0.7, 1, Math.sin(a) * q * 0.5 + (r() - 0.5) * 0.7]), L = (0.034 + r() * 0.024) * tall, a0 = r() * 6, rn = r(), age = 0.32 + r() * 0.35;
+    const n = norm([Math.cos(a) * q * 0.5 + (r() - 0.5) * 0.7, 1, Math.sin(a) * q * 0.5 + (r() - 0.5) * 0.7]), L = (0.034 + r() * 0.024) * tall, a0 = r() * 6, tips = [], rn = r(), age = 0.32 + r() * 0.35;
     for (let i = 0; i < 5; i++) {
       const b = a0 + i * 1.257, o = [Math.cos(b), 0, Math.sin(b)], s = [-o[2], 0, o[0]], sp = i % 2 ? 0.3 : 0.62, p = add(c, o, 0.002), nn = norm(add(n, o, -0.4));
-      g.tri(g.vert(add(p, s, 0.0042), nn, -1, 0, 0.3, age - 0.2, 0, rn), g.vert(add(p, s, -0.0042), nn, 1, 0, 0.3, age - 0.2, 0, rn), g.vert(add(add(c, n, L * (1.15 - sp * 0.4)), o, L * sp), norm(add(n, o, 0.3)), 0, 1, 1, age + 0.16, 0, rn));
+      tips.push(g.vert(add(add(c, n, L * (1.15 - sp * 0.4)), o, L * sp), norm(add(n, o, 0.3)), 0, 1, 1, age + 0.16, 0, rn));
+      g.tri(g.vert(add(p, s, 0.0042), nn, -1, 0, 0.3, age - 0.2, 0, rn), g.vert(add(p, s, -0.0042), nn, 1, 0, 0.3, age - 0.2, 0, rn), tips[i]);
     }
+    g.far(tips[0], tips[2], tips[3]);
   }
   return g.finish(0.05);
 }
@@ -154,11 +160,13 @@ export function haircap(r, { stems = 11, R = 0.07, tall = 0.13 } = {}) {
     const q = Math.sqrt((k + 0.5) / stems), a = k * G + r(), c = [Math.cos(a) * q * R, -0.015, Math.sin(a) * q * R], H = tall * (0.5 + r() * 0.6) * (1.1 - q * 0.4), rn = r(), age = 0.3 + r() * 0.35;
     const n = norm([Math.cos(a) * q * 0.45 + (r() - 0.5) * 0.4, 1, Math.sin(a) * q * 0.45 + (r() - 0.5) * 0.4]), rows = Math.max(2, Math.round(H / 0.026));
     for (let j = 0; j < rows; j++) {
-      const t = (j + 0.6) / rows, p = add(c, n, H * t), L = 0.036 * (1.15 - t * 0.45);
+      const t = (j + 0.6) / rows, p = add(c, n, H * t), L = 0.036 * (1.15 - t * 0.45), tips = [];
       for (let i = 0; i < 4; i++) {
         const b = i * 1.571 + j * 0.9 + rn * 6, o = [Math.cos(b), 0, Math.sin(b)], s = [-o[2], 0, o[0]], nn = norm(add(n, o, -0.3));
-        g.tri(g.vert(add(p, s, 0.004), nn, -1, 0, 0.25 + 0.6 * t, age - 0.15, 0, rn), g.vert(add(p, s, -0.004), nn, 1, 0, 0.25 + 0.6 * t, age - 0.15, 0, rn), g.vert(add(add(p, n, L * (0.45 + t * 0.4)), o, L * (1 - t * 0.35)), norm(add(n, o, 0.3)), 0, 1, 0.4 + 0.6 * t, age + 0.2 * t, 0, rn));
+        tips.push(g.vert(add(add(p, n, L * (0.45 + t * 0.4)), o, L * (1 - t * 0.35)), norm(add(n, o, 0.3)), 0, 1, 0.4 + 0.6 * t, age + 0.2 * t, 0, rn));
+        g.tri(g.vert(add(p, s, 0.004), nn, -1, 0, 0.25 + 0.6 * t, age - 0.15, 0, rn), g.vert(add(p, s, -0.004), nn, 1, 0, 0.25 + 0.6 * t, age - 0.15, 0, rn), tips[i]);
       }
+      g.far(tips[0], tips[1], tips[2]);
     }
   }
   return g.finish(0.07);
@@ -168,12 +176,12 @@ export function haircap(r, { stems = 11, R = 0.07, tall = 0.13 } = {}) {
 export function usnea(r, { threads = 5, len = 1 } = {}) {
   const g = new Geo(); g.thin = true;
   for (let q = 0; q < threads; q++) {
-    const L = len * (0.45 + r() * 0.55), n = Math.round(L * 22), a = r() * 6.28;
+    const L = len * (0.45 + r() * 0.55), n = Math.round(L * 17), a = r() * 6.28;
     const sp = spine([Math.cos(a) * 0.045 * r(), 0.02, Math.sin(a) * 0.045 * r()], [Math.cos(a) * 0.35, -1, Math.sin(a) * 0.35], [Math.cos(a), 0, Math.sin(a)], L, n, { droop: 1.6 * len, wob: 0.34, r });
     tube(g, sp, 0.0034, 0.0016, { part: 0, age: 0.35, step: 2 });
     for (let k = 1; k < n; k++) for (let j = 0; j < 2; j++) {
       const f = sp[k], b = r() * 6.28, o = norm([Math.cos(b), -0.5 - r(), Math.sin(b)]);
-      blade(g, spine(f.p, o, norm([-o[1], o[0], 0.2]), (0.05 + r() * 0.06) * (1 - f.t * 0.4), 3, { curl: (r() - 0.5) * 3.4 }), { w: 0.0026, prof: 'grass', nx: 1, age: 0.35 + r() * 0.4, rnd: r(), ao: 0.7 + r() * 0.3 });
+      blade(g, spine(f.p, o, norm([-o[1], o[0], 0.2]), (0.05 + r() * 0.06) * (1 - f.t * 0.4), 2, { curl: (r() - 0.5) * 3 }), { w: 0.0026, prof: 'grass', nx: 1, age: 0.35 + r() * 0.4, rnd: r(), ao: 0.7 + r() * 0.3 });
     }
   }
   return g.finish(0.35);
@@ -233,6 +241,7 @@ export async function mossCoat(sources, thick, hidden, target, species = () => 0
   const pos = new Float32Array(P);
   const [index] = MeshoptSimplifier.simplify(new Uint32Array(I), pos, 3, target * 3, 0.004, ['Permissive']);
   const g = new BufferGeometry();
+  g.userData.short = MeshoptSimplifier.simplify(index, pos, 3, Math.round(target * 0.25) * 3, 0.02, ['Permissive'])[0];
   g.setAttribute('position', new BufferAttribute(pos, 3)); g.setAttribute('normal', new BufferAttribute(new Float32Array(N), 3));
   g.setAttribute('aA', new BufferAttribute(new Float32Array(A), 4)); g.setIndex(new BufferAttribute(index, 1));
   return g;

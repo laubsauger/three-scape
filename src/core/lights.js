@@ -79,8 +79,10 @@ export function createLights(renderer, tier) {
   const tint = (k) => 1e6 / Math.max(60, 1e6 / k + (warmth > 0 ? 170 : 75) * warmth);
 
   const row = (h) => { let i = 0; while (h > DAY[i + 1][0]) i++; const a = DAY[i], b = DAY[i + 1], t = (h - a[0]) / (b[0] - a[0]), s = t * t * (3 - 2 * t); return a.map((v, k) => (k === 2 || k === 4 || k === 6 ? 1 / (1 / v + (1 / b[k] - 1 / v) * s) : v + (b[k] - v) * s)); };
-  const c = new Color();
+  const c = new Color(), balance = new Color();
   return {
+    /** The eye adapts to the colour of the light, but only in part: evening stays warm, moonlight cool. */
+    balance,
     /** 1 under moonlight, 0 by day: colour vision fades with the light. */
     get night() { return Math.min(1, Math.max(0, (row(hour)[7] - 3) / 3)); },
     group, lamps, win,
@@ -101,9 +103,11 @@ export function createLights(renderer, tier) {
       const r = row(hour);
       U.keyColor.value.copy(kelvin(tint(r[2]), c)).multiplyScalar(level * r[1] * 17 * (1 + 0.9 * this.night));
       U.winColor.value.copy(kelvin(r[4], c)).multiplyScalar(r[3] * 9);
-      U.skyColor.value.copy(kelvin(tint(r[6]), c)).multiplyScalar(level * r[5] * 0.62);
+      U.skyColor.value.copy(kelvin(tint(r[6]), c)).multiplyScalar(level * r[5] * 0.45);
       U.roomColor.value.setRGB(0.015, 0.022, 0.023).multiplyScalar(0.12 + 0.88 * r[5]);
       exposure = r[7];
+      const k = kelvin(tint(r[2]), c); balance.setRGB(k.r ** -0.38, k.g ** -0.38, Math.max(k.b, 0.05) ** -0.3);
+      balance.multiplyScalar(1 / (0.2126 * balance.r * k.r + 0.7152 * balance.g * k.g + 0.0722 * balance.b * k.b));
       U.keyDir.value.set(-0.05, -1, -0.12).normalize();
       const e = Math.sin(Math.PI * Math.min(1, Math.max(0, (hour - 5.5) / 14.5)));
       // Morning sun rakes along the tank, evening sun comes round to the front.

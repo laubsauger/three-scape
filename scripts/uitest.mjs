@@ -1,29 +1,94 @@
 // Exercises the real page the way a visitor would and reports what broke.
+// node scripts/uitest.mjs [query]   exit code 1 when something failed
 import { chromium } from 'playwright-core';
 import { mkdirSync } from 'node:fs';
 mkdirSync('shots/ui', { recursive: true });
 const b = await chromium.launch({ channel: 'chrome', headless: true, args: ['--enable-unsafe-webgpu', '--use-angle=metal', '--ignore-gpu-blocklist'] });
-const p = await b.newPage({ viewport: { width: 1600, height: 900 } });
-const bad = [];
-p.on('pageerror', (e) => bad.push(e.stack.slice(0, 400))); p.on('console', (m) => { if (['error', 'warning'].includes(m.type())) bad.push(m.text().slice(0, 300)); });
-await p.goto(`http://localhost:5199/?${process.argv[2] || ''}`);
-await p.waitForFunction(() => window.__dio?.ready, null, { timeout: 45000 });
-const cam = () => p.evaluate(() => ({ p: __dio.camera.position.toArray().map((v) => +v.toFixed(2)), mode: __dio.rig.mode, h: +__dio.lights.hour.toFixed(2), s: __dio.stats() }));
-const ok = (name, c, extra = '') => console.log(c ? 'ok  ' : 'FAIL', name, extra);
-await p.waitForTimeout(3500);
-const a = await cam(); ok('starts drifting', a.mode === 'drift');
-const now = new Date(); ok('follows the clock', Math.abs(a.h - now.getHours() - now.getMinutes() / 60) < 0.1, a.h);
-await p.screenshot({ path: 'shots/ui/drift.png' });
-await p.mouse.move(800, 400); await p.mouse.down(); await p.mouse.move(1000, 380, { steps: 8 }); await p.mouse.up();
-await p.waitForTimeout(500); ok('dragging takes over', (await cam()).mode === 'still');
-for (const v of ['Whole tank', 'Under water', 'Half and half', 'Above']) { await p.mouse.move(700 + Math.random() * 50, 500); await p.getByRole('button', { name: v }).click(); await p.waitForTimeout(1500); console.log('    ', v, JSON.stringify(await cam())); }
-const s = await p.locator('#day').boundingBox(); await p.mouse.click(s.x + s.width * 0.75, s.y + 10); await p.waitForTimeout(400);
-ok('day strip sets the hour', Math.abs((await cam()).h - 18) < 0.3, (await cam()).h);
+const bad = []; let failed = 0;
+const ok = (name, c, extra = '') => { if (!c) failed++; console.log(c ? 'ok  ' : 'FAIL', name, extra); };
+async function visit(ctx) {
+  const p = await ctx.newPage();
+  p.on('pageerror', (e) => bad.push(e.stack.slice(0, 400))); p.on('console', (m) => { if (['error', 'warning'].includes(m.type())) bad.push(m.text().slice(0, 300)); });
+  // Listen in on whatever reaches the loudspeaker.
+  await p.addInitScript(() => { const c = AudioNode.prototype.connect; AudioNode.prototype.connect = function (to, ...r) { if (to instanceof AudioDestinationNode) { const a = this.context.createAnalyser(); a.fftSize = 32768; c.call(this, a); window.__ear = { a, ctx: this.context }; } return c.call(this, to, ...r); }; });
+  await p.goto(`http://localhost:5199/?${process.argv[2] || ''}`);
+  await p.waitForFunction(() => window.__dio?.ready, null, { timeout: 240000 });
+  return p;
+}
+const has = (p, c) => p.evaluate((c) => document.body.classList.contains(c), c);
+const cleared = (p) => p.waitForFunction(() => !document.body.classList.contains('opening'), null, { timeout: 60000 });
+const loud = (p) => p.evaluate(() => { if (!window.__ear || __ear.ctx.state !== 'running') return -200; const d = new Float32Array(32768); __ear.a.getFloatTimeDomainData(d); return Math.round(10 * Math.log10(d.reduce((s, x) => s + x * x, 0) / d.length + 1e-20)); });
+const cam = (p) => p.evaluate(() => ({ p: __dio.camera.position.toArray().map((v) => +v.toFixed(2)), mode: __dio.rig.mode, h: +__dio.lights.hour.toFixed(2), s: __dio.stats() }));
+const seen = (p, s) => p.evaluate((s) => { for (let e = document.querySelector(s); e; e = e.parentElement) { const c = getComputedStyle(e); if (c.visibility === 'hidden' || c.display === 'none' || +c.opacity < 0.05) return false; } return true; }, s);
+const nudge = async (p) => { await p.mouse.move(700 + Math.random() * 60, 420); await p.mouse.move(760 + Math.random() * 60, 440); };
+const stored = (p) => p.evaluate(() => JSON.parse(localStorage.dioSet ?? '{}'));
+
+const desk = await b.newContext({ viewport: { width: 1600, height: 900 } });
+let p = await visit(desk);
+await cleared(p); await p.waitForTimeout(6500);
+ok('starts by itself, drifting', (await cam(p)).mode === 'drift');
+const now = new Date(), diff = Math.abs((await cam(p)).h - now.getHours() - now.getMinutes() / 60); ok('follows the clock', Math.min(diff, 24 - diff) < 0.1, (await cam(p)).h);
+ok('untouched it stays silent', await p.evaluate(() => !window.__ear));
+ok('at rest there is only the tank', await has(p, 'idle') && !await seen(p, '#quiet') && !await seen(p, '#panel') && !await seen(p, '#caption'));
+await p.screenshot({ path: 'shots/ui/rest.png' });
+await nudge(p); await p.waitForTimeout(1200);
+ok('a movement brings the small controls, and only those', await seen(p, '#sound') && await seen(p, '#hide') && !await seen(p, '#panel'));
+
+// Sound: wakes with the first touch, comes in slowly, goes quickly.
+await p.mouse.down(); await p.mouse.move(900, 430, { steps: 8 }); await p.mouse.up();
+await p.waitForTimeout(500); ok('dragging takes over the camera', (await cam(p)).mode === 'still');
+await p.waitForTimeout(6000); let l = await loud(p);
+ok('the first touch wakes the sound', l > -60 && l < -12, `${l} dB`);
+await p.keyboard.press('m'); await p.waitForTimeout(1300); l = await loud(p); ok('M mutes', l < -90, `${l} dB`); ok('and that is remembered', (await stored(p)).sound === false);
+await nudge(p); await p.locator('#sound').click(); await p.waitForTimeout(5000); l = await loud(p); ok('the icon brings it back', l > -60, `${l} dB`);
+
+// The margin.
+await nudge(p); await p.locator('#more').click(); await p.waitForTimeout(1500);
+const pic = await p.locator('#view').boundingBox(), foot = await p.locator('#row').boundingBox();
+ok('the picture draws back and nothing covers it', pic.width < 1500 && foot.y >= pic.y + pic.height && (await p.locator('#views').boundingBox()).x >= pic.x + pic.width, JSON.stringify(pic));
+ok('every control is on the screen and has a name', await p.evaluate(() => [...document.querySelectorAll('#quiet button:not([hidden]),#panel button:not([hidden]),#panel input,#day')].every((e) => { const r = e.getBoundingClientRect(); return !r.width || (r.left >= 0 && r.top >= 0 && r.right <= innerWidth && r.bottom <= innerHeight && !!e.getAttribute('aria-label')); })));
+await p.screenshot({ path: 'shots/ui/open.png' });
+let last = (await cam(p)).p;
+for (const v of ['Under water', 'Half and half', 'Above', 'Whole tank']) { await p.getByRole('button', { name: v, exact: true }).click(); await p.waitForTimeout(2200); const c = await cam(p); ok(`goes to: ${v}`, Math.hypot(...c.p.map((x, i) => x - last[i])) > 2, JSON.stringify(c)); last = c.p; }
+const s = await p.locator('#day').boundingBox(); await p.mouse.click(s.x + s.width * 0.75, s.y + 20); await p.waitForTimeout(400);
+ok('the day strip sets the hour', Math.abs((await cam(p)).h - 18) < 0.3, (await cam(p)).h);
+await p.locator('[data-link=clock]').click(); await p.waitForTimeout(6000); const d2 = Math.abs((await cam(p)).h - (new Date().getHours() + new Date().getMinutes() / 60)); ok('one touch returns to the clock', Math.min(d2, 24 - d2) < 0.3, (await cam(p)).h);
+for (const [k, get] of [['warmth', () => __dio.lights.warmth], ['level', () => __dio.lights.level]]) if (await p.locator(`#${k}`).isVisible()) { const x = await p.evaluate(get); await p.locator(`#${k}`).focus(); for (let i = 0; i < 6; i++) await p.keyboard.press('ArrowRight'); const y = await p.evaluate(get); ok(`${k} reaches the lamps and is remembered`, y > x && Math.abs((await stored(p))[k] - y) < 1e-6, `${x} > ${y}`); } else ok(`${k} is offered`, false);
+if (await p.locator('#dof').isVisible()) { const x = await p.evaluate(() => __dio.frame.ui.dof.value); await p.locator('#dof').click(); ok('lens blur switches', await p.evaluate(() => __dio.frame.ui.dof.value) !== x); await p.locator('#dof').click(); }
+if (await p.locator('#table').isVisible()) { await p.locator('#table').click(); ok('the table choice is remembered', (await stored(p)).table === false); await p.locator('#table').click(); }
+
+// Food, also on the smaller picture.
 await p.keyboard.press('1'); await p.waitForTimeout(2500);
-await p.getByRole('button', { name: 'Feed' }).click(); await p.mouse.click(1000, 390); await p.waitForTimeout(1500);
-console.log('     food', await p.evaluate(() => __dio.world.foods.length));
-await p.mouse.wheel(0, -600); await p.keyboard.down('w'); await p.waitForTimeout(900); await p.keyboard.up('w'); console.log('     after zoom and W', JSON.stringify(await cam()));
-await p.waitForTimeout(4200); ok('panel hides when idle', await p.evaluate(() => document.body.classList.contains('idle')));
-await p.screenshot({ path: 'shots/ui/evening.png' });
+const food = () => p.evaluate(() => __dio.world.foods.length); const f0 = await food();
+await p.locator('#feed').click(); await p.mouse.click(pic.x + pic.width * 0.62, pic.y + pic.height * 0.46); await p.waitForTimeout(1500); ok('a touch on the water feeds', await food() > f0, `${f0} > ${await food()}`);
+await p.locator('#feed').click(); await p.keyboard.press('Escape'); await p.waitForTimeout(1300); ok('Escape brings the full picture back', (await p.locator('#view').boundingBox()).width === 1600);
+await p.mouse.move(800, 400); await p.mouse.wheel(0, -600); await p.keyboard.down('w'); await p.waitForTimeout(900); await p.keyboard.up('w'); ok('wheel and W move in', (await cam(p)).p[2] < 40, JSON.stringify(await cam(p)));
+
+// Window mode: whole screen and back.
+await p.keyboard.press('g'); await p.waitForTimeout(1500); ok('window mode takes the whole screen', (await cam(p)).mode === 'window' && await p.evaluate(() => !!document.fullscreenElement));
+ok('head tracking is offered only if it exists', await p.evaluate(() => document.querySelector('#track').hidden === !__dio.rig.track));
+await p.keyboard.press('g'); await p.waitForTimeout(1200); ok('and leaves with it', (await cam(p)).mode === 'still' && await p.evaluate(() => !document.fullscreenElement));
+
+// Hidden stays hidden.
+await nudge(p); await p.locator('#hide').click(); await p.waitForTimeout(700);
+ok('one line tells the way back', await seen(p, '#caption') && /H/.test(await p.locator('#caption').textContent())); await p.screenshot({ path: 'shots/ui/hidden.png' });
+await p.waitForTimeout(7500); await nudge(p); await p.waitForTimeout(1200);
+ok('hidden stays hidden when the mouse moves', !await seen(p, '#quiet') && !await seen(p, '#caption'));
+await p.keyboard.press('h'); await p.waitForTimeout(1200); ok('H brings it back', await seen(p, '#quiet'));
+await p.waitForTimeout(4200); ok('and it leaves again at rest', await has(p, 'idle'));
+await p.close();
+p = await visit(desk); await cleared(p); ok('choices survive a visit', (await p.evaluate(() => __dio.lights.warmth)) === (await stored(p)).warmth && (await stored(p)).warmth > 0); await p.close(); await desk.close();
+
+// A phone, upright.
+const phone = await b.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true, deviceScaleFactor: 2 });
+p = await visit(phone); await cleared(p); await p.waitForTimeout(500);
+await p.touchscreen.tap(195, 420); await p.waitForTimeout(900); await p.locator('#more').tap(); await p.waitForTimeout(1500);
+ok('phone: targets are 44 px high and on the screen', await p.evaluate(() => [...document.querySelectorAll('button.i:not([hidden]),#panel input,#day')].every((e) => { const r = e.getBoundingClientRect(); return !r.width || (r.height >= 44 && r.width >= 38 && r.left >= 0 && r.right <= innerWidth && r.bottom <= innerHeight); })));
+await p.screenshot({ path: 'shots/ui/phone.png' });
+await p.locator('#hide').tap(); await p.waitForTimeout(900); ok('phone: the way back is by touch', /Hold/.test(await p.locator('#caption').textContent()));
+await p.touchscreen.tap(195, 420); await p.waitForTimeout(900); ok('phone: one tap is not enough', !await seen(p, '#quiet'));
+await p.evaluate(() => { const c = document.querySelector('#view'), e = (t) => c.dispatchEvent(new PointerEvent(t, { pointerId: 9, isPrimary: true, clientX: 195, clientY: 420, pointerType: 'touch', bubbles: true })); c.setPointerCapture = () => {}; e('pointerdown'); setTimeout(() => e('pointerup'), 900); });
+await p.waitForTimeout(2000); ok('phone: a long press brings it back', await seen(p, '#quiet'));
 ok('no errors', !bad.length, bad.slice(0, 5).join('\n'));
 await b.close();
+process.exit(failed ? 1 : 0);

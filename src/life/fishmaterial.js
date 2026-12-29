@@ -53,8 +53,8 @@ const SKIN = {
     const in1 = x.deep(0.045), glass = smoothstep(-0.035, -0.075, y).mul(smoothstep(0.2, 0.27, s)).mul(smoothstep(0.66, 0.5, s)).mul(red.oneMinus()).toVar();
     const gut = smoothstep(1.1, 0.6, length(vec2(in1.x.sub(0.33).div(0.075), in1.y.add(0.078).div(0.028)))), egg = smoothstep(1.05, 0.7, length(vec2(in1.x.sub(0.43).div(0.06), in1.y.add(0.06).div(0.03))));
     c.assign(mix(c, mix(mix(vec3(0.10, 0.075, 0.055), vec3(0.045, 0.022, 0.014), gut), vec3(0.24, 0.23, 0.2), egg.mul(0.7)), glass.mul(0.5)));
-    const lam = mix(425, 542, light).add(sc.id.sub(0.5).mul(9)).add(seed.sub(0.5).mul(12)); // at night the stacks close up and the stripe sinks into violet
-    const gp = vec4(mix(560, lam, smoothstep(0, 0.12, stripe)), smoothstep(0, 0.12, stripe).mul(0.85).add(0.15), stripe.mul(0.5).mul(light.mul(0.75).add(0.25)).add(sil.mul(0.07)).add(red.mul(0.015)), stripe.mul(1.5).add(sil.mul(0.5)).add(red.mul(0.16)));
+    const lam = mix(450, 600, light).add(sc.id.sub(0.5).mul(9)).add(seed.sub(0.5).mul(12)); // at night the stacks close up and the stripe sinks into violet
+    const gp = vec4(mix(560, lam, smoothstep(0, 0.12, stripe)), smoothstep(0, 0.12, stripe).mul(0.85).add(0.15), stripe.mul(0.4).mul(light.mul(0.75).add(0.25)).add(sil.mul(0.07)).add(red.mul(0.015)), stripe.mul(1.5).add(sil.mul(0.5)).add(red.mul(0.16)));
     const tail = smoothstep(0.8, 1.02, s);
     return { c, gp, lift: stripe.mul(0.5).add(0.5), thru: mix(vec3(0.16, 0.13, 0.1).mul(glass), vec3(0.12, 0.004, 0.003), tail.mul(0.8)), r: mix(float(0.44), 0.3, sil), m: float(0), mir: sil.mul(0.35).mul(glass.oneMinus()), up: float(0.16).add(red.mul(0.12)), relief: mix(float(0.16), 0.07, stripe) };
   },
@@ -100,7 +100,7 @@ const SKIN = {
     c.mulAssign(light.mul(0.35).add(0.65));
     // Pearly blue centre on each scale, brightest behind the shoulder, seen only when the scale faces you.
     const pearl = smoothstep(0.36, 0.08, sc.r).mul(sc.keep).add(sc.keep.oneMinus().mul(0.3)).mul(sc.id.mul(0.8).add(0.15)).mul(smoothstep(0.26, 0.45, s).max(smoothstep(0.15, 0.2, s).mul(smoothstep(0.04, 0.0, y)))).mul(smoothstep(0.19, 0.1, y)).mul(smoothstep(-0.2, -0.08, y)).mul(spot.oneMinus());
-    const blue = pearl.mul(light.mul(0.8).add(0.2)).toVar(), gp = vec4(mix(600, sc.id.mul(26).add(506), smoothstep(0.02, 0.15, blue)), smoothstep(0.02, 0.15, blue).mul(0.6).add(0.3), blue.mul(0.3).add(0.02), blue.mul(1.0).add(0.22));
+    const blue = pearl.mul(light.mul(0.8).add(0.2)).toVar(), gp = vec4(mix(600, sc.id.mul(30).add(545), smoothstep(0.02, 0.15, blue)), smoothstep(0.02, 0.15, blue).mul(0.6).add(0.3), blue.mul(0.3).add(0.02), blue.mul(1.0).add(0.22));
     return { c, gp, lift: float(0.8), r: sc.id.mul(0.14).add(0.36), m: float(0), mir: float(0.03), up: float(0.14), relief: float(0.24), rim: 0.24 };
   },
   cory(x) {

@@ -1,7 +1,7 @@
 // Rimless tank: reflections on the outer panes, total internal reflection on the inner ones, polished green edges.
 import { Mesh, PlaneGeometry, BoxGeometry, NodeMaterial, MeshPhysicalNodeMaterial, Group, DoubleSide, CustomBlending, AddEquation, OneFactor, SrcAlphaFactor, NoBlending } from 'three/webgpu';
 import { Fn, vec2, vec3, vec4, float, positionWorld, cameraPosition, normalize, dot, reflect, screenUV, max, abs, length, select, mix, bool, smoothstep, texture } from 'three/tsl';
-import { TANK, HALF, WATER_Y, IOR, LAYER } from '../config.js';
+import { TANK, HALF, WATER_Y, IOR, LAYER, LAMPS } from '../config.js';
 import { path, vApparent, refractedClip, waterEntry, portLine } from './optics.js';
 import { transmit, inscatter } from './medium.js';
 import { U } from './env.js';
@@ -70,7 +70,7 @@ export function createGlass({ env, fresnel, mirrorTex }) {
   edge.name = 'glass edge';
   edge.colorNode = vec3(0.02, 0.07, 0.055);
   // The rim pipes lamp light: bright under each lamp, fading down the corners.
-  const lampBand = positionWorld.x.mul(Math.PI * 2 / 4.8).cos().mul(0.5).add(0.5);
+  const lampBand = positionWorld.x.mul(Math.PI * 2 / LAMPS.x[2]).cos().mul(0.5).add(0.5);
   const edgeLight = lampBand.mul(lampBand).mul(0.17).add(0.05).mul(smoothstep(-2, TANK.h, positionWorld.y).mul(0.8).add(0.2));
   edge.emissiveNode = vec3(0.09, 0.22, 0.19).mul(U.skyColor.add(U.keyColor.mul(0.12))).mul(edgeLight);
   const bar = (w, h, d, x, y, z) => { const b = new Mesh(new BoxGeometry(w, h, d), edge); b.position.set(x, y, z); group.add(b); };

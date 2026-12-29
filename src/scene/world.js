@@ -103,9 +103,10 @@ export async function buildWorld(ctx, onProgress = () => {}) {
     console.log(`${n}: ${(performance.now() - t).toFixed(0)} ms`);
   }
   const t0 = performance.now();
-  bakeLightVolume(world.occ);
+  const baked = bakeLightVolume(world.occ);
   const t1 = performance.now();
-  world.culler = await createCuller(scene);
-  console.log(`light volume ${(t1 - t0).toFixed(0)} ms, lod ${(performance.now() - t1).toFixed(0)} ms`);
+  world.culler = await createCuller(scene, world.occ);
+  const t2 = performance.now(); await baked;
+  console.log(`lod ${(t2 - t1).toFixed(0)} ms, light volume ${(performance.now() - t0).toFixed(0)} ms`);
   return world;
 }

@@ -38,7 +38,7 @@ export function maidenhair(r, { fronds = 11, size = 1 } = {}) {
 }
 
 /** Feather ferns. lobes are cut in the shader; young fronds are rolled croziers. */
-export function fern(r, { fronds = 13, len = 3, pairs = 28, width = 0.42, pinW = 0.075, droop = 1.6, croziers = 3, rise = 1.6, ny = 6, sweep = 0, dead = 0, soft = 0 } = {}) {
+export function fern(r, { fronds = 13, len = 3, pairs = 28, width = 0.42, pinW = 0.075, droop = 1.6, croziers = 3, rise = 1.6, ny = 6, nx = 2, sweep = 0, dead = 0, soft = 0 } = {}) {
   const g = new Geo();
   for (let k = 0; k < fronds; k++) {
     const in_ = k / fronds, a = sweep ? sweep * (r() - 0.5) : k * G + r() * 0.5;
@@ -53,7 +53,7 @@ export function fern(r, { fronds = 13, len = 3, pairs = 28, width = 0.42, pinW =
         const d = add(add([q.s[0] * s, q.s[1] * s, q.s[2] * s], q.d, 0.22 + t * 0.5 + (r() - 0.5) * 0.1), q.u, 0.16 + tw * s);
         const w = Math.min(pinW, W * 0.32) * (0.9 + r() * 0.2);
         const ps = spine(q.p, d, q.u, W * wild * (0.9 + r() * 0.16), ny, { droop: 0.35 + r() * 0.35 + soft * (0.5 + r() * 0.7), side: -s * (0.35 + soft * (r() - 0.2) * 0.7), curl: brown ? 0.3 + r() * 0.9 : 0 });
-        blade(g, ps, { w, prof: 'pinna', nx: 2, fold: -0.22, age: brown ? age + r() * 0.12 : age + t * (0.12 + soft * 0.2), rnd: (s > 0 ? 0.3 : 0.7) + r() * 0.1, ao: ao * (0.7 + 0.3 * Math.min(1, t * 3)) });
+        blade(g, ps, { w, prof: 'pinna', nx, fold: -0.22, age: brown ? age + r() * 0.12 : age + t * (0.12 + soft * 0.2), rnd: (s > 0 ? 0.3 : 0.7) + r() * 0.1, ao: ao * (0.7 + 0.3 * Math.min(1, t * 3)) });
       }
     }
   }
@@ -125,7 +125,7 @@ export function pennywort(r, { h = 0.6, R = 0.17 } = {}) {
 export function figLeaf(r) {
   const g = new Geo(), st = spine([0, 0, 0], [0, 0.55, 1], [0, 1, 0], 0.035, 2, { droop: 0.4 });
   tube(g, st, 0.0045, 0.0035, { rnd: r() });
-  blade(g, spine(st[2].p, [0, 0.28, 1], [0, 1, 0], 0.19, 5, { droop: 0.5 + r() * 0.4, side: (r() - 0.5) * 0.4 }), { w: 0.07, prof: 'heart', nx: 4, fold: 0.1, dish: -0.12, ruf: 0.08, rufN: 2, asym: 0.82, rnd: r(), age: 0.5 });
+  blade(g, spine(st[2].p, [0, 0.28, 1], [0, 1, 0], 0.19, 5, { droop: 0.5 + r() * 0.4, side: (r() - 0.5) * 0.4 }), { w: 0.07, prof: 'heart', nx: 2, fold: 0.1, dish: -0.12, ruf: 0.08, rufN: 2, asym: 0.82, rnd: r(), age: 0.5 });
   return g.finish(0.15);
 }
 
@@ -133,7 +133,7 @@ export function figLeaf(r) {
 export function heartLeaf(r) {
   const g = new Geo(), st = spine([0, 0, 0], [0, 0.9, 1], [0, 1, 0], 0.13, 4, { droop: 1.6 });
   tube(g, st, 0.0065, 0.0055, { sides: 4, rnd: r() });
-  blade(g, spine(add(st[4].p, st[4].d, -0.035), st[4].d, [0, 1, 0], 0.36, 10, { droop: 0.7 + r() * 0.6, side: (r() - 0.5) * 0.5 }), { w: 0.135, prof: 'cordate', lobe: 0.7, nx: 6, fold: 0.16, dish: -0.14, ruf: 0.05, rufN: 2, rnd: r(), age: 0.5 });
+  blade(g, spine(add(st[4].p, st[4].d, -0.035), st[4].d, [0, 1, 0], 0.36, 7, { droop: 0.7 + r() * 0.6, side: (r() - 0.5) * 0.5 }), { w: 0.135, prof: 'cordate', lobe: 0.7, nx: 4, fold: 0.16, dish: -0.14, ruf: 0.05, rufN: 2, rnd: r(), age: 0.5 });
   return g.finish(0.12);
 }
 
@@ -208,7 +208,7 @@ export function masdevallia(r, { leaves = 13, flowers = 4, size = 1 } = {}) {
     const a = k * G + r(), in_ = k / leaves, L = (0.3 + r() * 0.2) * size;
     const sp = spine([Math.cos(a) * 0.05 * r(), 0, Math.sin(a) * 0.05 * r()], out(a, 2.6 - in_ * 1.7), UP, L, 8, { droop: 0.35 + r() * 0.5 });
     tube(g, sp.slice(0, 4), 0.008 * size, 0.01 * size, { sides: 4, age: 0.4, part: 1 });
-    blade(g, sp.slice(2).map((q, i, l) => ({ ...q, t: i / (l.length - 1) })), { w: 0.034 * size, prof: 'ovate', nx: 4, fold: 0.35, age: 0.35 + r() * 0.35, rnd: r(), ao: 0.9 });
+    blade(g, sp.slice(2).map((q, i, l) => ({ ...q, t: i / (l.length - 1) })), { w: 0.034 * size, prof: 'ovate', nx: 2, fold: 0.35, age: 0.35 + r() * 0.35, rnd: r(), ao: 0.9 });
   }
   for (let k = 0; k < flowers; k++) {
     const a = r() * 6.28, st = spine([Math.cos(a) * 0.03, 0, Math.sin(a) * 0.03], out(a, 2.2 + r()), UP, (0.42 + r() * 0.2) * size, 7, { droop: 0.7 });
@@ -216,7 +216,7 @@ export function masdevallia(r, { leaves = 13, flowers = 4, size = 1 } = {}) {
     const p = st[7].p, o = out(a, 0.1), s = norm(cross(o, [0, 1, 0])), u = norm(cross(s, o)), rn = r();
     for (let i = 0; i < 3; i++) {
       const b = Math.PI / 2 + i * 2.094, d = add([s[0] * Math.cos(b), s[1] * Math.cos(b), s[2] * Math.cos(b)], u, Math.sin(b));
-      blade(g, spine(p, norm(add(d, o, 0.55)), o, (0.17 + r() * 0.04) * size, 9, { curl: 0.9 }), { w: 0.036 * size, prof: 'tailed', nx: 4, dish: -0.12, part: 2, rnd: rn });
+      blade(g, spine(p, norm(add(d, o, 0.55)), o, (0.17 + r() * 0.04) * size, 9, { curl: 0.9 }), { w: 0.036 * size, prof: 'tailed', nx: 2, dish: -0.12, part: 2, rnd: rn });
     }
     bead(g, add(p, o, 0.012 * size), o, 0.008 * size, 0.012 * size, { part: 3, sides: 6, rows: 3 });
   }
@@ -234,10 +234,10 @@ export function shingle(r) {
 export function beardLichen(r, { threads = 11 } = {}) {
   const g = new Geo(); g.thin = true;
   for (let k = 0; k < threads; k++) {
-    const a = k * G + r(), L = 0.12 + r() ** 1.5 * 0.42, s = 0.15 + r() * 0.4, sp = spine([Math.cos(a) * 0.02, r() * 0.05, Math.sin(a) * 0.02], norm([Math.cos(a) * s, -1, Math.sin(a) * s]), [Math.cos(a), 0, Math.sin(a)], L, 7, { droop: 0.8, wob: 0.75, r });
+    const a = k * G + r(), L = 0.12 + r() ** 1.5 * 0.42, s = 0.15 + r() * 0.4, sp = spine([Math.cos(a) * 0.02, r() * 0.05, Math.sin(a) * 0.02], norm([Math.cos(a) * s, -1, Math.sin(a) * s]), [Math.cos(a), 0, Math.sin(a)], L, 6, { droop: 0.8, wob: 0.75, r });
     tube(g, sp, 0.006, 0.003, { part: 0, age: 0.4, sides: 3 });
-    for (let i = 2; i < 14; i++) {
-      const j = i >> 1, f = sp[j], b = r() * 6.28;
+    for (let i = 1; i < 7; i++) {
+      const j = i, f = sp[j], b = r() * 6.28;
       blade(g, spine(f.p, norm([Math.cos(b), -0.8, Math.sin(b)]), f.u, 0.025 + r() * 0.045, 2, { curl: (r() - 0.5) * 2 }), { w: 0.006, prof: 'grass', nx: 1, age: 0.4 + r() * 0.4, rnd: r(), ao: 0.8 });
     }
   }

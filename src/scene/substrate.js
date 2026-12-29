@@ -1,13 +1,14 @@
 // Bed, land terrace and the layered cross-section behind the glass. Grains are a baked tile marched with parallax
 // occlusion; real instanced grains sit where the eye gets close: behind the front pane and along the path edge.
 import { BufferGeometry, BufferAttribute, IcosahedronGeometry, Matrix4, Mesh, Quaternion, Vector3, Euler } from 'three/webgpu';
+import { mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
 import { Fn, If, Loop, vec2, vec3, vec4, float, uv, attribute, positionWorld, positionLocal, normalWorldGeometry, mix, smoothstep, abs, normalize, color, texture, max, min, dot, dFdx, dFdy, fract, floor, length, select, sin, cos, step, varying } from 'three/tsl';
 import { rng, noise3, hash1, hash2 } from '../core/noise.js';
 import { bake } from '../core/bake.js';
 import { tankMaterial } from '../core/material.js';
 import { HALF, WATER_Y } from '../config.js';
 import { createHollow } from './ground.js';
-import { vertexNormals, fb, sstep, toEye } from './meshkit.js';
+import { vertexNormals, placeSplit, fb, sstep, toEye } from './meshkit.js';
 
 const SOIL = 1.28, SAND = 0.92, PUMICE = 2.4; // tile sizes, world units
 const DEPTH = 0.036; // relief of the soil tile
@@ -167,7 +168,7 @@ function materials(renderer) {
   const bank = (() => {
     const g = attribute('aS', 'vec4'), N = normalize(normalWorldGeometry), P2 = g.xy, left = step(70, g.x);
     const right = step(94, g.x), U = vec3(left.sub(1), 0, left), face = vec3(right.mul(2).sub(left), 0, left.sub(1)); // u: 40 - x behind, 80 + z left, 100 + z right
-    const dx = dFdx(P2).toVar(), dy = dFdy(P2).toVar(), px = max(length(dx), length(dy)).toVar(), fade = smoothstep(0.022, 0.007, px).toVar(), near = smoothstep(0.03, 0.012, px);
+    const dx = dFdx(P2).toVar(), dy = dFdy(P2).toVar(), px = max(length(dx), length(dy)).toVar(), fade = smoothstep(0.022, 0.007, px).mul(smoothstep(0.7, 0.92, dot(N, face))).toVar(), near = smoothstep(0.03, 0.012, px); // no parallax on slopes, where it would smear
     const at = (tex, size, o = 0) => (p) => tex.sample(p.div(size).add(o)).grad(dx.div(size), dy.div(size));
     const soil = at(soilT, SOIL), powder = at(soilT, SOIL * 0.42, 0.2), sand = at(sandT, SAND), pum = at(soilT, PUMICE);
     const w = cloud.sample(P2.mul(vec2(0.07, 0.05)).add(0.4)).toVar(), w2 = cloud.sample(P2.mul(vec2(0.21, 0.3)).add(0.13)).toVar(), w3 = cloud.sample(P2.mul(vec2(0.75, 0.9))).toVar();
@@ -187,12 +188,12 @@ function materials(renderer) {
     const pick = (p) => mix(mix(mix(soil(p), powder(p), max(m0.z, humus)), sand(p), m0.y), pum(p), m0.x);
     const hit = march(P2, vec3(dot(toEye, U), toEye.y, dot(toEye, face).max(0)), mix(DEPTH, 0.016, m0.y).mul(m0.x.add(1)), 10, fade, (p) => pick(p).x).toVar();
     const t = pick(P2.add(hit.xy)).toVar(), id = mix(float(0.45), t.w, near);
-    let c = soilColor(id, float(0)).mul(vec3(1.75, 1.8, 1.8)).mul(mix(0.6, 1.35, smoothstep(0.35, 0.65, w2.z.mul(0.4).add(w.y.mul(0.6)))));
-    c = mix(c, mix(color(0x6a4a30), color(0xa5815a), id.mul(0.5).add(w3.x.mul(0.5))).mul(0.62), m0.z);
+    let c = soilColor(id, float(0)).mul(vec3(1.5, 1.72, 1.95)).mul(mix(0.6, 1.35, smoothstep(0.35, 0.65, w2.z.mul(0.4).add(w.y.mul(0.6)))));
+    c = mix(c, mix(color(0x64503e), color(0x9e8768), id.mul(0.5).add(w3.x.mul(0.5))).mul(0.62), m0.z);
     c = mix(c, mix(color(0x18110b), color(0x46331f), w3.y).mul(0.9), humus.mul(0.85));
     c = mix(c, sandColor(id, 0.4).mul(mix(vec3(1.0, 0.82, 0.6), vec3(1.05, 1.02, 0.96), smoothstep(0.35, 0.6, w2.x))), m0.y);
-    c = mix(c, mix(color(0x57524a), color(0xb8b0a2), id).mul(0.7), m0.x);
-    c = c.mul(smoothstep(0.18, 0.72, t.x).mul(0.85).add(0.2)).mul(w3.x.sub(0.5).mul(0.7).add(1));
+    c = mix(c, mix(color(0x4a443c), color(0xa39a8a), id).mul(w3.y.mul(1.1).add(0.1)), m0.x);
+    c = c.mul(smoothstep(0.18, 0.72, t.x).mul(0.85).add(0.2)).mul(w3.x.sub(0.5).mul(0.7).add(1)).mul(1.3);
     // Fine laminae in the sands and clays; iron stains where water has travelled.
     const fine = cloud.sample(vec2(P2.x.mul(0.03), s.mul(1.15))).toVar();
     c = c.mul(mix(vec3(0.7, 0.66, 0.62), vec3(1.25, 1.2, 1.12), smoothstep(0.36, 0.64, fine.x)));
@@ -264,6 +265,7 @@ export function buildSubstrate(world) {
   };
   const top = (x, z) => (G.landEdge(x, z) > -0.02 ? landTop(x, z) : frontBed(x, z)) + 0.012 + noise3(x * 14, 2, z * 14) * 0.02;
   strip(520, (t) => [-X + 2 * X * t, Z, -X + 2 * X * t], [0, 0, 1], top, 5);
+  const bedTop = (x, z) => frontBed(x, z) + 0.012 + noise3(x * 14, 2, z * 14) * 0.02;
   { // The bank's own face, set back from the glass by the hollows.
     const hollow = createHollow(layout, landTop), pos = [], aS = [], idx = [], rows = 96;
     const runs = [[132, (t) => [-3.2 - (X - 3.2) * t, -Z, 0]], [82, (t) => [-X, -Z + (Z + 0.95) * t, 1]],
@@ -271,7 +273,8 @@ export function buildSubstrate(world) {
     for (const [n, at] of runs) {
       const rows = n === 132 || n === 82 ? 96 : 6, base = pos.length / 3;
       for (let i = 0; i <= n; i++) {
-        const [x, z, side] = at(i / n), left = side & 1, bare = side > 1, h = bare ? top(x, z) : G.landEdge(x, z) > -0.05 ? landTop(x, z) + 0.01 : Math.min(landTop(x, z), 6.9);
+        const [x, z, side] = at(i / n), left = side & 1, bare = side > 1, full = bare ? 0 : G.landEdge(x, z) > -0.05 ? landTop(x, z) + 0.01 : Math.min(landTop(x, z), 6.9);
+        const slope = left ? sstep(0.95, 0.35, z) : sstep(-3.2, -3.8, x), h = bare ? top(x, z) : bedTop(x, z) + (full - bedTop(x, z)) * slope; // slumps to the bed behind its last stones
         for (let k = 0; k <= rows; k++) { const y = (h * k) / rows, d = bare ? 0 : hollow(x, y, z); pos.push(left ? x + d : x, y, left ? z : z + d); aS.push(side === 4 ? 100 + z : left ? 80 + z : 40 - x, y, h, d); }
       }
       for (let i = 0; i < n; i++) for (let k = 0; k < rows; k++) { const a = base + i * (rows + 1) + k, b = a + rows + 1; idx.push(a, b, a + 1, a + 1, b, b + 1); }
@@ -280,8 +283,14 @@ export function buildSubstrate(world) {
     if (out < 0) for (let i = 0; i < nr.length; i++) nr[i] = -nr[i];
     const g = new BufferGeometry();
     g.setAttribute('position', new BufferAttribute(p, 3)); g.setAttribute('normal', new BufferAttribute(nr, 3)); g.setAttribute('aS', new BufferAttribute(Float32Array.from(aS), 4)); g.setIndex(new BufferAttribute(ix, 1));
-    world.place(new Mesh(g, M.bank), 'both', { shadow: false });
+    placeSplit(world, g, M.bank, 'bank', { shadow: false });
     world.hollow = hollow;
+    /** Inside the earth, out of reach of any eye: behind the faces on the glass and below every surface. */
+    world.buried = (x, y, z) => {
+      const e = G.landEdge(x, z);
+      if (e < -0.3) return y < G.bed(x, z) - 0.12;
+      return e > 0.35 && y < G.land(x, z) - 0.15 && (z > -2.8 || z > hollow(x, y, -Z) - Z + 0.2) && (x > -10.3 || x > hollow(-X, y, z) - X + 0.2);
+    };
   }
   { // floor, seen only from below
     const base = parts.pos.length / 3;
@@ -316,7 +325,11 @@ export function buildSubstrate(world) {
     const onSand = G.pathEdge(x, z) < 0; if (onSand && r() < 0.6) continue;
     grain(x, z, onSand ? 0.006 + 0.01 * r() ** 2 : 0.007 + 0.018 * r() ** 3, onSand, 0.35); n++;
   }
-  const ico = new IcosahedronGeometry(1, 0);
+  // Up close a rounded twenty-sided grain; from afar, where one is a few pixels, four of its corners are enough.
+  const ico = mergeVertices(new IcosahedronGeometry(1, 0).deleteAttribute('uv').deleteAttribute('normal')); ico.computeVertexNormals();
+  const at = (i) => new Vector3().fromBufferAttribute(ico.attributes.position, i), pick = [0];
+  while (pick.length < 4) { let best = 0, bd = -1; for (let i = 0; i < 12; i++) { const d = Math.min(...pick.map((k) => at(k).distanceTo(at(i)))); if (d > bd) { bd = d; best = i; } } pick.push(best); }
+  ico.userData.short = Uint32Array.from([[0, 1, 2], [0, 3, 1], [0, 2, 3], [1, 3, 2]].flatMap((f) => { const [a, b, c] = f.map((k) => pick[k]), n = at(b).sub(at(a)).cross(at(c).sub(at(a))); return n.dot(at(a)) > 0 ? [a, b, c] : [a, c, b]; }));
   world.place(world.instances(ico, M.grain, mats, seeds, 3), 'wet', { mirror: false, shadow: false });
 
   // ---- leaf litter ----

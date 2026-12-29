@@ -98,7 +98,7 @@ export function createScore(seed = (Math.random() * 2 ** 31) | 0) {
       if (line < now - 5) line = now + 2; if (bow < now - 5) bow = now + 1; if (wild < now - 5) wild = now + 60;
       while (Math.min(line, bow) < until) {
         if (bow <= line) {
-          const len = bowed(bow, q, out); bow += len * (0.72 + 0.3 * R()) + (R() < 0.3 ? 8 + R() * 14 : 0);
+          const len = bowed(bow, q, out); bow += len * (0.72 + 0.3 * R()) + (R() < 0.5 ? 8 + R() * 28 : 0);
         } else {
           if (line > keyUntil) { // let the old key fade before the new one speaks, and mark the turn with a bowl
             newKey(line, q); ringing = []; line = Math.max(line, bow) + 9; bow = line + 1;

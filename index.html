@@ -7,50 +7,74 @@
 <meta name="theme-color" content="#000000">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%23050908'/%3E%3Cpath d='M5 13h22v12H5z' fill='%23306a5e'/%3E%3Cpath d='M5 13h22' stroke='%23d8efe6' stroke-width='1.6'/%3E%3C/svg%3E">
 <title>Dioarama</title>
+<link rel="stylesheet" href="/src/ui/ui.css">
 <style>
-:root{--ink:#d9e2dc;--dim:#8d9a93;--line:rgba(217,226,220,.18);--serif:"Iowan Old Style","Palatino Nova",Palatino,"Book Antiqua",Georgia,serif;--sans:"Avenir Next",Avenir,"Segoe UI",system-ui,sans-serif}
+:root{--ink:#ebe5da;--dim:#a9a297;--line:rgba(217,226,220,.18);--serif:"Iowan Old Style","Palatino Nova",Palatino,"Book Antiqua",Georgia,serif;--sans:"Avenir Next",Avenir,"Segoe UI",system-ui,sans-serif}
 *{box-sizing:border-box}
 html,body{margin:0;height:100%;background:#000;overflow:hidden;color:var(--ink);font:13px/1.3 var(--sans);-webkit-font-smoothing:antialiased}
 #view{display:block;width:100vw;height:100dvh;touch-action:none;outline:0;cursor:grab}
 #view:active{cursor:grabbing}.feeding #view{cursor:crosshair}
 #veil{position:fixed;inset:0;background:#000;opacity:0;pointer-events:none;transition:opacity .9s ease}
 #veil.on{opacity:1}
-#caption{position:fixed;left:0;right:0;bottom:max(108px,calc(92px + env(safe-area-inset-bottom)));text-align:center;padding:0 24px;font:italic 19px/1.35 var(--serif);color:var(--ink);text-shadow:0 0 14px #000,0 0 3px #000;opacity:0;transition:opacity 1.6s;pointer-events:none}
-#caption.on{opacity:.92}
-#panel{position:fixed;left:0;right:0;bottom:0;padding:56px max(28px,env(safe-area-inset-left)) max(18px,env(safe-area-inset-bottom));background:linear-gradient(transparent,rgba(0,0,0,.72));transition:opacity .9s}
-.idle #panel,.bare #panel{opacity:0;pointer-events:none}.idle,.idle #view{cursor:none}
-#row{display:flex;flex-wrap:wrap;gap:4px 22px;align-items:center;margin-top:12px}
-#row>div{display:flex;flex-wrap:wrap;gap:2px}#row .end{margin-left:auto}
-button,select{appearance:none;border:0;background:none;color:var(--dim);font:inherit;padding:8px 9px;cursor:pointer;border-radius:3px;transition:color .2s}
-button:hover,select:hover{color:var(--ink)}button[aria-pressed=true]{color:var(--ink);text-decoration:underline;text-decoration-thickness:1px;text-underline-offset:6px}
-select option{background:#0b0f0d;color:var(--ink)}
-:focus-visible{outline:1px solid var(--ink);outline-offset:2px}
-#time{display:flex;align-items:center;gap:16px}
-#hour{font:22px/1 var(--serif);font-variant-numeric:tabular-nums lining-nums;width:62px}
-#day{position:relative;flex:1;height:22px;cursor:ew-resize;touch-action:none;background-clip:content-box!important;padding:9px 0;border-radius:2px}
-#knob{position:absolute;top:2px;width:1px;height:18px;background:#fff;box-shadow:0 0 8px #fff}
-#load{position:fixed;inset:0;background:#000;display:grid;place-content:center;text-align:center;transition:opacity 2.4s ease .2s;z-index:3}
-#load.done{opacity:0;pointer-events:none}
-#load h1{font:400 clamp(38px,6vw,72px)/1 var(--serif);margin:0 0 14px;letter-spacing:-.01em}
-#load p{margin:0;color:var(--dim);font:italic 17px var(--serif);max-width:32em}
-.no-gpu #load p::after{content:"This needs a browser with WebGPU, such as current Chrome, Edge or Safari."}.no-gpu #step{display:none}
-@media(max-width:700px){#row .end{margin-left:0}#panel{padding-left:16px;padding-right:16px}#caption{bottom:190px;font-size:17px}}
-@media(prefers-reduced-motion:reduce){#veil,#panel{transition-duration:.01s}}
+#load{position:fixed;inset:0;overflow:hidden;z-index:3;cursor:none;touch-action:none}
+#load>*{position:absolute;inset:0;width:100%;height:100%;border:0}
+#load>i{inset:-12%;width:auto;height:auto;background:#07090a center/cover no-repeat;filter:blur(3.4vmax) brightness(1.3) saturate(1.2)}
+#load>p{inset:auto 0 auto 0;top:50%;width:auto;height:auto;margin:0;padding:0 32px;transform:translateY(-50%);text-align:center;text-wrap:balance;font:italic clamp(20px,2.2vw,28px)/1.45 var(--serif);color:var(--ink);text-shadow:0 0 40px #000,0 0 12px rgba(0,0,0,.7);opacity:0;transition:opacity 2.4s 1s;pointer-events:none}
+#load>p.on{opacity:.95}
+#load.quiet{cursor:auto;transition:opacity 1.6s ease}#load.quiet.gone{opacity:0;pointer-events:none}
 </style>
 </head>
 <body>
 <canvas id="view" tabindex="0" aria-label="A living planted aquarium"></canvas>
 <div id="veil"></div>
 <div id="caption" role="status"></div>
-<div id="panel">
-  <div id="time"><span id="hour">13:00</span><div id="day" role="slider" tabindex="0" aria-label="Time of day" aria-valuemin="0" aria-valuemax="24"><div id="knob"></div></div></div>
-  <div id="row">
-    <div><button data-link="clock" title="Follow the clock (C)">My clock</button><button data-link="lapse" title="A whole day in 24 minutes">Time-lapse</button></div>
-    <div><button id="drift" title="Let the camera wander (Space)">Drift</button><button data-view="hero">Whole tank</button><button data-view="crossing">Waterline</button><button data-view="inside">Under water</button><button data-view="split">Half and half</button><button data-view="high">Above</button><button data-view="macro">Close</button></div>
-    <div class="end"><button id="feed" title="Feed (F)">Feed</button><button id="sound" title="Sound (M)">Sound</button><button id="full" title="Full screen (Enter)">Full screen</button><select id="quality" aria-label="Quality"><option value="ultra">Ultra</option><option value="high">High</option><option value="medium">Medium</option></select></div>
+<div id="quiet" role="toolbar" aria-label="Quick controls">
+  <button class="i" id="track" data-label="Follow my head" data-icon="track" hidden></button>
+  <button class="i" id="sound" data-label="Sound" data-icon="mute" data-key="M"></button>
+  <button class="i" id="full" data-label="Full screen" data-icon="full" data-key="Enter"></button>
+  <button class="i" id="hide" data-label="Hide everything" data-icon="hide" data-key="H"></button>
+  <button class="i" id="more" data-label="Adjust" data-icon="more" data-key="O" aria-controls="panel"></button>
+</div>
+<div id="panel" role="group" aria-label="Adjust the tank">
+  <div id="foot">
+    <div id="time"><span id="hour" aria-hidden="true">13:00</span><div id="day" role="slider" tabindex="0" aria-label="Time of day" aria-valuemin="0" aria-valuemax="24"><div id="band"></div><div id="now"></div><div id="knob"></div></div>
+      <button class="i" data-link="clock" data-label="My clock" data-icon="clock" data-key="C"></button>
+      <button class="i" data-link="lapse" data-label="A day in 24 minutes" data-icon="lapse"></button></div>
+    <div id="row">
+      <div class="pair"><label class="s" data-label="Warmth"><span class="i" data-icon="warmth"></span><input id="warmth" type="range" min="-1" max="1" step="0.02" aria-label="Warmth of the light"></label>
+        <label class="s" data-label="Brightness"><span class="i" data-icon="level"></span><input id="level" type="range" min="0.3" max="1.6" step="0.02" aria-label="Brightness of the light"></label></div>
+      <div class="pair"><label class="s" data-label="Music"><span class="i" data-icon="music"></span><input id="music" type="range" min="0" max="1" step="0.02" aria-label="Music level"></label>
+        <label class="s" data-label="Water"><span class="i" data-icon="water"></span><input id="water" type="range" min="0" max="1" step="0.02" aria-label="Water level"></label></div>
+      <div><button class="i" id="feed" data-label="Feed" data-icon="feed" data-key="F"></button><button class="i" id="table" data-label="Table" data-icon="table"></button><button class="i" id="fixture" data-label="Lamps" data-icon="fixture"></button><button class="i" id="dof" data-label="Lens blur" data-icon="dof"></button></div>
+      <div role="radiogroup" aria-label="Picture quality"><button class="i" data-tier="medium" data-label="Light quality" data-icon="medium" role="radio"></button><button class="i" data-tier="high" data-label="High quality" data-icon="high" role="radio"></button><button class="i" data-tier="ultra" data-label="Finest quality" data-icon="ultra" role="radio"></button></div>
+    </div>
+  </div>
+  <div id="views">
+    <button class="i" id="drift" data-label="Drift" data-icon="drift" data-key="Space"></button>
+    <button class="i" id="window" data-label="Window" data-icon="window" data-key="G"></button><span class="gap"></span>
+    <button class="i" data-view="hero" data-label="Whole tank" data-key="1"></button>
+    <button class="i" data-view="crossing" data-label="Waterline" data-key="2"></button>
+    <button class="i" data-view="inside" data-label="Under water" data-key="3"></button>
+    <button class="i" data-view="split" data-label="Half and half" data-key="4"></button>
+    <button class="i" data-view="high" data-icon="above" data-label="Above" data-key="5"></button>
+    <button class="i" data-view="macro" data-label="Close" data-key="6"></button>
+    <button class="i" data-view="left" data-label="From the side" data-key="7"></button>
   </div>
 </div>
-<div id="load"><h1>Dioarama</h1><p id="step">Filling the tank</p><p></p></div>
+<button id="back">Show the controls</button>
+<div id="load"><i></i><p role="status"></p><span id="step" hidden></span>
+<script>
+{ // First paint: the tank as a soft glow, at the visitor's hour, framed like the live view. src/ui/opening.js puts the glass in front.
+const load = document.querySelector('#load'), d = new Date(), h = Number(new URLSearchParams(location.search).get('hour') ?? d.getHours() + d.getMinutes() / 60);
+/*stills*/ load.glow = {"sharp":[0.3981,0.1808],"wide":[0.6439,0.4142],"tiny":["data:image/webp;base64,UklGRrIDAABXRUJQVlA4WAoAAAAgAAAAbwAARwAASUNDUMgBAAAAAAHIAAAAAAQwAABtbnRyUkdCIFhZWiAH4AABAAEAAAAAAABhY3NwAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAQAA9tYAAQAAAADTLQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAlkZXNjAAAA8AAAACRyWFlaAAABFAAAABRnWFlaAAABKAAAABRiWFlaAAABPAAAABR3dHB0AAABUAAAABRyVFJDAAABZAAAAChnVFJDAAABZAAAAChiVFJDAAABZAAAAChjcHJ0AAABjAAAADxtbHVjAAAAAAAAAAEAAAAMZW5VUwAAAAgAAAAcAHMAUgBHAEJYWVogAAAAAAAAb6IAADj1AAADkFhZWiAAAAAAAABimQAAt4UAABjaWFlaIAAAAAAAACSgAAAPhAAAts9YWVogAAAAAAAA9tYAAQAAAADTLXBhcmEAAAAAAAQAAAACZmYAAPKnAAANWQAAE9AAAApbAAAAAAAAAABtbHVjAAAAAAAAAAEAAAAMZW5VUwAAACAAAAAcAEcAbwBvAGcAbABlACAASQBuAGMALgAgADIAMAAxADZWUDggxAEAAHAOAJ0BKnAASAA+tU6hTKckI6Iq9ArI4BaJaQDScEUyLraK1eVxfgBQRgUXj9e4dTA9ceB3Rss+h1RLJpws6vl+IZsmGi0VrSWWo3Fhkfqi8ENNdUUnd4jSGQa7qETe5w+pjGWMEa/PgvuYSMri0sWZ/Gg8P40d0DxGy2gA/vnQUiywgCKq3LprtKlJcGX48Es44eeF3/KmWpOfn0AOAcHgqmZlscC5RvZnzBAKnjHTVNgDWKL2eGj+Wz8O95+6l6b9lyl9qDHDdb8v/fUqhqI3XWbkMUkjhZQkxdti3+Xlj1MffWJFZQjUdIYtNYz2+oF7zNo+lTCnqxKNh8fYUX2ONbJVFvhjs4BcCwTXvZojbHAyd7Z9HOxmP8knp9s8DHaiekLORjVVX+ZJiTVsNkiq1MGTGknVkGfF48jg1Sd31odcphTUqyo+vHfzN6xVGcHAYVeSgs6bmLBocfap82ML2g3RBZN+Ra0DXDH6WWMGU8yyaOnxBL/2914xwHZAhTZc1bg43rLwKS6ZatCXrRQHbISZuhnmCkxHtVCTv+5p/xT+uCYjvuJwVSH5skqogwOiB8HgliYMO8+l4QCMIeVds0gA","data:image/webp;base64,UklGRhgEAABXRUJQVlA4WAoAAAAgAAAAbwAARwAASUNDUMgBAAAAAAHIAAAAAAQwAABtbnRyUkdCIFhZWiAH4AABAAEAAAAAAABhY3NwAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAQAA9tYAAQAAAADTLQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAlkZXNjAAAA8AAAACRyWFlaAAABFAAAABRnWFlaAAABKAAAABRiWFlaAAABPAAAABR3dHB0AAABUAAAABRyVFJDAAABZAAAAChnVFJDAAABZAAAAChiVFJDAAABZAAAAChjcHJ0AAABjAAAADxtbHVjAAAAAAAAAAEAAAAMZW5VUwAAAAgAAAAcAHMAUgBHAEJYWVogAAAAAAAAb6IAADj1AAADkFhZWiAAAAAAAABimQAAt4UAABjaWFlaIAAAAAAAACSgAAAPhAAAts9YWVogAAAAAAAA9tYAAQAAAADTLXBhcmEAAAAAAAQAAAACZmYAAPKnAAANWQAAE9AAAApbAAAAAAAAAABtbHVjAAAAAAAAAAEAAAAMZW5VUwAAACAAAAAcAEcAbwBvAGcAbABlACAASQBuAGMALgAgADIAMAAxADZWUDggKgIAAJAOAJ0BKnAASAA+tU6hTSckIyIqEutQ4BaJZQDUcbecfGJPdnwDaDfIvI7KdTuwMvuxBfc3wtIvh6TN3lKXJlP8uCKGyomaFip+zXP89vb7nuN4XaP1/u/1cUr8SiggpAjkpYTlRjS+GQv9kSpGHRuRkaAr+H5UWm4JjwcAAP750Ff1+GW8w/rssAamzcN2oNPEW5vk5vzm3bBAlbIbagukr1RGoL6sNARuj527V1/IL9Uk07G+8BqO79cJX56GQlbWtfiNo//+0eqbXf36l5T2Jm0cwEUQ5JxdGTrAgxGDGdZQFtVk6TwR9CpS4auDT4POyA9BCwwfTCHfFLY4WmRqaHVt9qpd7+LYGBG2dIaE5Wm0QETWiNHcCRJqtLehLVoox/xmMsaAclej6l/xSjwZo3v2HV5GmCKBIExpU9Pi0/AGZTqYMZgeCV9LklHoV5e/Jf1OGnexuq1QEM9x1yaw5bIt9ghE+Ro9yFSI56i6QLiXQRmSdkcdugIN1Y59QuoItmM9sABTmYPLqmx2rMO+lLTCUj8UTefuE3r3zRQHXeE9v3z3UgwFHvBbd87wAwoB8brb4A7e5Mkm6x2+QpPfvq6TUJBB5WIx/VnR2acLQihR9hy1pjjbq5DQpASx4bfd3DY0rqUlVWmuuswpvF1VTV/0wQVuaRrMxudYdNwQu2HEqIemsha1Iqsfku/je13Z7STYAYGfvALG16YPWNtbgr8iKPLgAAAA","data:image/webp;base64,UklGRowEAABXRUJQVlA4WAoAAAAgAAAAbwAARwAASUNDUMgBAAAAAAHIAAAAAAQwAABtbnRyUkdCIFhZWiAH4AABAAEAAAAAAABhY3NwAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAQAA9tYAAQAAAADTLQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAlkZXNjAAAA8AAAACRyWFlaAAABFAAAABRnWFlaAAABKAAAABRiWFlaAAABPAAAABR3dHB0AAABUAAAABRyVFJDAAABZAAAAChnVFJDAAABZAAAAChiVFJDAAABZAAAAChjcHJ0AAABjAAAADxtbHVjAAAAAAAAAAEAAAAMZW5VUwAAAAgAAAAcAHMAUgBHAEJYWVogAAAAAAAAb6IAADj1AAADkFhZWiAAAAAAAABimQAAt4UAABjaWFlaIAAAAAAAACSgAAAPhAAAts9YWVogAAAAAAAA9tYAAQAAAADTLXBhcmEAAAAAAAQAAAACZmYAAPKnAAANWQAAE9AAAApbAAAAAAAAAABtbHVjAAAAAAAAAAEAAAAMZW5VUwAAACAAAAAcAEcAbwBvAGcAbABlACAASQBuAGMALgAgADIAMAAxADZWUDggngIAAJAQAJ0BKnAASAA+tUygTCcjoyIqFGz44BaJZQDQkm4Rc0SYyKWbqQ8+r3UgjXQEW/2k7rj14kMFe4G9ZNzTvsTacz7wjPgd034FLnpDmPRW469a1BjJ8yaZIJbf0t16sNfJm2pbDKnZfNJkAbpB4b+xsliipAlrA8sM6zEm1QhlkqfBhPp16r8bQQnIAAD+/ZmATkBrVWpmJAmNnJyGMfgaAo74YYNHUtE+lDMhLtsj7t37EVXo3Tw1Jgv9xhWtgz2zH2Pn+LF848mYkmsumoy2UpTdOzimASmdZ2q1ncFccAl1Rj8Q0+1i7jGbbOAJYljP0Qehpwhmur5mvxDKRLwGEJGhLEPPoto51O0cidBxS0mAluZcPRsmLrXpPmCrG6aQ5QUaMj3dN33CgmdnKNPTjhGmOip3v06VGwu5pp7ZBo7wAtOrMG4DC4RY2R/i2n9Gu4IxGaUGCapF10prNWH5CPLgbAFy3HoNwSnp++QL0gRARMOrLGBXa/pObJzeECFACX1NH/11wQpY36KdSpHLR3IafN4mENT8cyKVLV9Ey5yDzEmb+j4cNnycMwjZJ3RIS3t1BxZtBjUAuiG6jlcMOGB13ZJdgB40udeEA8rE0M6VmrV3CbKpQY/WqRQ6yOnVvNRYPf+ScseCwFCX8LzOEfwXaIV3ktQbYWbwa451zFMzppKUSD0aQdB/ECoENlpHAbDP+pg3ZXwAQk37HAIb45sPP/KhxhRaje4/eG7kW3wMteYdwTaf0sMUg+OXjobGzpT4u9CWJjH2cSyVKbBmhDO4XCqjhPqblwNNr0uigMz+NH77B/wP8JtB/wWQBykBL/w/kbHEg90BPiF+U/xgaB/a+PXQs0cdZ9dyHQV2jMQBjjLBXQQp7xsgAAA=","data:image/webp;base64,UklGRpYEAABXRUJQVlA4WAoAAAAgAAAAbwAARwAASUNDUMgBAAAAAAHIAAAAAAQwAABtbnRyUkdCIFhZWiAH4AABAAEAAAAAAABhY3NwAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAQAA9tYAAQAAAADTLQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAlkZXNjAAAA8AAAACRyWFlaAAABFAAAABRnWFlaAAABKAAAABRiWFlaAAABPAAAABR3dHB0AAABUAAAABRyVFJDAAABZAAAAChnVFJDAAABZAAAAChiVFJDAAABZAAAAChjcHJ0AAABjAAAADxtbHVjAAAAAAAAAAEAAAAMZW5VUwAAAAgAAAAcAHMAUgBHAEJYWVogAAAAAAAAb6IAADj1AAADkFhZWiAAAAAAAABimQAAt4UAABjaWFlaIAAAAAAAACSgAAAPhAAAts9YWVogAAAAAAAA9tYAAQAAAADTLXBhcmEAAAAAAAQAAAACZmYAAPKnAAANWQAAE9AAAApbAAAAAAAAAABtbHVjAAAAAAAAAAEAAAAMZW5VUwAAACAAAAAcAEcAbwBvAGcAbABlACAASQBuAGMALgAgADIAMAAxADZWUDggqAIAALAPAJ0BKnAASAA+tU6hTKckJyKqFGuo4BaJYwDObL1NAmjBAi3uLESfVdElS6C9SKcDuCq5PacoIX43ZdkA8r/AyR/BbYldEjh5hGQErH28sVBPeLgcNJqFipMpUjLS8bxvDBneS/4WfOCGqp3yXqLkAPCfPHFnL3nnW6BL2l7YClmxdBKAAP750FPEVnt70Br8vRvYsK3LEs6dGfy4h7ZZV6hqNX/NRD5felHySemz/UAflBn+4hBWCiLTW+GehF0qjo1DvNAP7L53JBaCzQNVnYoVKNrS9KFZiv0ZgLMsU5nN3+SXOuGz6Jg0WX/vLOae3ZSJBhuR47qNdDYRP+f2VLWo0S3ncshCTf1Vk5IsiE/CIKFiyl5A4uYso/6SARzJM0mLTnNbrcy4jBk8dXOMn4S31q31vq9WN6a7T6LNevAMmW14w7vKJWX6dp88oVSbCktw9hIZBaKhEYaDjA6sXzASYEeLepqiXpx+lQA7sTSQadg48xo61eVQZYq8GuHAaQ9E5UUOvmHeQBsVCKvNreJN4H1yh2hsV8ONUyhlYErmNclh+eEc/TqKJYZ6tv5m2SJG0PqW9wcT6KYUEYAFL/vl1YpV2IRKojh8+QbzWGb2scsS1DsFdaMLHlsCV1jySZ9ZFhoB3vNQATMMnKlKyUZ7o91YbVHto0xvoUUbeaNA7Vl++sF1eh1tWjE1sGlDc9ixxpAXtAOZbPzGD31opBIeags+cGcbUezBiqMmVbNcvv1N52/z3ERG4HAtsttqo5Kj9uNW8QkDk7poITN/AQ/kzadxHcmsygHHt9xbeSN00e2JSqeRRfetKPGfT8NbRV65PG+K8TYPNnEBh/GbM2ieNqBNU+o0wRw3ss4UF2YhSBmXoYvLSoVm9b33kzbNoMinfAAA","data:image/webp;base64,UklGRsoDAABXRUJQVlA4WAoAAAAgAAAAbwAARwAASUNDUMgBAAAAAAHIAAAAAAQwAABtbnRyUkdCIFhZWiAH4AABAAEAAAAAAABhY3NwAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAQAA9tYAAQAAAADTLQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAlkZXNjAAAA8AAAACRyWFlaAAABFAAAABRnWFlaAAABKAAAABRiWFlaAAABPAAAABR3dHB0AAABUAAAABRyVFJDAAABZAAAAChnVFJDAAABZAAAAChiVFJDAAABZAAAAChjcHJ0AAABjAAAADxtbHVjAAAAAAAAAAEAAAAMZW5VUwAAAAgAAAAcAHMAUgBHAEJYWVogAAAAAAAAb6IAADj1AAADkFhZWiAAAAAAAABimQAAt4UAABjaWFlaIAAAAAAAACSgAAAPhAAAts9YWVogAAAAAAAA9tYAAQAAAADTLXBhcmEAAAAAAAQAAAACZmYAAPKnAAANWQAAE9AAAApbAAAAAAAAAABtbHVjAAAAAAAAAAEAAAAMZW5VUwAAACAAAAAcAEcAbwBvAGcAbABlACAASQBuAGMALgAgADIAMAAxADZWUDgg3AEAABAPAJ0BKnAASAA+tUyfTCckIqIs03to4BaJZwDVRA7jA8W6gk/XiislvoMfyge7hQ6MYD/XryWJnNQvRBPY2kvjhHrIjzQm5zqNHaLo/0/sZohYPavTl2r/4TYJwen3fCF5M/iQ0c9EF0GzYW1mECrqZt/SKgmWM8hAMCo7mxt+AAD++ndXMOGKcFVuYtlHG5qIpQRSVgj4qJaxa1l4XR25Q6NEqGkVmkWDm9aEdTDSWzI2wkMo/Os6S7bFfcJhmQAY4Z1tGdST/IGlwgPJAlDpkcMf5aQCrviWmCgG0rvfm1C0RSPbmXEWWpyB0THSMs9q+saWhWNzSLUJ+s/yeEuufItJOhmWEpWvxg6Q5Q1wKNjf024LZkMTJYkfuxmxehETlKg63CXDEDV7C62srv++Co+tU6/mT2nkbdGANu06c2S6gyHi841KaV0ujlEblOaMozXMYf6P2lBoiGxS2bzg/eifyPJbrcHcNvuTJJEH1KzohJ7v54L/2CfljSFAJbeMNJW2b+wiC2G6cKL+hrqk5EUgMnj939i4Oir9pYPAwhPGuyfMKrx/7TgY3wRH84AtgOj0iG+Dt+Fr9vB89z3KFOHrk1hzcZzdYTMRUq9x5Kh9HC9sPdHWmAAA"]};
+if (load.glow) {
+  const g = load.glow, a = innerWidth / innerHeight, k = Math.max(1, 1.5 / a / 2.2), t = Math.tan(Math.atan(10.125 / 56) * (a < 1.5 ? Math.min(2.2, 1.5 / a) : 1)) * k, i = load.firstChild.style;
+  i.backgroundImage = `url(${g.tiny[h < 5.9 || h > 22 ? 0 : h < 9 ? 1 : h < 16.6 ? 2 : h < 20 ? 3 : 4]})`; i.backgroundSize = `auto ${(g.wide[1] / t / 1.24) * 100}%`;
+}
+if (/[?&]shot\b/.test(location.search)) load.style.display = 'none'; else document.body.classList.add('opening');
+}
+</script>
+<script type="module" src="/src/ui/opening.js"></script></div>
 <script type="module" src="/src/main.js"></script>
 </body>
 </html>

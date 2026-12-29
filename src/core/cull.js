@@ -2,8 +2,9 @@
 // mirrored walls, direct) a cell is tested where the refracted ray puts it: inside the picture, seen through that pane,
 // reflected in that wall. Visible cells pick the full or the short mesh by their size on screen.
 import { BufferGeometry, BufferAttribute, InstancedMesh, InstancedBufferAttribute, Mesh, Group, Vector3, Matrix4, Sphere, Frustum } from 'three/webgpu';
-import { MeshoptSimplifier } from 'meshoptimizer';
+import { MeshoptSimplifier, MeshoptEncoder } from 'meshoptimizer';
 import { HALF, WATER_Y, TANK, LAYER } from '../config.js';
+import { VOL } from './medium.js';
 
 const CELL = 2.4, NX = Math.ceil(TANK.w / CELL), NY = 6, NZ = Math.ceil(TANK.d / CELL), CELLS = NX * NY * NZ, SLOTS = 11;
 const clampI = (v, n) => Math.max(0, Math.min(n - 1, Math.floor(v)));
@@ -20,6 +21,12 @@ function shortIndex(g, idx, ratio) {
   if (!big && out.length > target * 1.6) [out] = MeshoptSimplifier.simplify(idx, pos, 3, target, 0.08, ['Permissive', 'Prune']);
   return out.length < idx.length * 0.8 ? out : null;
 }
+/** Reorders triangles for the vertex cache, keeping the vertex numbers as they are. */
+function reuse(ix) {
+  const work = ix.slice(), [remap] = MeshoptEncoder.reorderMesh(work, true, false), back = new Uint32Array(remap.length);
+  remap.forEach((to, from) => { if (to !== 0xffffffff) back[to] = from; });
+  for (let i = 0; i < ix.length; i++) ix[i] = back[work[i]];
+}
 const share = (g, idx) => { const h = new BufferGeometry(); for (const k in g.attributes) h.setAttribute(k, g.attributes[k]); if (idx) h.setIndex(idx.isBufferAttribute ? idx : new BufferAttribute(idx, 1)); return h; };
 
 const dress = (c, m) => {
@@ -28,20 +35,25 @@ const dress = (c, m) => {
   c.layers.mask = m.layers.mask & ~((1 << LAYER.SHADOW) | 1);
 };
 
-export async function createCuller(scene) {
-  await MeshoptSimplifier.ready;
+export async function createCuller(scene, occ) {
+  await MeshoptSimplifier.ready; await MeshoptEncoder.ready;
   const spheres = Array.from({ length: CELLS }, () => new Sphere(new Vector3(), -1));
   const grow = (c, x, y, z, r) => { const s = new Sphere(new Vector3(x, y, z), r); if (spheres[c].radius < 0) spheres[c].copy(s); else spheres[c].union(s); };
-  const slots = Array.from({ length: SLOTS }, () => { const group = new Group(); group.visible = false; scene.add(group); return { group, items: [], surfaces: [], state: new Uint8Array(CELLS), next: new Uint8Array(CELLS) }; });
+  const slots = Array.from({ length: SLOTS }, () => { const group = new Group(); group.visible = false; scene.add(group); return { group, items: [], surfaces: [], state: new Uint8Array(CELLS), next: new Uint8Array(CELLS), ray: new Uint8Array(CELLS) }; });
   const list = [], v = new Vector3(), m4 = new Matrix4();
   scene.traverse((m) => { if (m.isMesh && !m.userData.noLod && !m.geometry.isInstancedBufferGeometry && (bit(m, LAYER.WET) || bit(m, LAYER.DRY))) list.push(m); });
   let before = 0, after = 0;
+  // From this pixel size (in world units) on, the short mesh is good enough. Species may name their own limit.
+  const limitOf = (m) => m.geometry.userData.shortAt ?? 0.0078;
+  const limits = [...new Set(list.map(limitOf))].sort((a, b) => a - b);
 
   for (const m of list) {
-    const g = m.geometry, idx = g.index ? Uint32Array.from(g.index.array) : Uint32Array.from({ length: g.attributes.position.count }, (_, i) => i);
+    const at = limits.indexOf(limitOf(m)), g = m.geometry, idx = g.index ? Uint32Array.from(g.index.array) : Uint32Array.from({ length: g.attributes.position.count }, (_, i) => i);
     const tris = idx.length / 3, n = m.count ?? 1, total = tris * n;
     before += total;
-    let far = total > 9000 && tris > 30 && m.material.name !== 'grain' ? shortIndex(g, idx, tris > 60000 ? 0.22 : 0.34) : null;
+    let far = g.userData.short ? Uint32Array.from(g.userData.short) : total > 9000 && tris > 30 && m.material.name !== 'grain' ? shortIndex(g, idx, tris > 60000 ? 0.22 : 0.34) : null;
+    // Neighbouring triangles share vertices again after this, which saves a good part of the vertex work.
+    if (g.index) { reuse(idx); if (far) reuse(far); }
     after += far ? (far.length / 3) * n : total;
     const wet = bit(m, LAYER.WET), dry = bit(m, LAYER.DRY), mirror = bit(m, LAYER.MIRROR);
 
@@ -74,7 +86,7 @@ export async function createCuller(scene) {
         const h = share(g, attr); h.setDrawRange(0, 0);
         const c = m.isInstancedMesh ? new InstancedMesh(h, m.material, n) : new Mesh(h, m.material);
         if (m.isInstancedMesh) { c.instanceMatrix = m.instanceMatrix; c.instanceColor = m.instanceColor; }
-        dress(c, m); slot.group.add(c); slot.surfaces.push({ mesh: c, attr, parts });
+        dress(c, m); slot.group.add(c); slot.surfaces.push({ mesh: c, attr, parts, at });
       });
     } else {
       // Many copies: sort them by cell; each path keeps its own packed list.
@@ -103,7 +115,7 @@ export async function createCuller(scene) {
           slot.group.add(c);
           return { mesh: c, bufs };
         };
-        slot.items.push({ ranges, packed, sizes, near: mk(fullIdx), far: farIdx && mk(farIdx) });
+        slot.items.push({ at, ranges, packed, sizes, near: mk(fullIdx), far: farIdx && mk(farIdx) });
       });
     }
     // The mesh itself stays behind as the shadow caster.
@@ -119,8 +131,38 @@ export async function createCuller(scene) {
   const inRect = (q, axis, r) => (axis === 0 || Math.abs(q.x) < HALF.x + r) && (axis === 1 || (q.y > -r && q.y < WATER_Y + r)) && (axis === 2 || Math.abs(q.z) < HALF.z + r);
   const axisOf = (n) => (Math.abs(n.x) > 0.5 ? 0 : Math.abs(n.y) > 0.5 ? 1 : 2);
 
-  /** 0 hidden, 1 full, 2 short. Same geometry as optics.js, for one sphere. */
-  function look(s, C, p, pixel, was) {
+  // Occlusion: a cell is dropped when every one of 27 lines of sight into it ends in thick stone, soil or wood. Only matter
+  // about a hand deep counts, so nothing visible is lost. The line that got through last time is tried first.
+  const gx = VOL.x / TANK.w, gy = VOL.y / TANK.h, gz = VOL.z / TANK.d;
+  function blocked(X, x1, y1, z1) {
+    const x0 = (X.x + HALF.x) * gx, y0 = X.y * gy, z0 = (X.z + HALF.z) * gz, dx = (x1 + HALF.x) * gx - x0, dy = y1 * gy - y0, dz = (z1 + HALF.z) * gz - z0;
+    // Only the part of the line inside the grid matters.
+    let a = 0, b = 1;
+    for (const [o, d, n] of [[x0, dx, VOL.x], [y0, dy, VOL.y], [z0, dz, VOL.z]]) {
+      if (Math.abs(d) < 1e-6) { if (o < 0 || o >= n) return false; continue; }
+      const t = -o / d, u = (n - 1e-3 - o) / d; a = Math.max(a, Math.min(t, u)); b = Math.min(b, Math.max(t, u));
+    }
+    if (a >= b) return false;
+    const n = Math.ceil(Math.hypot(dx, dy, dz) * (b - a) / 0.8), k = (b - a) / n;
+    let deep = 0;
+    for (let i = 0; i < n; i++) {
+      const t = a + (i + 0.5) * k, m = occ.dens[((x0 + dx * t) | 0) + VOL.x * (((y0 + dy * t) | 0) + VOL.y * ((z0 + dz * t) | 0))];
+      if (m > 1.2) { if (++deep > 5) return true; }
+    }
+    return false;
+  }
+  function hidden(s, X, slot, c) {
+    const h = s.radius * 0.72;
+    if (X.distanceTo(s.center) < s.radius + 1) return false;
+    for (let i = 0; i < 27; i++) {
+      const q = (slot.ray[c] + i) % 27;
+      if (!blocked(X, s.center.x + ((q % 3) - 1) * h, s.center.y + ((((q / 3) | 0) % 3) - 1) * h, s.center.z + (((q / 9) | 0) - 1) * h)) { slot.ray[c] = q; return false; }
+    }
+    return true;
+  }
+
+  /** 0 hidden, else 1 plus the number of limits passed. An item is full while its own limit is not passed. Same geometry as optics.js, for one sphere. */
+  function look(s, C, p, pixel, was, slot, c) {
     const r = s.radius + 0.15;
     if (p.wet ? s.center.y - r > WATER_Y : s.center.y + r < WATER_Y) return 0;
     P.copy(s.center);
@@ -146,28 +188,33 @@ export async function createCuller(scene) {
     }
     S.set(A, r * 1.35);
     if (!frustum.intersectsSphere(S)) return 0;
-    if (p.mirror) return 2;
+    if (p.mirror) return 1 + limits.length;
+    if (api.occlude && hidden(s, X, slot, c)) return 0;
     const px = Math.max(0.1, A.distanceTo(C) - r) * pixel; // size of a pixel over there
-    return px < (was === 1 ? 0.0085 : 0.0078) ? 1 : 2;
+    let b = 1; while (b <= limits.length && px > limits[b - 1] * (was && was <= b ? 1.09 : 1)) b++;
+    return b;
   }
 
-  return {
+  const levelOf = (bucket, at) => (bucket ? (bucket > at + 1 ? 2 : 1) : 0);
+
+  const api = {
+    occlude: true,
     /** Call before drawing path p in slot si. */
     prepare(si, p, camera, viewProj, height) {
       const slot = slots[si], { state, next, items } = slot;
       frustum.setFromProjectionMatrix(viewProj, camera.coordinateSystem);
       const pixel = (2 * Math.tan((camera.fov * Math.PI) / 360)) / height;
       let changed = false;
-      for (const c of used) { next[c] = look(spheres[c], camera.position, p, pixel, state[c]); if (next[c] !== state[c]) changed = true; }
+      for (const c of used) { next[c] = look(spheres[c], camera.position, p, pixel, state[c], slot, c); if (next[c] !== state[c]) changed = true; }
       if (changed) {
         for (const it of items) {
-          if (!it.ranges.some(([c]) => next[c] !== state[c])) continue;
+          if (!it.ranges.some(([c]) => levelOf(next[c], it.at) !== levelOf(state[c], it.at))) continue;
           for (const level of [1, 2]) {
             const t = level === 1 ? it.near : it.far;
             if (!t) continue;
             let k = 0;
             for (const [c, a, b] of it.ranges) {
-              if (!next[c] || (it.far && next[c] !== level)) continue;
+              if (!next[c] || (it.far && levelOf(next[c], it.at) !== level)) continue;
               it.packed.forEach((src, i) => t.bufs[i].array.set(src.subarray(a * it.sizes[i], b * it.sizes[i]), k * it.sizes[i]));
               k += b - a;
             }
@@ -175,9 +222,10 @@ export async function createCuller(scene) {
             if (k) for (let i = 0; i < t.bufs.length; i++) { t.bufs[i].clearUpdateRanges(); t.bufs[i].addUpdateRange(0, k * it.sizes[i]); t.bufs[i].needsUpdate = true; }
           }
         }
-        for (const { mesh, attr, parts } of slot.surfaces) {
+        for (const { mesh, attr, parts, at } of slot.surfaces) {
+          if (!used.some((c) => levelOf(next[c], at) !== levelOf(state[c], at))) continue;
           let k = 0;
-          for (const c of used) { const ix = next[c] && parts[next[c]].get(c); if (ix) { attr.array.set(ix, k); k += ix.length; } }
+          for (const c of used) { const ix = next[c] && parts[levelOf(next[c], at)].get(c); if (ix) { attr.array.set(ix, k); k += ix.length; } }
           mesh.geometry.setDrawRange(0, k); mesh.visible = k > 0;
           if (k) { attr.clearUpdateRanges(); attr.addUpdateRange(0, k); attr.needsUpdate = true; }
         }
@@ -186,4 +234,5 @@ export async function createCuller(scene) {
       for (let i = 0; i < SLOTS; i++) slots[i].group.visible = i === si;
     },
   };
+  return api;
 }

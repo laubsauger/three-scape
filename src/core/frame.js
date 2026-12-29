@@ -1,7 +1,7 @@
 // The frame: simulation, caustics, mirrored paths, main paths, AO, light shafts, water and glass, temporal AA, lens.
 import {
   RenderTarget, HalfFloatType, FloatType, DepthTexture, QuadMesh, NodeMaterial, Vector2, Vector3, Matrix4, NoBlending, LinearFilter, NearestFilter,
-  RenderPipeline, Color, DataUtils,
+  RenderPipeline, Color, DataUtils, UnsignedByteType, RGFormat,
 } from 'three/webgpu';
 import {
   Fn, vec2, vec3, vec4, float, uniform, texture, screenUV, screenCoordinate, uv, mrt, output, normalView, normalize, length, dot, max, min, mix, exp, abs, fract,
@@ -30,6 +30,7 @@ export function createFrame({ renderer, scene, camera, tier, water, lights, cull
   const depthTex = () => { const d = new DepthTexture(1, 1); d.type = FloatType; return d; };
   const main = new RenderTarget(1, 1, { ...opts, count: 3, depthTexture: depthTex() });
   main.textures[0].name = 'output'; main.textures[1].name = 'normal'; main.textures[2].name = 'velocity';
+  main.textures[1].type = UnsignedByteType; main.textures[2].format = RGFormat; // lighter tiles
   const mirror = new RenderTarget(1, 1, { ...opts, depthTexture: depthTex() });
   const vol = new RenderTarget(1, 1, { ...opts, depthBuffer: false });
   const comp = new RenderTarget(1, 1, { ...opts, depthTexture: depthTex() });
@@ -38,7 +39,7 @@ export function createFrame({ renderer, scene, camera, tier, water, lights, cull
   const uInvVP = uniform(new Matrix4()), uCam = uniform(new Vector3()), uSize = uniform(new Vector2(1, 1)), uCamWet = uniform(0), uSplit = uniform(0);
   const uFrame = uniform(0), uReset = uniform(1);
   const ui = {
-    focus: uniform(44), aperture: uniform(4), maxBlur: uniform(12), exposure: uniform(1), vignette: uniform(0.35), grain: uniform(0.012), ao: uniform(0.75), headroom: uniform(0), night: uniform(0), dof: uniform(0), scale: tier.scale,
+    focus: uniform(44), aperture: uniform(4), maxBlur: uniform(12), exposure: uniform(1), vignette: uniform(0.35), grain: uniform(0.012), ao: uniform(0.75), headroom: uniform(0), night: uniform(0), dof: uniform(0), balance: uniform(new Color(1, 1, 1)), scale: tier.scale,
   };
 
   const tOut = texture(main.textures[0]), tNrm = texture(main.textures[1]), tVel = texture(main.textures[2]), tDepth = texture(main.depthTexture);
@@ -88,7 +89,7 @@ export function createFrame({ renderer, scene, camera, tier, water, lights, cull
           const s = float(i).add(j).mul(ds).toVar(), p = start.add(rd.mul(s)).toVar();
           for (let q = 0; q < LAMPS.x.length; q++) {
             // Focused light carries the visible shafts; the even part of it would only be haze.
-            const k = lampLight(q, p).toVar(); k.mulAssign(luminance(k).pow(1.4).mul(0.9).add(0.12)); k.divAssign(luminance(k).mul(0.45).add(1));
+            const k = lampLight(q, p).toVar(); k.mulAssign(luminance(k).pow(2).mul(1.3).add(0.05)); k.divAssign(luminance(k).mul(0.45).add(1));
             sum.addAssign(k.mul(transmit(s)).mul(phase(q, p, rd)));
           }
         });
@@ -225,7 +226,7 @@ export function createFrame({ renderer, scene, camera, tier, water, lights, cull
       });
       c.addAssign(glow.rgb);
       c.mulAssign(float(1).sub(r2.mul(ui.vignette).mul(1.6)));
-      const t = agxToneMapping(c, ui.exposure).toVar();
+      const t = agxToneMapping(c.mul(ui.balance), ui.exposure).toVar();
       // Gentle contrast and saturation: AgX alone is flat.
       const l = luminance(t);
       t.assign(mix(vec3(l).mul(mix(vec3(1), vec3(0.8, 0.98, 1.22), ui.night)), t, mix(float(1.22), 0.68, ui.night)));

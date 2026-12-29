@@ -1,9 +1,13 @@
 // Small CPU mesh helpers and shader helpers shared by rocks, wood and substrate.
 import { BufferGeometry, BufferAttribute, Mesh } from 'three/webgpu';
 import { vec2, vec3, vec4, float, uv, texture, varying, positionWorld, cameraPosition, select, abs, pow, normalize, smoothstep, floor, fract, min, length } from 'three/tsl';
+import { MeshoptSimplifier } from 'meshoptimizer';
 import { tnoise, hash1, hash2 } from '../core/noise.js';
 import { bake } from '../core/bake.js';
+import { WATER_Y } from '../config.js';
 import { path, mirrorPoint, interfacePoint } from '../core/optics.js';
+
+await MeshoptSimplifier.ready;
 
 export const hash = (a, b = 0, c = 0) => {
   let h = Math.imul(a | 0, 374761393) ^ Math.imul(b | 0, 668265263) ^ Math.imul(c | 0, 1440662683);
@@ -43,6 +47,19 @@ export function relief(pos, nrm, idx, iterations) {
   for (let i = 0; i < nv; i++) { const k = i * 3; if (w[i]) c[i] = (pos[k] - a[k]) * nrm[k] + (pos[k + 1] - a[k + 1]) * nrm[k + 1] + (pos[k + 2] - a[k + 2]) * nrm[k + 2]; }
   return c;
 }
+/** Drops triangles that show nothing. err: how far the surface may move, world units; bend: how much a turned normal counts. */
+const thin = ({ pos, nrm, idx }, err, bend) => MeshoptSimplifier.simplifyWithAttributes(idx, pos, 3, nrm, 3, [bend, bend, bend], null, 12, err / MeshoptSimplifier.getScale(pos, 3), ['Permissive'])[0];
+/** Gives a part two drawn indices over the same vertices: `full` for close up, `short` for afar. size: its thickness. idx stays whole for scattering plants on.
+ *  buried(x, y, z): matter no eye can reach; triangles wholly inside it are not drawn. */
+export function levels(part, size, buried = () => false) {
+  const { pos, nrm, idx } = part, under = new Uint8Array(pos.length / 3), seen = [];
+  for (let i = 0; i < under.length; i++) under[i] = buried(pos[i * 3], pos[i * 3 + 1], pos[i * 3 + 2]) ? 1 : 0;
+  for (let i = 0; i < idx.length; i += 3) if (!(under[idx[i]] && under[idx[i + 1]] && under[idx[i + 2]])) seen.push(idx[i], idx[i + 1], idx[i + 2]);
+  const open = { pos, nrm, idx: Uint32Array.from(seen) };
+  part.full = thin(open, Math.min(0.009, size * 0.08), 0.05);
+  part.short = thin(open, Math.min(0.036, size * 0.3), 0.02);
+  return part;
+}
 export function geometry({ pos, nrm, idx, attrs = {} }) {
   const g = new BufferGeometry();
   g.setAttribute('position', new BufferAttribute(pos, 3));
@@ -53,18 +70,33 @@ export function geometry({ pos, nrm, idx, attrs = {} }) {
 }
 /** Concatenates { pos, nrm, idx, attrs } parts into one geometry. */
 export function mergeParts(parts) {
-  let nv = 0, ni = 0;
-  for (const p of parts) { nv += p.pos.length / 3; ni += p.idx.length; }
+  let nv = 0, ni = 0, ns = 0;
+  for (const p of parts) { nv += p.pos.length / 3; ni += (p.full ?? p.idx).length; ns += (p.short ?? p.idx).length; }
   const out = { pos: new Float32Array(nv * 3), nrm: new Float32Array(nv * 3), idx: new Uint32Array(ni), attrs: {} };
   for (const k of Object.keys(parts[0].attrs)) out.attrs[k] = new Float32Array(nv * 4);
-  let v = 0, i = 0;
+  const short = new Uint32Array(ns);
+  let v = 0, i = 0, j = 0;
   for (const p of parts) {
     out.pos.set(p.pos, v * 3); out.nrm.set(p.nrm, v * 3);
     for (const k of Object.keys(out.attrs)) out.attrs[k].set(p.attrs[k], v * 4);
-    for (let q = 0; q < p.idx.length; q++) out.idx[i + q] = p.idx[q] + v;
-    v += p.pos.length / 3; i += p.idx.length;
+    for (const q of p.full ?? p.idx) out.idx[i++] = q + v;
+    for (const q of p.short ?? p.idx) short[j++] = q + v;
+    v += p.pos.length / 3;
   }
-  return geometry(out);
+  const g = geometry(out); g.userData.short = short; // core/cull.js draws it from afar
+  return g;
+}
+/** Places a surface that crosses the waterline as up to three meshes over the same vertices, so that no optical path draws the half it cannot show. */
+export function placeSplit(world, g, material, name, options) {
+  const y = g.attributes.position, side = (i) => (y.getY(i) < WATER_Y - 0.02 ? 0 : y.getY(i) > WATER_Y + 0.02 ? 2 : 1);
+  const cut = (ix) => { const o = [[], [], []]; for (let i = 0; i < ix.length; i += 3) { const a = side(ix[i]); o[a === side(ix[i + 1]) && a === side(ix[i + 2]) ? a : 1].push(ix[i], ix[i + 1], ix[i + 2]); } return o.map((l) => Uint32Array.from(l)); };
+  const full = cut(g.index.array), short = g.userData.short && cut(g.userData.short);
+  ['wet', 'both', 'dry'].forEach((where, k) => {
+    if (!full[k].length) return;
+    const h = new BufferGeometry(); for (const n in g.attributes) h.setAttribute(n, g.attributes[n]);
+    h.setIndex(new BufferAttribute(full[k], 1)); if (short) h.userData.short = short[k];
+    const m = new Mesh(h, material); m.name = `${name}-${where}`; world.place(m, where, options);
+  });
 }
 /** A CPU-side mesh (never drawn) that plant builders scatter on; the drawn mesh is merged for speed. */
 export const proxy = (part) => { const m = new Mesh(geometry({ pos: part.pos, nrm: part.nrm, idx: part.idx })); m.updateMatrixWorld(true); return m; };

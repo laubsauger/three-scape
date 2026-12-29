@@ -107,7 +107,14 @@ const KINDS = {
     return out;
   },
 };
-export const synth = (e, sr) => KINDS[e.kind](e, sr, rng(e.seed | 0));
+export function synth(e, sr) {
+  const out = KINDS[e.kind](e, sr, rng(e.seed | 0));
+  if (e.kind === 'hall') return out;
+  // A touch of 0.5 peaks at 0.5 on every instrument and every key; only the deepest keys are held back a little.
+  let p = 0; for (const d of out) for (let i = 0; i < d.length; i++) p = Math.max(p, Math.abs(d[i]));
+  const g = ((e.v ?? 0.5) * Math.min(1, (e.f / 150) ** 0.35)) / Math.max(p, 1e-6); for (const d of out) for (let i = 0; i < d.length; i++) d[i] *= g;
+  return out;
+}
 
 if (typeof WorkerGlobalScope !== 'undefined' && self instanceof WorkerGlobalScope) {
   onmessage = ({ data: { id, e, sr } }) => { const out = synth(e, sr); postMessage({ id, out }, out.map((d) => d.buffer)); };

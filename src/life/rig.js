@@ -9,11 +9,11 @@ import { addPlatelets } from './guanine.js';
 
 export const STRIDE = 6, MAX = 640; // vec4s per animal, animals (food and tiny life included)
 /** A coarse index over the same vertices, for schools far away and for reflections. */
-function shortIndex(g, ratio) {
+function shortIndex(g, ratio, error = 0.03) {
   const p = g.attributes.position, b = g.attributes.fbase || g.attributes.base, pos = new Float32Array(p.count * 3), body = g.attributes.aux && b;
   for (let i = 0; i < p.count; i++) for (let k = 0; k < 3; k++) pos[i * 3 + k] = p.array[i * 3 + k] + (b && (g.attributes.fbase || (body && g.userData.limbs)) ? b.array[i * b.itemSize + k] : 0);
   const idx = new Uint32Array(g.index.array), want = Math.floor((idx.length * ratio) / 3) * 3;
-  const [out] = MeshoptSimplifier.simplify(idx, pos, 3, want, 0.03, ['Permissive']);
+  const [out] = MeshoptSimplifier.simplify(idx, pos, 3, want, error, ['Permissive']);
   return new BufferAttribute(p.count > 65535 ? out : new Uint16Array(out), 1);
 }
 
@@ -25,7 +25,8 @@ export function createRig(world) {
   const half = MAX * STRIDE * 4;
   let used = 0; const lods = [];
   const rig = {
-    data, tris: () => lods.reduce((n, l) => n + l.near.instanceCount * l.full + l.far.instanceCount * l.short, 0),
+    data, tris: () => lods.reduce((n, l) => n + l.near.instanceCount * l.full + l.far.instanceCount * l.short + l.tiny.instanceCount * l.least, 0),
+    table: () => lods.map((l) => [l.nearMesh.name, l.near.instanceCount, l.full, l.far.instanceCount, l.short, l.tiny.instanceCount, l.least].join(' ')),
     fullTris: () => lods.reduce((n, l) => n + l.count * l.full, 0),
     alloc(n) { const b = used; used += n; if (used > MAX) throw new Error('life rig is full'); return b; },
     /** Copies this frame's state to "previous" before the brains write the new one. */
@@ -34,9 +35,9 @@ export function createRig(world) {
       attr.needsUpdate = true; 
       const c = camera.position, zoom = 1 / Math.tan((camera.fov * Math.PI) / 360);
       for (const l of lods) { // whoever is large on screen gets the full mesh
-        let n = 0, f = 0; const N = l.near.attributes.who.array, F = l.far.attributes.who.array;
-        for (let i = 0; i < l.count; i++) { const o = (l.base + i) * STRIDE * 4, s = data[o + 3]; if (!s) continue; const d = Math.hypot(data[o] - c.x, data[o + 1] - c.y, data[o + 2] - c.z); if ((s * zoom) / d > 0.24) N[n++] = i; else F[f++] = i; }
-        l.near.instanceCount = n; l.far.instanceCount = f; l.near.attributes.who.needsUpdate = l.far.attributes.who.needsUpdate = true;
+        let n = 0, f = 0, y = 0; const N = l.near.attributes.who.array, F = l.far.attributes.who.array, Y = l.tiny.attributes.who.array;
+        for (let i = 0; i < l.count; i++) { const o = (l.base + i) * STRIDE * 4, s = data[o + 3]; if (!s) continue; const d = Math.hypot(data[o] - c.x, data[o + 1] - c.y, data[o + 2] - c.z); const big = (s * zoom) / d; if (big > 0.24) N[n++] = i; else if (big > 0.085) F[f++] = i; else Y[y++] = i; }
+        l.near.instanceCount = n; l.far.instanceCount = f; l.tiny.instanceCount = y; l.tinyMesh.visible = y > 0 && !l.hidden; l.near.attributes.who.needsUpdate = l.tiny.attributes.who.needsUpdate = l.far.attributes.who.needsUpdate = true;
         l.nearMesh.visible = n > 0 && !l.hidden; l.farMesh.visible = f > 0 && !l.hidden; l.allMesh.visible = !l.hidden;
       }
     },
@@ -48,6 +49,7 @@ export function createRig(world) {
      */
     draw({ name, geometry, base, count, pose, surface, where = 'wet', mirror = true, shadow = true, order = 0 }) {
       const short = geometry.index.count > 900 ? shortIndex(geometry, 0.3) : geometry.index;
+      const least = geometry.index.count > 900 ? shortIndex(geometry, 0.08, 0.15) : geometry.index; // a few dozen pixels long, or only a reflection or shadow
       const make = (index) => {
         const g = new InstancedBufferGeometry(); g.index = index;
         for (const k in geometry.attributes) g.setAttribute(k, geometry.attributes[k]);
@@ -66,9 +68,9 @@ export function createRig(world) {
       if (o.plates) addPlatelets(m, ...o.plates);
       if (o.alpha) { m.transparent = true; m.depthWrite = !!o.depthWrite; m.outputNode = vec4(m.outputNode.xyz, o.alpha); }
       const put = (index, tag, opts, mat = m) => { const mesh = new Mesh(make(index), mat); mesh.name = name + tag; mesh.renderOrder = order; world.place(mesh, where, opts); return mesh; };
-      const nearMesh = put(geometry.index, '', { mirror: false, shadow: false }), farMesh = put(short, ' far', { mirror: false, shadow: false }), allMesh = put(short, ' reflected', { mirror, shadow });
+      const nearMesh = put(geometry.index, '', { mirror: false, shadow: false }), farMesh = put(short, ' far', { mirror: false, shadow: false }), tinyMesh = put(least, ' tiny', { mirror: false, shadow: false }), allMesh = put(least, ' reflected', { mirror, shadow });
       allMesh.layers.disable(LAYER.WET); allMesh.layers.disable(LAYER.DRY);
-      const l = { near: nearMesh.geometry, far: farMesh.geometry, nearMesh, farMesh, allMesh, base, count, full: geometry.index.count / 3, short: short.count / 3, hidden: false };
+      const l = { tinyMesh, tiny: tinyMesh.geometry, least: least.count / 3, near: nearMesh.geometry, far: farMesh.geometry, nearMesh, farMesh, allMesh, base, count, full: geometry.index.count / 3, short: short.count / 3, hidden: false };
       lods.push(l); return l;
     },
   };

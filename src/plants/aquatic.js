@@ -98,15 +98,16 @@ export function buildAquatic(world) {
       n++;
     }
   };
+  // mirror(i): whether variant i also shows in reflections; dense species need only some of theirs there.
   /** Splits placements over geometry variants. items: [{ m: Matrix4, v: variant index, s: seed vec4 }] */
   const plant = (name, variants, material, items, opts = {}) => {
     let tris = 0, n = 0;
     variants.forEach((f, i) => {
       const list = items.filter((q) => q.v === i);
       if (!list.length) return;
-      const m = world.instances(f.build(), material, list.map((q) => q.m), list[0].s ? list.map((q) => q.s) : null, 11 + i * 7 + name.length);
+      const m = world.instances(f.build(opts.shortAt), material, list.map((q) => q.m), list[0].s ? list.map((q) => q.s) : null, 11 + i * 7 + name.length);
       m.name = `aq_${name}_${i}`;
-      world.place(m, opts.where || 'wet', { mirror: opts.mirror ?? true, shadow: opts.shadow ?? true });
+      world.place(m, opts.where || 'wet', { mirror: opts.mirror ? opts.mirror(i) : true, shadow: opts.shadow ?? true });
       tris += f.tris * list.length; n += list.length;
     });
     if (opts.pearl) pearl(variants, items, opts.pearl * D, opts.flutter ?? 0.004);
@@ -138,7 +139,7 @@ export function buildAquatic(world) {
       const n = ground.normal(ground.bed, p.x, p.z), mound = clamp(0.5 + drift(p.x, p.z, 2.2) * 1.4), lift = r() * 0.09 * mound;
       world.occ.splat(p.x, p.y + 0.05, p.z, 0.12, 0.02, [0.12, 0.22, 0.03]);
       return { m: placeMatrix([p.x, p.y + lift - 0.01, p.z], [n[0] + (r() - 0.5) * 0.4, n[1], n[2] + (r() - 0.5) * 0.4], r() * 6.28, 0.8 + mound * 0.45 + r() * 0.2), v: Math.floor(r() * 5), s: seeds(r, 0.35 + mound * 0.3, 0.5 + drift(p.x, p.z, 0.6)) };
-    }), { shadow: false });
+    }), { shadow: false, shortAt: 0.0021, mirror: (i) => i < 3 });
   }
   // ---- Hairgrass ----
   {
@@ -149,7 +150,7 @@ export function buildAquatic(world) {
       const tall = clamp(0.42 + drift(p.x, p.z, 1.1) * 0.9 - p.z * 0.06) * step(0, 0.9, ground.pathEdge(p.x, p.z)), k = clamp(Math.floor(tall * 4 + r() * 0.8), 0, 3);
       world.occ.splat(p.x, p.y + 0.12, p.z, 0.18, 0.02, [0.1, 0.2, 0.03]);
       return { m: placeMatrix([p.x, p.y, p.z], [(r() - 0.5) * 0.3 + 0.06, 1, (r() - 0.5) * 0.3 + 0.05], r() * 6.28, 0.85 + r() * 0.3), v: k * 2 + (r() < 0.5 ? 1 : 0), s: seeds(r, 0.5, 0.5 + drift(p.x, p.z, 0.7)) };
-    }), { shadow: false });
+    }), { shadow: false, shortAt: 0.0023, mirror: (i) => i % 2 === 0 });
   }
 
   // ---- Stem plants. Heights come from a mounded canopy, so tops read as one trimmed surface. ----
@@ -178,7 +179,7 @@ export function buildAquatic(world) {
       const from = 0.15;
       for (let t = from; t < 1; t += 0.2 / h) world.occ.splat(p.x + u[0] * h * t, p.y + h * t, p.z + u[2] * h * t, 0.24, (opts.occ ?? 0.09) * (0.5 + t), opts.col || [0.12, 0.22, 0.04]);
     }
-    plant(name, vs, mat, items, { shadow: true, mirror: opts.mirror ?? true, pearl: opts.pearl });
+    plant(name, vs, mat, items, { shadow: true, shortAt: HS.at(-1) > 2.1 ? 0.0018 : 0.0024, mirror: (i) => i % per !== per - 1, pearl: opts.pearl });
   };
   // Canopy of the thicket: low towards the open middle and the front, nearly at the surface at the right rear.
   const canopy = (x, z) => {
@@ -226,8 +227,8 @@ export function buildAquatic(world) {
       if (r() < 0.42) items.push({ m: placeMatrix([x, y + top * 0.25, z], [0, 1, 0], 0, [0.85 + r() * 0.3, 0.8 + r() * 0.4, 1]), v: r() < 0.1 ? 6 : Math.min(2, Math.floor(h * 2.2 + r() * 1.1)) * 2 + (r() < 0.5 ? 1 : 0), s: seeds(r, 0.5) });
     }
     report.frontReach = +((reach * 0.11) / Math.sqrt(D) / (2 * HALF.x)).toFixed(2);
-    plant('bank', many(3, (i) => S.makeMonteCarlo(120 + i)), S.MAT.monteCarlo(), bank, { shadow: false });
-    plant('spill', vs, S.MAT.spill(), items, { shadow: false });
+    plant('bank', many(3, (i) => S.makeMonteCarlo(120 + i)), S.MAT.monteCarlo(), bank, { shadow: false, shortAt: 0.0021, mirror: (i) => i < 2 });
+    plant('spill', vs, S.MAT.spill(), items, { shadow: false, mirror: () => false });
   }
   // Staurogyne: low bushes stitching stones, crypts and sand together.
   stems('staurogyne', S.makeStaurogyne, [0.35, 0.55, 0.8], S.MAT.staurogyne(),
@@ -382,7 +383,7 @@ export function buildAquatic(world) {
       tufts.push(q);
       for (const k of under.filter((k) => k.p.distanceTo(q.p) < 0.2).slice(0, 20)) moss.push({ m: placeMatrix([k.p.x, k.p.y + 0.02, k.p.z], [k.n.x * 0.3 + (r() - 0.5) * 0.5, -1, k.n.z * 0.3 + (r() - 0.5) * 0.5], r() * 6.28, 0.6 + r() * 0.7), v: 5 + seq(3), s: seeds(r, 0.45) });
     }
-    plant('moss', vs, S.MAT.moss(), moss, { pearl: 90, flutter: 0.0015 });
+    plant('moss', vs, S.MAT.moss(), moss, { shortAt: 0.0019, mirror: (i) => i % 2 === 0, pearl: 90, flutter: 0.0015 });
   }
 
   // ---- Floaters ----

@@ -1,8 +1,7 @@
-// Bakes a coarse voxel light volume for the tank: how much of the open top each cell sees through foliage, and the
-// colour of light bounced off its neighbours. This is what makes the inside of a plant bush dark and green.
-import { DataUtils } from 'three/webgpu';
-import { TANK, HALF } from '../config.js';
-import { VOL, volumeTex } from './medium.js';
+// The tank as coarse voxels of matter, and the light volumes baked from them (see lightbake.js).
+import { TANK, HALF, WATER_Y, LAMPS } from '../config.js';
+import { VOL, volumeTex, lampVolumeTex } from './medium.js';
+import { U } from './env.js';
 
 const cell = [TANK.w / VOL.x, TANK.h / VOL.y, TANK.d / VOL.z];
 export function createOccupancy() {
@@ -27,40 +26,16 @@ export function createOccupancy() {
     },
   };
 }
-const DIRS = [];
-for (let i = 0; i < 26; i++) {
-  const y = 1 - (2 * (i + 0.5)) / 26, r = Math.sqrt(1 - y * y), a = i * 2.399963;
-  DIRS.push([Math.cos(a) * r, y, Math.sin(a) * r]);
-}
+/** Runs in a worker, so the opening keeps moving meanwhile. */
 export function bakeLightVolume(occ) {
-  const { x: X, y: Y, z: Z } = VOL, { dens, col } = occ, out = volumeTex.image.data;
-  const vis = new Float32Array(X * Y * Z);
-  const pass = (bounce) => {
-    for (let k = 0, q = 0; k < Z; k++) for (let j = 0; j < Y; j++) for (let i = 0; i < X; i++, q++) {
-      let v = 0, wv = 0, r = 0, g = 0, b = 0;
-      for (const [dx, dy, dz] of DIRS) {
-        if (!bounce && dy <= 0) continue;
-        let T = 1, x = i + 0.5, y = j + 0.5, z = k + 0.5, sky = 0;
-        for (let s = 1; s < 22; s++) {
-          const st = 0.7 + s * 0.12;
-          x += dx * st; y += dy * st; z += dz * st;
-          if (y >= Y) { sky = 1; break; }
-          if (x < 0 || z < 0 || x >= X || z >= Z || y < 0) { sky = dy > 0 ? 0.35 : 0; break; }
-          const c = (x | 0) + X * ((y | 0) + Y * (z | 0)), a = 1 - Math.exp(-dens[c] * st);
-          if (bounce && a > 0) { const e = T * a * vis[c]; r += e * col[c * 3]; g += e * col[c * 3 + 1]; b += e * col[c * 3 + 2]; }
-          T *= 1 - a;
-          if (T < 0.02) break;
-        }
-        if (dy > 0) { v += T * sky * dy; wv += dy; }
-      }
-      if (!bounce) vis[q] = v / wv;
-      else {
-        const n = 3 / DIRS.length;
-        out[q * 4] = DataUtils.toHalfFloat(r * n); out[q * 4 + 1] = DataUtils.toHalfFloat(g * n);
-        out[q * 4 + 2] = DataUtils.toHalfFloat(b * n); out[q * 4 + 3] = DataUtils.toHalfFloat(vis[q]);
-      }
-    }
-  };
-  pass(false); pass(true);
-  volumeTex.needsUpdate = true;
+  return new Promise((resolve, reject) => {
+    const w = new Worker(new URL('./lightbake.js', import.meta.url), { type: 'module' });
+    w.onerror = (e) => { w.terminate(); reject(new Error(`light bake: ${e.message}`)); };
+    w.onmessage = ({ data }) => {
+      volumeTex.image.data.set(data.sky); volumeTex.needsUpdate = true;
+      lampVolumeTex.image.data.set(data.lamp); lampVolumeTex.needsUpdate = true;
+      w.terminate(); resolve();
+    };
+    w.postMessage({ dens: occ.dens, col: occ.col, VOL, cell, half: [HALF.x, HALF.z], waterY: WATER_Y, lamps: LAMPS, absorb: U.absorb.value.toArray() });
+  });
 }
