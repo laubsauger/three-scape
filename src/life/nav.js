@@ -17,7 +17,8 @@ export function createNav(world) {
     return (f[q] * (1 - a) + f[q + 1] * a) * (1 - b) + (f[q + BX] * (1 - a) + f[q + BX + 1] * a) * b;
   };
   const bedAt = plane(bed), sandAt = plane(sand);
-  const bedTop = (x, z) => bedAt(x, z) + clamp(0.006 + sandAt(x, z) * 0.2, 0.006, 0.03); // on top of the grains
+  const live = (x, z) => (world.sand?.dig && sandAt(x, z) < 0.1 ? ground.bed(x, z) : bedAt(x, z)); // the sand moves once it can be dug
+  const bedTop = (x, z) => live(x, z) + clamp(0.006 + sandAt(x, z) * 0.2, 0.006, 0.03); // on top of the grains
 
   // Real hardscape surface, sampled; it corrects the coarse solid model wherever the sculpted meshes differ from it.
   const pts = world.scatterOnHard(9000, 99, (p) => Math.abs(p.x) < HALF.x - 0.05 && Math.abs(p.z) < HALF.z - 0.05 && p.y > 0 && p.y < TANK.h)
@@ -146,13 +147,68 @@ export function createNav(world) {
     return best < -1e8 ? null : best;
   };
 
+  const floor = { free: new Uint8Array(NX * NZ), cost: new Float32Array(NX * NZ), h: new Float32Array(NX * NZ) };
+  for (let k = 1; k < NZ - 1; k++) for (let i = 1; i < NX - 1; i++) {
+    const x = i * C - HALF.x, z = k * C - HALF.z, y = bedAt(x, z), q = i + NX * k; floor.h[q] = y;
+    floor.free[q] = !ground.isLand(x, z) && Math.min(hard(x, y + 0.15, z), hard(x, y + 0.3, z)) > 0.15 ? 1 : 0; floor.cost[q] = 1 + leaf(x, y + 0.2, z) * 2.5 + (sandAt(x, z) > 0 ? 0.35 : 0);
+  }
+
+  // Walkers live on top of the carpet and the moss, not among their stems.
+  if (world.canopy) for (const n of good) {
+    if (!n.wet || n.kind === 'glass' || n.kind === 'land') continue; const c = world.canopy(n.x, n.z, n.y);
+    if (c !== null && c > n.y - 0.05 && c - n.y < (n.kind === 'bed' ? 1.4 : 0.5) && n.ny > 0.3) {
+      const e = 0.14, h = (x, z) => { const v = world.canopy(x, z, c); return v === null || Math.abs(v - c) > 0.3 ? c : v; }, gx = (h(n.x - e, n.z) - h(n.x + e, n.z)) / (2 * e), gz = (h(n.x, n.z - e) - h(n.x, n.z + e)) / (2 * e), l = Math.hypot(gx, 1, gz);
+      n.y = Math.max(n.y, c); n.nx = gx / l; n.ny = 1 / l; n.nz = gz / l; n.top = true; n.sand = false; n.flat = Math.max(n.flat, 0.8);
+    } else if (leaf(n.x + n.nx * 0.12, n.y + n.ny * 0.12, n.z + n.nz * 0.12) > 0.7) n.deep = true;
+  }
+  const swimmable = way.map((d, q) => (d >= 0 && leaf((q % NX) * C - HALF.x, (((q / NX) | 0) % NY) * C, ((q / NX / NY) | 0) * C - HALF.z) < 1 ? 1 : 0));
+
   const nav = {
+    /** Steps through open water to a place from every cell, for along(). */
+    flood(p) {
+      const far = new Uint16Array(way.length).fill(65535), s = cellOf(...p); far[s] = 0; let Q = [s];
+      for (let d = 1; Q.length; d++) { const R = []; for (const q of Q) for (const k of [1, -1, NX, -NX, NX * NY, -NX * NY]) { const n = q + k; if (n >= 0 && n < far.length && swimmable[n] && far[n] === 65535 && Math.abs((n % NX) - (q % NX)) < 2) { far[n] = d; R.push(n); } } Q = R; }
+      return far;
+    },
+    /** Direction towards p: straight if the water ahead is free, else round what stands in the way. */
+    along(far, x, y, z, p, out) {
+      let dx = p[0] - x, dy = p[1] - y, dz = p[2] - z, l = Math.hypot(dx, dy, dz) || 1, free = true;
+      for (let s = 0.6; s < Math.min(l, 2.6) && free; s += 0.5) free = nav.clear(x + (dx / l) * s, y + (dy / l) * s, z + (dz / l) * s) > 0.3 && leaf(x + (dx / l) * s, y + (dy / l) * s, z + (dz / l) * s) < 0.7;
+      if (!free) {
+        let q = cellOf(x, y, z); if (far[q] === 65535) return false;
+        for (let s = 0; s < 6; s++) { let b = q; for (let k = -1; k < 2; k++) for (let j = -1; j < 2; j++) for (let i = -1; i < 2; i++) { const n = q + i + NX * (j + NY * k); if (n >= 0 && n < far.length && far[n] < far[b]) b = n; } if (b === q) break; q = b; }
+        dx = (q % NX) * C - HALF.x - x; dy = (((q / NX) | 0) % NY) * C - y; dz = ((q / NX / NY) | 0) * C - HALF.z - z; l = Math.hypot(dx, dy, dz) || 1;
+      }
+      out[0] = dx / l; out[1] = dy / l; out[2] = dz / l; return true;
+    },
+    /** Places to go, spread over all the open water: one or two in every block of about 2.4 x 1.9 x 3. */
+    stations(rand) {
+      const all = [];
+      for (let i = 0; i < 10; i++) for (let j = 0; j < 3; j++) for (let k = 0; k < 3; k++) { let b = null, bs = 0.4; for (let t = 0; t < 50; t++) { const p = [-HALF.x + (i + rand()) * 2.4, 0.6 + (j + rand()) * 1.75, -HALF.z + (k + rand()) * 3]; if (!nav.reachable(...p) || !swimmable[cellOf(...p)] || leaf(...p) > 0.5) continue; const v = Math.min(0.9, nav.clear(...p)) + rand() * 0.2; if (v > bs) { bs = v; b = p; } } if (b) all.push({ p: b, t: {} }); }
+      return all;
+    },
     surface, bedTop,
     /** Roomy places in open water with wood or rock overhead. */
     shaded(rand, n) {
       const all = []; for (let i = 0; i < 700; i++) { const p = nav.open(rand, 1, 3.8, 0.55, 0.4); let k = 0; for (const [a, b] of [[0, 0], [0.5, 0], [-0.5, 0], [0, 0.5], [0, -0.5]]) for (let h = 0.7; h < 3.4 && p[1] + h < WATER_Y; h += 0.25) if (hard(p[0] + a, p[1] + h, p[2] + b) < 0.05) { k++; break; } if (k > 2) all.push([k + p[2] * 0.25, p]); }
       all.sort((a, b) => b[0] - a[0]); const out = []; for (const [, p] of all) { if (out.length < n && out.every((o) => Math.hypot(o[0] - p[0], o[2] - p[2]) > 1.5)) out.push(p); } return out;
     },
+    /** Ways along the floor to a place, round everything that stands on it. dir() gives the next step from anywhere, dist() how far it is. */
+    floorTo(tx, tz) {
+      const K = NX * NZ, far = new Float32Array(K).fill(1e9), at = (x, z) => clamp(Math.round((x + HALF.x) / C), 1, NX - 2) + NX * clamp(Math.round((z + HALF.z) / C), 1, NZ - 2), from = at(tx, tz);
+      far[from] = 0; let Q = [from];
+      while (Q.length) { const next = []; for (const q of Q) for (const [s, l] of [[1, 1], [-1, 1], [NX, 1], [-NX, 1], [NX + 1, 1.41], [NX - 1, 1.41], [1 - NX, 1.41], [-1 - NX, 1.41]]) { const n = q + s; if (!floor.free[n]) continue; const d = far[q] + l * floor.cost[n] + Math.abs(floor.h[n] - floor.h[q]) * 5; if (d < far[n] - 1e-4) { far[n] = d; next.push(n); } } Q = next; }
+      return {
+        dist: (x, z) => far[at(x, z)] * C,
+        dir(x, z, out) {
+          let q = at(x, z), b = q; if (far[q] > 1e8) for (let R = 1; R < 6 && far[b] > 1e8; R++) for (let j = -R; j <= R; j++) for (let i = -R; i <= R; i++) { const n = q + i + j * NX; if (n >= 0 && n < K && far[n] < far[b]) b = n; }
+          for (let step = 0; step < 3; step++) { let c = b; for (const s of [1, -1, NX, -NX, NX + 1, NX - 1, 1 - NX, -1 - NX]) if (far[b + s] < far[c]) c = b + s; b = c; }
+          out[0] = (b % NX) * C - HALF.x - x; out[1] = ((b / NX) | 0) * C - HALF.z - z; return out;
+        },
+      };
+    },
+    /** The free floor cell nearest to a place. */
+    floorSpot(x, z) { let b = null, bd = 1e9; for (let k = 2; k < NZ - 2; k++) for (let i = 2; i < NX - 2; i++) { const q = i + NX * k; if (!floor.free[q] || floor.cost[q] > 2.6) continue; const px = i * C - HALF.x, pz = k * C - HALF.z, d = Math.hypot(px - x, pz - z); if (d < bd) { bd = d; b = [px, bedAt(px, pz), pz]; } } return b; },
     reachable: (x, y, z) => way[cellOf(x, y, z)] >= 0,
     /** Direction of the shortest free route to open water. */
     wayOut(x, y, z, out) {
@@ -166,7 +222,7 @@ export function createNav(world) {
       for (let R = 2; R <= 8 && !best; R += 2) for (let i = i0 - R; i <= i0 + R; i++) for (let j = j0 - R; j <= j0 + R; j++) for (let k = k0 - R; k <= k0 + R; k++) { if (i < 0 || j < 0 || k < 0 || i >= NX || j >= NY || k >= NZ) continue; const d = way[i + NX * (j + NY * k)]; if (d < 0) continue; const px = i * C - HALF.x, py = j * C, pz = k * C - HALF.z; if (R < 5 && hard((x + px) / 2, (y + py) / 2, (z + pz) / 2) < 0.08) continue; const s = d + Math.hypot(px - x, py - y, pz - z) * 2; if (s < bd) { bd = s; best = [px, py, pz]; } }
       if (!best) return false; const l = Math.hypot(best[0] - x, best[1] - y, best[2] - z) || 1; out[0] = (best[0] - x) / l; out[1] = (best[1] - y) / l; out[2] = (best[2] - z) / l; return true;
     },
-    bedAt, sandAt, leaf, nodes: good, C,
+    bedAt, live, sandAt, leaf, nodes: good, C,
     /** Distance to rock, wood, bed, glass and surface; positive in open water. */
     clear: (x, y, z) => Math.min(hard(x, y, z), y - bedAt(x, z), HALF.x - Math.abs(x), HALF.z - Math.abs(z)),
     hard,

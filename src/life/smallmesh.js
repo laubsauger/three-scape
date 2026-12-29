@@ -298,3 +298,17 @@ export const bitSurface = (rig, base) => () => {
   const shade = is(BIT.shade), soft = P.x.mul(P.x).add(P.z.mul(P.z)).mul(4).oneMinus().max(0); // the dark place under a small animal
   return { color: select(shade, vec3(0), c), specular: select(shade, 0, 1), alpha: select(shade, soft.mul(soft).mul(s2.y), select(is(BIT.bubble), rim.mul(0.85).add(0.06), select(is(BIT.sand), s2.y.mul(0.8), 1))), depthWrite: false, roughness: select(is(BIT.bubble), 0.05, 0.6), translucency: select(is(BIT.flake), c.mul(0.5), select(is(BIT.bubble), vec3(0.4), vec3(0))), normal: N };
 };
+
+// ================= loose stones =================
+export function grainGeo() {
+  const g = new Geo(SPEC); g.ball([0, 0, 0], [0.5, 0.36, 0.42], 8, 5, (n) => ({ aux: [0, n[0], n[1], n[2]] })); return g.build();
+}
+export const grainPose = (st) => {
+  const P = attribute('position', 'vec3'), k = st(5).w.mul(40), lump = sin(P.x.mul(7).add(k)).mul(0.13).add(sin(P.z.mul(9).add(k.mul(1.7))).mul(0.1)).add(1); // no two alike
+  return place(st, P.mul(lump), attribute('normal', 'vec3'));
+};
+export const grainSurface = (rig, base) => () => {
+  const c = varying(rig.state(base)(2)), h = varying(rig.state(base)(5)), P = varying(attribute('position', 'vec3')), N = normalize(normalWorldGeometry);
+  const mott = n3(P.x.mul(9), P.z.mul(9).add(P.y.mul(5)), h.w.mul(30));
+  return { color: c.xyz.mul(mott.mul(0.35).add(1)), roughness: float(0.55), specular: float(0.35), ao: smoothstep(-0.9, 0.5, N.y).mul(0.7).add(0.3), normal: normalize(N.add(vec3(mott, 0, mott.negate()).mul(0.12))), solid: true };
+};

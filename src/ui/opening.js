@@ -25,18 +25,19 @@ export function createOpening() {
       if (over) return;
       const t = `${(seconds * 2).toFixed(2)}s`;
       bar.style.transitionDuration = picture.style.transitionDuration = t;
-      bar.style.transform = `scaleX(${p})`; picture.style.filter = `blur(${(3.4 * (1 - p) ** 1.4 + 0.2).toFixed(2)}vmax)`;
+      bar.style.transform = `scaleX(${p})`; picture.style.filter = `blur(${(2.7 * (1 - p) ** 1.4 + 0.15).toFixed(2)}vmax) brightness(${(1.2 - 0.2 * p).toFixed(2)}) saturate(${(1.1 - 0.1 * p).toFixed(2)})`;
     },
     /** The live tank is on screen, in the same view: the picture dissolves into it. */
     done(now = false) {
       // On a first visit the hints stay until they could be read, however fast the tank was.
-      const first = load.classList.contains('first') && !now, left = first ? 10500 - performance.now() : 0;
+      let seen = true; try { seen = !!localStorage.dioSeen; } catch { /* private mode: do not hold anyone up */ }
+      const first = !seen && !now, left = first ? 10500 - performance.now() : 0;
       if (left > 0) return (over ??= new Promise((r) => setTimeout(r, left)).then(() => { over = null; return this.done(); }));
       return (over ??= new Promise((resolve) => {
         rest(); if (first) try { localStorage.dioSeen = 1; } catch { /* private mode */ }
         const end = () => { load.remove(); document.body.classList.remove('opening'); resolve(); };
         if (now) return end();
-        count.textContent = '100 %'; picture.style.transitionDuration = ''; picture.style.filter = 'blur(0)';
+        count.textContent = '100 %'; picture.style.transitionDuration = ''; picture.style.filter = 'blur(0) brightness(1) saturate(1)';
         load.classList.add('clear');
         setTimeout(end, 2600); // a timer, not an animation event: it also comes when the page is hidden
       }));

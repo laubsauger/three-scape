@@ -15,14 +15,16 @@ import * as bottom from './bottom.js';
 import * as walk from './walkers.js';
 import * as land from './land.js';
 import { createBits } from './bits.js';
+import { createGrains } from './grains.js';
+import { collide, dodge } from './collide.js';
 
 const GAIT = {
   cardinal: { style: 'burst', turn: 2.6, pitch: 0.45, pecHz: 3.4, scull: 0.8 },
   rummynose: { style: 'burst', turn: 2.4, pitch: 0.4, pecHz: 3.2, scull: 0.6 },
   ram: { style: 'row', turn: 1.9, pitch: 0.35, pecHz: 1.7, scull: 1, drift: 0.5 },
-  cory: { style: 'steady', turn: 3.4, pitch: 0.7, pecHz: 1.6, scull: 0.25, drift: 0 },
+  cory: { style: 'burst', glide: 0.42, turn: 3.4, pitch: 0.8, pecHz: 1.6, scull: 0.25, drift: 0 },
   oto: { style: 'steady', turn: 3, pitch: 0.7, pecHz: 1.5, scull: 0.2, drift: 0 },
-  hatchet: { style: 'steady', turn: 2.6, pitch: 0.3, pecHz: 6.2, scull: 0.8, drift: 0.8 },
+  hatchet: { style: 'burst', glide: 0.4, turn: 2.6, pitch: 0.3, pecHz: 6.2, scull: 0.8, drift: 0.8 },
 };
 const BODY = { cardinal: [0.2, 0.09], rummynose: [0.22, 0.1], ram: [0.26, 0.25], cory: [0.14, 0.08], oto: [0.1, 0.1], hatchet: [0.12, 0.03] }; // margin, distance kept from the surface
 const NAMES = { ram: ['Bruno', 'Alma'], cory: ['Pip', 'Moss', 'Tilda', 'Bean', 'Otis', 'Juno', 'Fern', 'Rollo'], oto: ['Dot', 'Dash', 'Suki', 'Nib', 'Wren', 'Ink'], snail: ['Marble', 'Humbug', 'Zebedee', 'Pearl', 'Onyx', 'Stripe'], frog: ['Kiko', 'Sol'] };
@@ -33,7 +35,7 @@ export function buildLife(world) {
   const agents = [], by = {}, cells = new Map(), hits = [], log = [], lights = [];
   const sim = { hour: null, day: null, mute: false };
   const M = { rig,
-    world, nav, rand, layout: world.layout, agents, by, foods: world.foods, shoals: [], t: 100, day: 1, hour: 13, flow: 1, excite: 0, viewer: null,
+    world, nav, rand, layout: world.layout, agents, by, foods: world.foods, shoals: [], t: 100, clock: U.time.value, day: 1, hour: 13, flow: 1, excite: 0, viewer: null,
     near(x, y, z, r) { // spatial hash lookup; the returned array is reused
       const out = []; const a = Math.floor(x - r), b = Math.floor(x + r), c = Math.floor(z - r), d = Math.floor(z + r), r2 = r * r;
       for (let i = a; i <= b; i++) for (let k = c; k <= d; k++) { const l = cells.get(i * 64 + k); if (l) for (const o of l) if ((o.x - x) ** 2 + (o.y - y) ** 2 + (o.z - z) ** 2 < r2) out.push(o); }
@@ -49,7 +51,8 @@ export function buildLife(world) {
   const cm = world.cm, L = world.layout;
   M.hot = Object.values(L.spots).map(cm).filter((p) => p[1] < WATER_Y - 1);
   const settle = (p, room) => { const o = [...p]; for (let i = 0; i < 400; i++) { const x = p[0] + Math.cos(i * 2.4) * i * 0.008, z = p[2] + Math.sin(i * 2.4) * i * 0.008; if (Math.abs(x) < HALF.x - 0.6 && Math.abs(z) < HALF.z - 0.6 && nav.hard(x, nav.bedAt(x, z) + room * 0.7, z) > room) { o[0] = x; o[2] = z; break; } } o[1] = nav.bedAt(o[0], o[2]); return o; };
-  M.shadeSpots = nav.shaded(rand, 6); M.ramHome = settle(cm(L.spots.archFloor), 0.55); M.coryPile = settle([6.4, 0.5, 2.2], 0.5); M.cave = settle(cm(L.spots.cave), 0.35); M.cave[1] += 0.45;
+  M.shadeSpots = nav.shaded(rand, 6); M.ramHome = settle(cm(L.spots.archFloor), 0.55); M.coryPile = nav.floorSpot(6.4, 2.2); M.cave = settle(cm(L.spots.cave), 0.35); M.cave[1] += 0.45;
+  if (world.cave) { const c = world.cave, v = (p) => (Array.isArray(p) ? p : [p.x, p.y, p.z]), m = v(c.mouth), d = v(c.dir); M.ramHome = [m[0] + d[0] * 0.45, 0, m[2] + d[2] * 0.45]; M.ramHome[1] = nav.bedAt(M.ramHome[0], M.ramHome[2]); M.cave = v(c.inside); M.mouth = m; }
   const hatch = [5.2, 1.4]; M.hatchHome = hatch;
 
   // ---- populate ----
@@ -64,13 +67,15 @@ export function buildLife(world) {
   }
   M.shoals.push(...school.makeShoals(M, 'cardinal', by.cardinal, 4), ...school.makeShoals(M, 'rummynose', by.rummynose, 2));
   M.shoals.forEach((s, i) => { const c = [[3.5, 2.6, 2.6], [-1.5, 3, 2.9], [6, 3.4, 1.2], [1.6, 2, 0.6], [7, 3, 3], [-4, 3.2, 3.2]][i]; for (const a of by[s.species]) if (a.shoal === s) { for (let t = 0; t < 40; t++) { place(a, [c[0] + (rand() - 0.5) * 2.2, c[1] + (rand() - 0.5) * 1.2, clamp(c[2] + (rand() - 0.5) * 1.6, -3.9, 3.9)]); if (nav.clear(a.x, a.y, a.z) > 0.25) break; } } s.x = c[0]; s.y = c[1]; s.z = c[2]; });
-  by.ram.forEach((a, i) => { place(a, [M.ramHome[0] + (i ? 0.5 : -0.5), M.ramHome[1] + 0.6, M.ramHome[2] + 0.5]); a.female = i; a.len = FISH.ram.len * (i ? 0.92 : 1.06); a.mate = by.ram[1 - i]; });
+  by.ram.forEach((a, i) => { place(a, [M.ramHome[0] + (i ? 0.5 : -0.5), M.ramHome[1] + 0.6, M.ramHome[2] + 0.5]); a.female = i; a.len = FISH.ram.len * (i ? 0.78 : 1.1); a.mate = by.ram[1 - i]; });
   by.cory.forEach((a, i) => { place(a, [M.coryPile[0] + Math.cos(i * 0.8) * 0.8, 0, M.coryPile[2] + Math.sin(i * 0.8) * 0.6]); a.y = nav.bedAt(a.x, a.z) + 0.08; a.low = true; });
   by.hatchet.forEach((a, i) => place(a, [hatch[0] + (rand() - 0.5) * 3, WATER_Y - 0.2 - rand() * 0.2, hatch[1] + (rand() - 0.5) * 2]));
   const scatter = (a, ok0) => { const ok = (n) => n.flat > 0.62 && n.open && ok0(n); for (let t = 0; t < 4000; t++) { const n = nav.nodes[(rand() * nav.nodes.length) | 0]; if (ok(n) && !n.user) { const t2 = rand() * 6.28; a.h = [Math.cos(t2), Math.sin(t2) * 0.3, Math.sin(t2)]; walk.attach(a, n); n.user = a; return; } } };
   by.oto.forEach((a, i) => { a.rideOn = 0.05 * a.len + 0.004; a.swims = true; scatter(a, (n) => n.wet && (i < 2 ? n.kind === 'glass' && n.nz < -0.5 : n.kind === 'hard' && n.z > -1.5 && n.ny > -0.2) && n.y < WATER_Y - 0.8); });
-  const shrimp = (species, n, len) => { const base = rig.alloc(n); for (let i = 0; i < n; i++) { const a = makeAgent(M, species, i, base + i, len, rand); a.name = `${species === 'amano' ? 'Amano' : 'Cherry'} shrimp ${i + 1}`; a.q = [0, 0, 0, 1]; a.anim = { flex: 0.16, swim: 0, walk: rand() * 6, walkA: 0, pick: rand() * 6, pickA: 1, beat: 0 }; if (species === 'cherry') a.female = i % 5 < 3 ? 1 : 0; a.len *= a.female ? 1.12 : 0.88; a.tint = species === 'amano' ? 0 : 1; a.clear = species === 'amano' ? 0.85 + rand() * 0.15 : a.female ? rand() * 0.22 : 0.5 + rand() * 0.25; a.saddle = a.female && rand() < 0.4 ? 1 : 0; a.berried = a.female && !a.saddle && rand() < 0.35 ? 1 : 0; a.rideOn = small.SHRIMP_RIDE * a.len; scatter(a, (n) => n.wet && n.kind !== 'glass' && n.kind !== 'land' && n.y < WATER_Y - 0.6 && n.ny > 0.1 && (n.kind === 'hard' || n.z > -1)); add(a); } return base; };
-  const shrimpBase = shrimp('amano', 8, 0.46); shrimp('cherry', 20, 0.25);
+  const AMANO = 12, CHERRY = 40, bins = new Array(24).fill(0), binOf = (n) => clamp(Math.floor((n.x + HALF.x) / 3), 0, 7) + 8 * clamp(Math.floor((n.z + HALF.z) / 3), 0, 2), wanted = new Set();
+  const shrimp = (species, n, len) => { const base = rig.alloc(n); for (let i = 0; i < n; i++) { const a = makeAgent(M, species, i, base + i, len, rand); a.name = `${species === 'amano' ? 'Amano' : 'Cherry'} shrimp ${i + 1}`; a.q = [0, 0, 0, 1]; a.anim = { flex: 0.16, swim: 0, walk: rand() * 6, walkA: 0, pick: rand() * 6, pickA: 1, beat: 0 }; if (species === 'cherry') a.female = i % 5 < 3 ? 1 : 0; a.len *= species === 'amano' ? 0.72 + rand() * 0.4 : rand() < 0.35 ? 0.42 + rand() * 0.3 : a.female ? 0.95 + rand() * 0.2 : 0.78 + rand() * 0.12; // half-grown ones, males, big females
+       a.tint = species === 'amano' ? 0 : 1; a.clear = species === 'amano' ? 0.85 + rand() * 0.15 : a.female ? rand() * 0.22 : 0.5 + rand() * 0.25; a.saddle = a.female && rand() < 0.4 ? 1 : 0; a.berried = a.female && !a.saddle && rand() < 0.35 ? 1 : 0; a.rideOn = small.SHRIMP_RIDE * a.len; { const low = Math.min(...bins.filter((_, k) => !wanted.has(k))); let got = false; scatter(a, (n) => { const ok = walk.shrimpOk(n) && n.y < WATER_Y - 0.6 && n.ny > 0.1 && bins[binOf(n)] === low; if (ok) { got = true; bins[binOf(n)]++; } return ok; }); if (!got) { bins.forEach((v, k) => { if (v === low) wanted.add(k); }); scatter(a, (n) => walk.shrimpOk(n) && n.y < WATER_Y - 0.6); } } /* all over the tank from the start */ if (rand() < 0.4) walk.startOnLeaf(M, a); add(a); } return base; };
+  const shrimpBase = shrimp('amano', AMANO, 0.46); shrimp('cherry', CHERRY, 0.25);
   const shell = makeAgent(M, 'shell', 0, rig.alloc(1), 0.25, rand); Object.assign(shell, { q: [0, 0, 0, 1], nx: 0, ny: 1, nz: 0, h: [1, 0, 0], gone: true, life: 0, tint: 2, clear: 0.95, saddle: 0, berried: 0, anim: { flex: 0.2, swim: 0, walk: 0, walkA: 0, pick: 0, pickA: 0, beat: 0 } }); M.shell = shell;
   M.castShell = (a) => { Object.assign(shell, { x: a.x + a.nx * a.ride, y: a.y + a.ny * a.ride, z: a.z + a.nz * a.ride, len: a.len, gone: false, life: 420, q: [...a.q], seed: a.seed }); };
   const snailBase = rig.alloc(6); for (let i = 0; i < 6; i++) { const a = makeAgent(M, 'snail', i, snailBase + i, 0.2, rand); Object.assign(a, { name: NAMES.snail[i], q: [0, 0, 0, 1], rideOn: 0, tuck: 0, wave: rand() * 9 }); scatter(a, (n) => n.wet && (i < 3 ? n.kind === 'glass' && n.nz < 0.5 : n.kind === 'hard' && n.z > -1) && n.y < 5 && n.y > 1); add(a); }
@@ -79,6 +84,7 @@ export function buildLife(world) {
   const frogBase = rig.alloc(2); for (let i = 0; i < 2; i++) { const a = makeAgent(M, 'frog', i, frogBase + i, 0.21, rand); const front = M.landNodes.filter((n) => n.z > -2.2), n = (front.length ? front : M.landNodes)[(rand() * (front.length || M.landNodes.length)) | 0]; Object.assign(a, { name: NAMES.frog[i], female: i, q: [0, 0, 0, 1], h: [0.6, 0, 0.8], nx: n.nx, ny: n.ny, nz: n.nz, x: n.x, y: n.y, z: n.z, anim: { leap: 0, crouch: 0, throat: 0, head: 0, breath: 0 } }); add(a); }
   M.butterfly = land.makeButterfly(M, rig.alloc(1)); const bitBase = rig.alloc(200), walkers = [...by.amano, ...by.cherry, ...by.snail, ...by.cory], shadeBase = rig.alloc(walkers.length); M.bits = createBits(M, bitBase, 200); land.initTails(M);
   M.puff = (x, z, n) => { if (!sim.mute) M.bits.puff(x, z, n); }; M.bubbles = (x, y, z) => { if (!sim.mute) M.bits.bubbles(x, y, z); }; M.scent = M.bits.scent;
+  const GRAINS = 320, grainBase = rig.alloc(GRAINS); M.grains = createGrains(M, grainBase, GRAINS); M.gang = bottom.makeGang(M);
 
   // ---- draw ----
   for (const [name, sp] of Object.entries(FISH)) {
@@ -86,12 +92,14 @@ export function buildLife(world) {
     rig.draw({ name: `${name} body`, geometry: fishBody(sp), base: sp.base, count: sp.count, where, pose: bodyPose(sp), surface: (T) => { const k = bodySurface(name, sp, rig, sp.base)(T); return { color: k.c, roughness: k.r, metalness: k.m, normal: k.n, emissive: k.e, ao: k.ao, specular: k.sp, mask: k.a.greaterThan(0.5), translucency: k.tr, plates: [k.gn, k.gp], solid: true }; } });
     rig.draw({ name: `${name} fins`, geometry: fishFins(sp), base: sp.base, count: sp.count, where, pose: finPose(sp), surface: finSurface(name, sp, rig, sp.base), shadow: false, order: 1 });
   }
-  rig.draw({ name: 'shrimp inner', geometry: small.shrimpInner(), base: shrimpBase, count: 28, pose: small.shrimpPose, surface: small.shrimpSurface(rig, shrimpBase, true), shadow: false });
-  rig.draw({ name: 'shrimp shell', geometry: small.shrimpShell(), base: shrimpBase, count: 29, pose: small.shrimpPose, surface: small.shrimpSurface(rig, shrimpBase, false), order: 2 });
+  rig.draw({ name: 'shrimp inner', geometry: small.shrimpInner(), base: shrimpBase, count: AMANO + CHERRY, pose: small.shrimpPose, surface: small.shrimpSurface(rig, shrimpBase, true), shadow: false });
+  rig.draw({ name: 'shrimp shell', geometry: small.shrimpShell(), base: shrimpBase, count: AMANO + CHERRY + 1, pose: small.shrimpPose, surface: small.shrimpSurface(rig, shrimpBase, false), order: 2 });
   rig.draw({ name: 'nerites', geometry: small.snailGeo(), base: snailBase, count: 6, where: 'both', pose: small.snailPose, surface: small.snailSurface(rig, snailBase) });
   rig.draw({ name: 'frogs', geometry: small.frogGeo(), base: frogBase, count: 2, where: 'both', pose: small.frogPose, surface: small.frogSurface(rig, frogBase) });
   const fly = rig.draw({ name: 'glasswing', geometry: small.butterflyGeo(), base: M.butterfly.slot, count: 1, where: 'dry', pose: small.butterflyPose, surface: small.butterflySurface(), mirror: false, order: 3 });
   rig.draw({ name: 'bits', geometry: small.bitGeo(), base: bitBase, count: 200 + walkers.length, where: 'both', pose: small.bitPose, surface: small.bitSurface(rig, bitBase), mirror: false, shadow: false, order: 1 });
+
+  rig.draw({ name: 'grains', geometry: small.grainGeo(), base: grainBase, count: GRAINS, pose: small.grainPose, surface: small.grainSurface(rig, grainBase), mirror: false, shadow: false });
 
   // ---- the director of rare events ----
   const day = () => M.day > 0.25, dusk = () => Math.abs(M.hour - 19.5) < 1.5 || Math.abs(M.hour - 7) < 1;
@@ -111,36 +119,44 @@ export function buildLife(world) {
   const out = [0, 0, 0];
   const unstick = (a) => { // wants to go somewhere, gets nowhere: take the known way out for a few seconds
     if (!a.mark || M.t - a.mark[3] > 9) { if (a.mark && a.trying > 5 && Math.hypot(a.x - a.mark[0], a.y - a.mark[1], a.z - a.mark[2]) < 0.35) { a.free = M.t + 5 + a.rand() * 4; a.until = 0; if (a.species === 'cory') a.goal = null; } a.mark = [a.x, a.y, a.z, M.t]; a.trying = 0; }
-    if (a.ws > 0.3 && !(a.pausing > 0)) a.trying++;
+    if (a.ws > 0.3 && !(a.pausing > 0) && !(a.species === 'hatchet' && a.state !== 'regroup')) a.trying++;
   };
   let slowT = 0, eventT = 0, lastDay = 1;
   function step(dt) {
-    M.t += dt; M.day = sim.day ?? world.lights.daylight; M.hour = sim.hour ?? world.lights.hour; M.flow = U.flow.value; M.excite *= Math.exp(-dt / 25);
+    M.t += dt; M.clock = U.time.value; M.day = sim.day ?? world.lights.daylight; M.hour = sim.hour ?? world.lights.hour; M.flow = U.flow.value; M.excite *= Math.exp(-dt / 25);
     if (M.day - lastDay > 0.3 || lastDay - M.day > 0.3) { for (const a of by.cardinal) if (rand() < 0.3) startle(M, a, a.x + rand() - 0.5, a.z + rand() - 0.5, 0.6, rand() * 0.2); lastDay = M.day; } // a sudden switch frightens everyone
     lastDay += (M.day - lastDay) * Math.min(1, dt * 0.5);
     for (const l of cells.values()) l.length = 0;
     for (const a of agents) { if (a.species === 'snail' || a.species === 'frog') continue; const k = Math.floor(a.x) * 64 + Math.floor(a.z); const l = cells.get(k); if (l) l.push(a); else cells.set(k, [a]); }
-    if ((slowT += dt) > 0.5) { school.thinkShoals(M); slowT = 0; }
+    if ((slowT += dt) > 0.5) { school.thinkShoals(M); bottom.thinkGang(M); slowT = 0; }
     if ((eventT += dt) > 1) { direct(eventT); eventT = 0; for (let i = 0; i < 40; i++) { const n = nav.nodes[(rand() * nav.nodes.length) | 0]; n.algae = Math.min(1, n.algae + 0.1); } }
-    M.bits.update(dt); land.moveTails(M, dt); land.moveButterfly(M, dt);
+    M.bits.update(dt); M.grains.update(dt); land.moveTails(M, dt); land.moveButterfly(M, dt);
     if (shell.life > 0) { shell.life -= dt; const c = M.flowAt(shell.x, shell.y, shell.z), f = nav.bedAt(shell.x, shell.z) + 0.05; if (shell.y > f && nav.hard(shell.x, shell.y, shell.z) > 0.03) { shell.y -= dt * 0.06; shell.x = clamp(shell.x + c[0] * 0.05 * dt, -11.8, 11.8); shell.z = clamp(shell.z + c[2] * 0.05 * dt, -4.4, 4.4); } if (shell.life <= 0) shell.gone = true; }
     for (const a of agents) {
       a.stateT += dt;
       if (M.t > a.nextThink) { needs(M, a, 1); THINK[a.species](M, a); if (STEER[a.species]) unstick(a); a.nextThink = M.t + 0.85 + a.rand() * 0.3; }
       const mv = MOVE[a.species]; if (mv) { mv(M, a, dt); continue; }
       if (a.air && a.species === 'hatchet') { school.flyHatchet(M, a, dt); }
-      else if (M.t > a.nextSteer) { STEER[a.species](M, a);
+      else if (M.t > a.nextSteer) { STEER[a.species](M, a); dodge(M, a);
         if (a.species === 'cardinal' || a.species === 'rummynose') { a.lost = nav.reachable(a.x, a.y, a.z) ? 0 : (a.lost || 0) + 1; if (a.lost > 30) { a.free = M.t + 4; a.lost = 0; a.deep = (a.deep || 0) + 1; } else if (!a.lost) a.deep = 0; } // drifted into a dead end behind the rocks
         if (a.free > M.t && nav.wayOut(a.x, a.y, a.z, out)) { a.hover = false; a.face = null; a.wx = out[0]; a.wy = out[1]; a.wz = out[2]; a.ws = 1.1; } a.nextSteer = M.t + 0.075 + a.rand() * 0.02; }
       if (a.air && a.species === 'hatchet') { const x = a.x, y = a.y, z = a.z; swim(M, a, dt); a.x = x; a.y = y; a.z = z; a.spread = 0; a.pecOpen = 0; } else swim(M, a, dt);
       if (a.species === 'cory') { bottom.ground(M, a, dt); const h = nav.hard(a.x, a.y, a.z); if (h < 0.03) { nav.grad(a.x, a.y, a.z, out, nav.hard); const k = Math.min(0.03 - h, 3 * dt); a.x += out[0] * k; a.y += Math.max(0, out[1]) * k; a.z += out[2] * k; } } // sinking onto the sand never ends inside a stone
+      if (a.speed > 3 && M.t > (a.stirT || 0) && a.y - nav.live(a.x, a.z) < 0.32) { a.stirT = M.t + 0.25; bottom.stir(M, a); } // a dash close over the ground sends sand flying
     }
+    collide(M, dt);
+  }
+  const touching = [], HALF_HEIGHT = { cardinal: 0.13, rummynose: 0.12, ram: 0.21, cory: 0.17, hatchet: 0.22, oto: 0.08 };
+  /** Tells the plants and the fine dust who is moving where, the nearest to the eye first. */
+  function touch(c) {
+    touching.length = 0; for (const a of agents) if ((a.swims && !a.attached) || (a.fly && !a.leafOn)) { const v = a.swims && !a.fly ? a.speed * a.len : 0; a.eye = (a.x - c.x) ** 2 + (a.y - c.y) ** 2 + (a.z - c.z) ** 2; touching.push({ d: a.eye, x: a.x, y: a.y, z: a.z, r: a.len * (HALF_HEIGHT[a.species] || 0.08), vx: v ? Math.cos(a.yaw) * v : a.vx || 0, vy: v ? Math.sin(a.pitch) * v : a.vy || 0, vz: v ? Math.sin(a.yaw) * v : a.vz || 0 }); }
+    touching.sort((p, q) => p.d - q.d); if (touching.length > 48) touching.length = 48; world.touch.set(touching);
   }
   function write() {
     const d = rig.data;
     for (const n in FISH) for (const a of by[n]) if (n === 'oto') walk.writeCling(a, d, writeFish); else writeFish(a, d);
     for (const a of by.amano) walk.writeShrimp(a, d); for (const a of by.cherry) walk.writeShrimp(a, d); walk.writeShrimp(shell, d);
-    for (const a of by.snail) walk.writeSnail(a, d); for (const a of by.frog) land.writeFrog(a, d); land.writeButterfly(M.butterfly, d); M.bits.write(d); M.bits.shades(d, shadeBase, walkers); fly.hidden = M.butterfly.state === 'away';
+    for (const a of by.snail) walk.writeSnail(a, d); for (const a of by.frog) land.writeFrog(a, d); land.writeButterfly(M.butterfly, d); M.bits.write(d); M.bits.shades(d, shadeBase, walkers); M.grains.write(d, d.length / 2); fly.hidden = M.butterfly.state === 'away';
   }
   const viewer = { x: 0, y: 0, z: 0, calm: 0 }; let cpu = 0, paused = false;
   world.onUpdate((dt0, camera) => {
@@ -150,7 +166,7 @@ export function buildLife(world) {
     // A camera that lunges through the water is an animal too.
     const v = Math.hypot(c.x - viewer.x, c.y - viewer.y, c.z - viewer.z) / Math.max(dt, 1e-3); if (M.viewer && v > 9 && v < 200 && Math.abs(c.x) < HALF.x && Math.abs(c.z) < HALF.z && c.y < WATER_Y && rand() < dt * 2) life.startle(c, 0.6);
     viewer.x = c.x; viewer.y = c.y; viewer.z = c.z; M.viewer = [c.x, c.y, c.z];
-    rig.begin(); step(dt); write(); rig.end(camera); cpu += (performance.now() - t0 - cpu) * 0.03;
+    rig.begin(); step(dt); if (world.touch) touch(c); write(); rig.end(camera); cpu += (performance.now() - t0 - cpu) * 0.03;
   });
 
   let shown = null, shownT = -99;

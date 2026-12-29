@@ -20,12 +20,12 @@ export class Geo {
   }
   tri(a, b, c) { this.i.push(a, b, c); }
   far(a, b, c) { this.f.push(a, b, c); }
-  /** flex grows with the square of the distance to the root; aoR darkens the heart of the plant. */
+  /** flex grows with the square of the distance to the root (null: keep what was written); aoR darkens the heart of the plant. */
   finish(flex = 0.2, aoR = 0, aoMin = 0.2) {
     const { p, a } = this;
     for (let k = 0; k < p.length / 3; k++) {
       const d = Math.hypot(p[k * 3], p[k * 3 + 1], p[k * 3 + 2]);
-      a[k * 4 + 2] = flex * d * d;
+      if (flex !== null) a[k * 4 + 2] = flex * d * d;
       if (aoR) { const t = Math.min(1, d / aoR); a[k * 4 + 3] *= (aoMin + (1 - aoMin) * t * t * (3 - 2 * t)) * (d < aoR * 2.5 ? 0.4 + 0.6 * Math.min(1, Math.abs(p[k * 3 + 1]) / (aoR * 0.6)) : 1); } // dark at the foot
     }
     const g = new BufferGeometry();
@@ -78,7 +78,7 @@ const PROF = {
   round: (t) => Math.sqrt(Math.max(0, 1 - (t * 2 - 1) ** 2 * 0.96)),
 };
 /** Leaf blade along a spine. w: half width. fold: V or channel depth, ruf: margin wave, asym: narrower left half, lobe: how far the base sweeps back beside the stalk. */
-export function blade(g, sp, { w, prof = 'lance', nx = 2, fold = 0.12, dish = 0, ruf = 0, rufN = 4, asym = 1, ao = 1, age = 0.5, part = 0, rnd = 0, v0 = 0, v1 = 1, soft = null, lobe = 0 }) {
+export function blade(g, sp, { w, prof = 'lance', nx = 2, fold = 0.12, dish = 0, ruf = 0, rufN = 4, asym = 1, ao = 1, age = 0.5, part = 0, rnd = 0, v0 = 0, v1 = 1, soft = null, lobe = 0, far = true }) {
   const f = PROF[prof], ny = sp.length - 1, base = g.count, P = [], ph = rnd * 17;
   for (let j = 0; j <= ny; j++) {
     const q = sp[j], ww = Math.max(w * f(q.t), w * 0.015);
@@ -102,19 +102,20 @@ export function blade(g, sp, { w, prof = 'lance', nx = 2, fold = 0.12, dish = 0,
     const a = base + j * W + i;
     g.tri(a, a + 1, a + W); if (j < ny - 1 || !tip) g.tri(a + 1, a + W + 1, a + W);
   }
+  if (!far) return;
   const V = (i, j) => base + j * W + i;
   if (tip && ny <= 4) { // small leaflet: a kite
-    if (nx < 2) g.far(V(0, 0), V(nx, 0), V(0, ny)); else { const j = ny > 2 ? Math.round(ny * 0.4) : 1; g.far(V(nx >> 1, 0), V(0, j), V(nx, j)); g.far(V(0, j), V(nx, j), V(nx >> 1, ny)); }
+    if (nx < 2 || (prof === 'pinna' && ny <= 2)) g.far(V(0, 0), V(nx, 0), V(nx >> 1, ny)); else { const j = ny > 2 ? Math.round(ny * 0.4) : 1; g.far(V(nx >> 1, 0), V(0, j), V(nx, j)); g.far(V(0, j), V(nx, j), V(nx >> 1, ny)); }
     return;
   }
-  const rows = ny >= 7 ? [0, Math.round(ny * 0.3), Math.round(ny * 0.65), ny] : ny > 2 ? [0, Math.round(ny * 0.45), ny] : [0, ny], cols = nx >= 4 ? [0, nx >> 1, nx] : [0, nx];
+  const rows = ny >= 7 && w > 0.12 ? [0, 0.18, 0.42, 0.72, 1].map((t) => Math.round(ny * t)) : ny >= 7 ? [0, Math.round(ny * 0.3), Math.round(ny * 0.65), ny] : ny > 2 ? [0, Math.round(ny * 0.45), ny] : [0, ny], cols = nx >= 4 && w > 0.12 ? [0, nx >> 1, nx] : [0, nx];
   for (let j = 1; j < rows.length; j++) for (let i = 1; i < cols.length; i++) {
     const a = V(cols[i - 1], rows[j - 1]), b = V(cols[i], rows[j - 1]), c = V(cols[i - 1], rows[j]), d = V(cols[i], rows[j]);
     g.far(a, b, c); if (j < rows.length - 1 || !tip) g.far(b, d, c);
   }
 }
 /** Tube along a spine, radius r0 to r1. */
-export function tube(g, sp, r0, r1, { sides = 3, ao = 1, age = 0.5, part = 1, rnd = 0, step = 1, knot = 0 } = {}) { // knot: uneven thickness of old roots, thin where they leave the bark
+export function tube(g, sp, r0, r1, { sides = 3, ao = 1, age = 0.5, part = 1, rnd = 0, step = 1, knot = 0, far = true } = {}) { // far: false for stalks nobody sees from afar. knot: uneven thickness of old roots, thin where they leave the bark
   const base = g.count, rows = [];
   for (let j = 0; j < sp.length; j += step) rows.push(sp[j]);
   if (rows[rows.length - 1] !== sp[sp.length - 1]) rows.push(sp[sp.length - 1]);
@@ -127,8 +128,10 @@ export function tube(g, sp, r0, r1, { sides = 3, ao = 1, age = 0.5, part = 1, rn
     const a = base + j * sides + i, b = base + j * sides + ((i + 1) % sides);
     g.tri(a, b, a + sides); g.tri(b, b + sides, a + sides);
   }
-  const last = rows.length - 1, m = Math.max(1, Math.round(last / (g.thin ? 1.6 : 3))), k = [0, Math.floor(sides / 3), Math.floor((sides * 2) / 3)], at = (q) => base + Math.round((q / m) * last) * sides;
-  for (let q = 0; q < m; q++) for (let i = 0; i < 3; i++) {
+  if (!far) return;
+  // Far away two sides of three are enough: an open V shows its width from everywhere.
+  const last = rows.length - 1, m = Math.max(1, Math.round(last / (g.thin ? 2.4 : 3))), k = [0, Math.floor(sides / 3), Math.floor((sides * 2) / 3)], at = (q) => base + Math.round((q / m) * last) * sides;
+  for (let q = 0; q < m; q++) for (let i = 0; i < (r0 > 0.02 ? 3 : 2); i++) {
     const a = at(q) + k[i], b = at(q) + k[(i + 1) % 3], c = at(q + 1) + k[i], d = at(q + 1) + k[(i + 1) % 3];
     g.far(a, b, c); g.far(b, d, c);
   }
@@ -193,6 +196,17 @@ export function dome(sides, rings) {
   g.setAttribute('position', new BufferAttribute(new Float32Array(p), 3)); g.setAttribute('normal', new BufferAttribute(new Float32Array(n), 3)); g.setIndex(ix);
   g.userData.short = [0, 0, 0]; // smaller than a pixel far away: not drawn
   return g;
+}
+/** Copies of one surface in one geometry, each with its own iSeed. A single merged mesh can be cut and culled by cell; far: the copies that are drawn far away. */
+export function stack(g, seeds, far = [0]) {
+  const h = new BufferGeometry(), n = g.attributes.position.count, k = seeds.length, seed = new Float32Array(n * k * 4);
+  for (const [name, a] of Object.entries(g.attributes)) { const o = new Float32Array(a.array.length * k); for (let i = 0; i < k; i++) o.set(a.array, i * a.array.length); h.setAttribute(name, new BufferAttribute(o, a.itemSize)); }
+  for (let i = 0; i < n * k; i++) seed.set(seeds[Math.floor(i / n)], i * 4);
+  h.setAttribute('iSeed', new BufferAttribute(seed, 4));
+  const ix = g.index.array, all = new Uint32Array(ix.length * k); for (let i = 0; i < all.length; i++) all[i] = ix[i % ix.length] + Math.floor(i / ix.length) * n;
+  h.setIndex(new BufferAttribute(all, 1));
+  if (g.userData.short) h.userData = { ...g.userData, short: far.flatMap((f) => Array.from(g.userData.short, (v) => v + f * n)) };
+  return h;
 }
 /** Splits a merged surface into the part that never touches the water (drawn in one pass) and the rest (drawn in several). */
 export function splitAt(g, y) {

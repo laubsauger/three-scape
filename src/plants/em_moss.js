@@ -4,6 +4,7 @@ import { MeshoptSimplifier } from 'meshoptimizer';
 import { Geo, wander, spine, blade, tube, bead, add, norm, mixv, cross } from './em_geo.js';
 import { noise3, worley3 } from '../core/noise.js';
 import { HALF } from '../config.js';
+import { COAT_FAR } from './em_mat.js';
 
 const G = 2.399963;
 const dirOn = (a, el) => [Math.cos(a) * Math.cos(el), Math.sin(el), Math.sin(a) * Math.cos(el)];
@@ -60,7 +61,7 @@ export function cushion(r, { R = 0.3, H = 0.17, spores = 0, gap = R < 0.2 ? 0.02
 }
 
 /** One feathered fern-moss frond, 1 to 1.5 cm: arched axis, side branches whose beaded edge is cut in the shader. */
-function feather(g, r, p, d, L, { pairs = 11, w = 0.034, droop = 1.1, ao = 1, age = 0.5 } = {}) {
+function feather(g, r, p, d, L, { pairs = 11, w = 0.034, droop = 1.1, ao = 1, age = 0.5, sparse = false } = {}) {
   const sp = spine(p, d, [0, 1, 0.01], L, pairs, { droop, wob: 0.16, side: (r() - 0.5) * 0.8, r }), rn = r();
   const x = sp[0], z = sp[pairs], k0 = 0.0028;
   const i = g.vert(add(x.p, x.s, k0), x.u, 0, 0, ao * 0.5, age - 0.3, 0, rn), j = g.vert(add(x.p, x.s, -k0), x.u, 0, 0, ao * 0.5, age - 0.3, 0, rn), h = sp[pairs >> 1];
@@ -74,7 +75,7 @@ function feather(g, r, p, d, L, { pairs = 11, w = 0.034, droop = 1.1, ao = 1, ag
       const A = age + (r() - 0.5) * 0.15, n1 = norm(add(q.u, sd, -0.25));
       const b1 = g.vert(add(q.p, q.d, -W), n1, -1, 0, ao * 0.6, A - 0.1, 0, rn), b2 = g.vert(add(q.p, q.d, W), n1, 1, 0, ao * 0.6, A - 0.1, 0, rn), out = g.vert(add(add(q.p, sd, len), q.u, -len * (0.15 + r() * 0.3)), norm(add(q.u, sd, 0.5)), 0, 1, ao, A + 0.2, 0, rn);
       g.tri(b1, b2, out);
-      g.far(b1, b2, out); // far away the side leaves alone, without the axis
+      if (!sparse || (k + (s > 0 ? 1 : 0)) % 2) g.far(b1, b2, out); // far away the side leaves alone, without the axis
     }
   }
 }
@@ -88,7 +89,7 @@ export function fernMoss(r, { fronds = 17, R = 0.17, hang = 0 } = {}) {
     let d = [Math.cos(flow), 0.2 + top * 0.3 + r() * 0.3, Math.sin(flow)];
     if (top > 0.45) q *= 0.75;
     if (hang) d = [d[0] * 0.5, 0.35, 1.1];
-    feather(g, r, add([Math.cos(a) * q, 0.012 + top * 0.03, Math.sin(a) * q], norm([d[0], 0, d[2]]), top > 0.45 ? -0.05 : 0), d, (0.095 + r() * 0.075) * (1 + hang), { pairs: 7 + (r() * 3 | 0), droop: 0.9 + r() * 0.6 + hang, age: 0.25 + top * 0.25 + r() * 0.2, ao: 0.4 + 0.6 * top });
+    feather(g, r, add([Math.cos(a) * q, 0.012 + top * 0.03, Math.sin(a) * q], norm([d[0], 0, d[2]]), top > 0.45 ? -0.05 : 0), d, (0.095 + r() * 0.075) * (1 + hang), { pairs: 7 + (r() * 3 | 0), droop: 0.9 + r() * 0.6 + hang, age: 0.25 + top * 0.25 + r() * 0.2, ao: 0.4 + 0.6 * top, sparse: top < 0.45 });
   }
   return g.finish(4);
 }
@@ -123,7 +124,7 @@ export function strand(r, { len = 1, threads = 4 } = {}) {
   const g = new Geo(); g.thin = true;
   for (let q = 0; q < threads; q++) {
     const L = len * (0.45 + r() * 0.6), n = Math.max(6, Math.round(L * 15)), a = r() * 6.28;
-    const sp = spine([Math.cos(a) * 0.05, 0.02, Math.sin(a) * 0.05], [Math.cos(a) * 0.5, -1, Math.sin(a) * 0.5], [Math.cos(a), 0, Math.sin(a)], L, n, { droop: 1.4, wob: 0.22, r }); wander(sp, r, 0.03 + 0.05 * L);
+    const sp = spine([Math.cos(a) * 0.05, 0.02, Math.sin(a) * 0.05], [Math.cos(a) * 0.5, -1, Math.sin(a) * 0.5], [Math.cos(a), 0, Math.sin(a)], L, n, { droop: 1.4 + 1.6 * len, wob: 0.22, r }); wander(sp, r, 0.03 + 0.05 * L);
     tube(g, sp, 0.0045, 0.0018, { part: 0, age: 0.2, step: 2 });
     for (let k = 1; k < n * 3; k++) {
       if (r() < 0.16) continue;
@@ -132,7 +133,7 @@ export function strand(r, { len = 1, threads = 4 } = {}) {
       const l = (0.014 + r() * 0.04) * (1 - f.t * 0.5), s = [f.d[0] * 0.007, f.d[1] * 0.007, f.d[2] * 0.007], nn = norm(add(f.u, [0, 1, 0]));
       const age = 0.35 + r() * 0.3 + f.t * 0.2, rn = r(), W = -0.006, i = g.vert(add(c, s), nn, -1, 0, 0.7, age, 0, rn, W), j = g.vert(add(c, s, -1), nn, 1, 0, 0.7, age, 0, rn, W);
       const t = g.vert(add(add(c, o, l), [0, -l * r() * 0.8, 0]), nn, 0, 1, 1, age + 0.2, 0, rn, W);
-      g.tri(i, j, t); if (k % 2) g.far(i, j, t);
+      g.tri(i, j, t); if (k % 5 < 2) g.far(i, j, t);
     }
   }
   return g.finish(1.1 / len);
@@ -149,7 +150,7 @@ export function turf(r, { shoots = 24, R = 0.085, tall = 1 } = {}) {
       tips.push(g.vert(add(add(c, n, L * (1.15 - sp * 0.4)), o, L * sp), norm(add(n, o, 0.3)), 0, 1, 1, age + 0.16, 0, rn));
       g.tri(g.vert(add(p, s, 0.0042), nn, -1, 0, 0.3, age - 0.2, 0, rn), g.vert(add(p, s, -0.0042), nn, 1, 0, 0.3, age - 0.2, 0, rn), tips[i]);
     }
-    const o = g.count - 15; g.far(o + 1, o + 2, tips[0]); g.far(o + 7, o + 8, tips[2]);
+    const o = g.count - 15; g.far(o + 1, o + 2, tips[0]); if (k % 2) g.far(o + 7, o + 8, tips[2]);
   }
   return g.finish(14);
 }
@@ -178,11 +179,11 @@ export function usnea(r, { threads = 5, len = 1 } = {}) {
   const g = new Geo(); g.thin = true;
   for (let q = 0; q < threads; q++) {
     const L = len * (0.45 + r() * 0.55), n = Math.round(L * 17), a = r() * 6.28;
-    const sp = spine([Math.cos(a) * 0.045 * r(), 0.02, Math.sin(a) * 0.045 * r()], [Math.cos(a) * 0.35, -1, Math.sin(a) * 0.35], [Math.cos(a), 0, Math.sin(a)], L, n, { droop: 1.6 * len, wob: 0.34, r });
+    const sp = spine([Math.cos(a) * 0.045 * r(), 0.02, Math.sin(a) * 0.045 * r()], [Math.cos(a) * 0.2, -1, Math.sin(a) * 0.2], [Math.cos(a), 0, Math.sin(a)], L, n, { droop: 3.5 * len, wob: 0.34, r });
     tube(g, sp, 0.0034, 0.0016, { part: 0, age: 0.35, step: 2 });
     for (let k = 1; k < n; k++) for (let j = 0; j < 2; j++) {
       const f = sp[k], b = r() * 6.28, o = norm([Math.cos(b), -0.5 - r(), Math.sin(b)]);
-      blade(g, spine(f.p, o, norm([-o[1], o[0], 0.2]), (0.05 + r() * 0.06) * (1 - f.t * 0.4), 2, { curl: (r() - 0.5) * 3 }), { w: 0.0026, prof: 'grass', nx: 1, age: 0.35 + r() * 0.4, rnd: r(), ao: 0.7 + r() * 0.3 });
+      blade(g, spine(f.p, o, norm([-o[1], o[0], 0.2]), (0.05 + r() * 0.06) * (1 - f.t * 0.4), 2, { curl: (r() - 0.5) * 3 }), { w: 0.0026, prof: 'grass', nx: 1, age: 0.35 + r() * 0.4, rnd: r(), ao: 0.7 + r() * 0.3, far: (k + j) % 2 === 0 });
     }
   }
   return g.finish(0.9 / len);
@@ -262,7 +263,7 @@ export async function mossCoat(sources, thick, hidden, target, species = () => 0
   const pos = new Float32Array(P);
   const [index] = MeshoptSimplifier.simplify(new Uint32Array(I), pos, 3, target * 3, 0.004, ['Permissive']);
   const g = new BufferGeometry();
-  g.userData.short = coarse(index, pos, 0.35, 0.035); g.userData.shortAt = 0.005;
+  g.userData.short = coarse(index, pos, 0.55, 0.02); g.userData.shortAt = COAT_FAR;
   g.setAttribute('position', new BufferAttribute(pos, 3)); g.setAttribute('normal', new BufferAttribute(new Float32Array(N), 3));
   g.setAttribute('aA', new BufferAttribute(new Float32Array(A), 4)); g.setIndex(new BufferAttribute(index, 1));
   return g;

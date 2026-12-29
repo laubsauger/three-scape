@@ -64,7 +64,7 @@ export function createUI({ rig, world, lights, camera, canvas, sound, tierName, 
     for (const k in SLIDERS) { const el = $(`#${k}`); el.value = set[k]; el.dispatchEvent(new Event('input')); }
     keep(); apply(); setLink('clock');
     let tier = null; try { tier = localStorage.dioTier; localStorage.removeItem('dioTier'); } catch { /* private mode */ }
-    if (tier) { $('#veil').classList.add('on'); setTimeout(() => location.reload(), 900); } else { rig.setMode('drift'); paint(); }
+    if (tier) { $('#veil').classList.add('on'); setTimeout(() => location.reload(), 900); } else { rig.restart(); paint(); }
   });
   $('#sound').hidden = !SOUND;
   all('[data-tier]').forEach((b) => {

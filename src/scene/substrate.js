@@ -1,12 +1,13 @@
 // Bed, land terrace and the layered cross-section behind the glass. Grains are a baked tile marched with parallax
 // occlusion; real instanced stones sit on the path, along its edge and behind the front pane.
-import { BufferGeometry, BufferAttribute, DataTexture, RGFormat, HalfFloatType, LinearFilter, Matrix4, Mesh, Quaternion, Vector3, Euler } from 'three/webgpu';
+import { BufferGeometry, BufferAttribute, DataTexture, DataUtils, RGFormat, HalfFloatType, LinearFilter, Matrix4, Mesh, Quaternion, Vector3, Euler } from 'three/webgpu';
 import { Fn, If, vec2, vec3, vec4, float, uv, attribute, positionWorld, positionLocal, positionGeometry, normalWorldGeometry, mix, smoothstep, abs, normalize, color, texture, max, min, dot, dFdx, dFdy, fract, floor, length, select, sin, cos, step, varying } from 'three/tsl';
 import { rng, noise3, hash1, hash2 } from '../core/noise.js';
 import { bake } from '../core/bake.js';
 import { tankMaterial } from '../core/material.js';
 import { HALF, WATER_Y } from '../config.js';
 import { createHollow } from './ground.js';
+import { createSand, SIZE } from './sand.js';
 import { vertexNormals, placeSplit, fb, sstep, toEye, march } from './meshkit.js';
 
 const SOIL = 1.28, SAND = 1.2, GRAVEL = 3.9; // tile sizes, world units. The drainage gravel is the sand tile, larger.
@@ -60,10 +61,8 @@ function pileTile(renderer, size, n, tile, { round, name, tint }) {
   return { c: texture(c), m: texture(m) };
 }
 
-function materials(renderer, sandMap) {
-  // What animals dug: x height offset in world units, y freshly turned sand. Nothing moves right behind the panes, where the section shows.
-  const digMap = texture(sandMap), dug = (p) => digMap.sample(p.add(vec2(HALF.x, HALF.z)).div(vec2(HALF.x * 2, HALF.z * 2)));
-  const digAt = (p) => dug(p).level(0).x.mul(smoothstep(HALF.z - 0.06, HALF.z - 0.3, abs(p.y)));
+function materials(renderer, dug) {
+  const digAt = (p) => dug(p).level(0).x;
   const soilT = pileTile(renderer, 1024, 38, SOIL, { round: false, name: 'soil', tint: soilColor });
   const sandT = pileTile(renderer, 2048, 60, SAND, { round: true, name: 'sand', tint: sandColor });
   /** Reader of a tile at plane point p: height in w, or everything. */
@@ -105,16 +104,17 @@ function materials(renderer, sandMap) {
     const settle = smoothstep(0.5, 0.0, g.y).mul(0.5).add(smoothstep(0.47, 0.72, big.y).mul(0.55)).add(smoothstep(-0.45, 0.0, e).mul(0.45)).clamp(0, 1).toVar();
     // Mulm: brown flock between the stones, in the lee of rocks, in ripple troughs and along the soil line.
     const flock = smoothstep(0.42, 0.7, mid.z.mul(0.5).add(big.z.mul(0.2)).add(settle.mul(0.42)).add(g.w.mul(-0.1)).add(n.w.sub(0.55).mul(-0.5))).mul(settle.mul(0.75).add(0.12)).toVar();
-    // Turned sand is clean and pale: its mulm went off with the current.
-    const onSand = smoothstep(0.15, -0.15, g.x).toVar(), fresh = dug(P.xz).y.mul(onSand).toVar(), tx = 0.09;
-    const lean = vec3(dug(P.xz.sub(vec2(tx, 0))).x.sub(dug(P.xz.add(vec2(tx, 0))).x), 0, dug(P.xz.sub(vec2(0, tx))).x.sub(dug(P.xz.add(vec2(0, tx))).x)).mul(onSand.mul(1.7 / (2 * tx)));
+    // Turned ground is clean: its mulm went off with the current. Sand comes up pale, soil dark.
+    const bed = land.oneMinus(), own = dug(P.xz).toVar(), fresh = own.y.mul(bed).toVar(), tx = 0.09, east = dug(P.xz.add(vec2(tx, 0))).x.toVar(), west = dug(P.xz.sub(vec2(tx, 0))).x.toVar(), south = dug(P.xz.add(vec2(0, tx))).x.toVar(), north = dug(P.xz.sub(vec2(0, tx))).x.toVar();
+    const lean = vec3(west.sub(east), 0, north.sub(south)).mul(bed).mul(mix(float(3), 1, smoothstep(0.02, 0.1, abs(own.x))).div(2 * tx)).toVar(); // shallow marks are drawn bolder than they are
+    const nook = east.add(west).add(south).add(north).mul(0.25).sub(own.x).mul(bed).mul(9).clamp(0, 0.6).oneMinus().toVar(); // what lies lower than all around it
     const tint = mix(vec3(0.86, 0.8, 0.72), vec3(1.08, 1.07, 1.05), smoothstep(0.3, 0.7, mid.x.mul(0.6).add(big.y.mul(0.4))));
-    const cn = mix(tone(n).mul(0.44).mul(tint).mul(g.w.mul(0.1).add(1)), mix(color(0x3d2f1e), color(0x75603f), mid.z), flock.mul(0.75).mul(fresh.oneMinus())).mul(fresh.mul(0.5).add(1)).mul(dug(P.xz).x.min(0).mul(onSand).mul(7).add(1)).mul(cavity(nm, 0.16));
-    const c = mix(cn, cs, isSoil), nx = mix(nm.xy, sm.xy, isSoil).sub(0.5).mul(2).toVar();
+    const cn = mix(tone(n).mul(0.44).mul(tint).mul(g.w.mul(0.1).add(1)), mix(color(0x3d2f1e), color(0x75603f), mid.z), flock.mul(0.75).mul(fresh.oneMinus())).mul(mix(vec3(1), vec3(1.75, 1.8, 1.9), fresh)).mul(cavity(nm, 0.16));
+    const c = mix(cn, cs.mul(fresh.mul(-0.4).add(1)), isSoil).mul(nook), nx = mix(nm.xy, sm.xy, isSoil).sub(0.5).mul(2).toVar();
     const contact = smoothstep(-0.05, 0.4, g.y).mul(0.5).add(0.5);
-    const ao = mix(nm.z, sm.z, isSoil).mul(contact), gloss = nm.w.mul(0.3).add(0.42).add(flock.mul(0.4));
-    const m = tankMaterial({ name: 'ground', solid: true, position: positionLocal.add(vec3(0, digAt(positionLocal.xz).mul(smoothstep(0.15, -0.15, g.x)), 0)), color: c, normal: normalize(N.mul(dot(nx, nx).oneMinus().max(0.05).sqrt()).add(vec3(nx.x, 0, nx.y)).add(lean)), ao, roughness: mix(gloss, float(0.92), isSoil), specular: mix(mix(float(0.5), 0.3, under), 0.12, isSoil) });
-    m.castShadowPositionNode = positionLocal.sub(vec3(0, smoothstep(0.15, -0.15, g.x).mul(0.06), 0)); // the caster lies below any pit, or the old surface would shade it
+    const ao = mix(nm.z, sm.z, isSoil).mul(contact).mul(nook), gloss = nm.w.mul(0.3).add(0.42).add(flock.mul(0.4));
+    const m = tankMaterial({ name: 'ground', solid: true, position: positionLocal.add(vec3(0, digAt(positionLocal.xz).mul(g.z.oneMinus()), 0)), color: c, normal: normalize(N.mul(dot(nx, nx).oneMinus().max(0.05).sqrt()).add(vec3(nx.x, 0, nx.y)).add(lean)), ao, roughness: mix(gloss, float(0.92), isSoil), specular: mix(mix(float(0.5), 0.3, under), 0.12, isSoil) });
+    m.castShadowPositionNode = positionLocal.add(vec3(0, digAt(positionLocal.xz).sub(0.03).mul(g.z.oneMinus()), 0)); // a little lower: the coarse mesh that casts must not shade the fine one
     return m;
   })();
 
@@ -205,26 +205,27 @@ function materials(renderer, sandMap) {
   const sd = attribute('iSeed', 'vec4');
   const on = P.xy.add(P.zz.mul(vec2(0.8, -0.6))), mott = cloud.sample(on.mul(3.1).add(sd.xw)).toVar(), speck = cloud.sample(on.mul(13).add(sd.yz)).toVar(), foot = smoothstep(0.02, 0.62, positionGeometry.y); // dark where it sits in its neighbours
   const grain = tankMaterial({ // iSeed: x id, y 0 soil / 1 stone, z shade
-    name: 'grain', solid: true, position: positionLocal.add(vec3(0, digAt(positionLocal.xz).mul(step(0.5, sd.y)), 0)), roughness: mix(float(0.92), sd.w.mul(0.3).add(0.42), sd.y), specular: mix(float(0.12), mix(float(0.5), 0.3, under), sd.y),
+    name: 'grain', solid: true, position: positionLocal.add(vec3(0, digAt(positionLocal.xz).sub(dug(positionLocal.xz).level(0).y.mul(0.02)), 0)) /* small stones go under where the sand was turned */, roughness: mix(float(0.92), sd.w.mul(0.3).add(0.42), sd.y), specular: mix(float(0.12), mix(float(0.5), 0.3, under), sd.y),
     color: mix(soilColor(sd.x).mul(mix(0.6, 0.38, under)), sandColor(sd.x).mul(0.44), step(0.5, sd.y)).mul(sd.z.mul(0.3).add(0.85)).mul(mott.y.sub(0.5).mul(1.1).add(1)).mul(smoothstep(0.3, 0.6, speck.z).mul(0.3).add(0.83)).mul(foot.mul(0.86).add(0.14)),
     ao: foot.mul(0.7).add(0.3), normal: normalize(normalWorldGeometry.add(vec3(mott.x.sub(0.5), 0, mott.z.sub(0.5)).mul(0.5)).add(vec3(speck.z.sub(0.5), 0, speck.y.sub(0.5)).mul(0.5))),
   });
   const luv = varying(uv()), vein = smoothstep(0.035, 0.0, abs(luv.y.sub(0.5))).add(smoothstep(0.05, 0.0, abs(fract(luv.x.mul(7).sub(abs(luv.y.sub(0.5)).mul(4))).sub(0.5))).mul(0.5));
   const leafC = mix(mix(color(0x2f1e12), color(0x5e3c20), sd.x), color(0x74653a), smoothstep(0.8, 0.95, sd.y)).mul(cloud.sample(luv.add(sd.xy)).y.mul(1.2).add(0.3)).mul(vein.mul(0.35).add(0.85)).mul(mix(1.0, 0.62, under));
   const edge = abs(luv.y.sub(0.5)).mul(2).sub(sin(luv.x.mul(Math.PI)).pow(0.7).mul(luv.x.mul(-0.35).add(1.1)));
-  const leaf = tankMaterial({ name: 'litter', color: leafC, roughness: float(0.75), specular: float(0.2), translucency: leafC.mul(0.35), mask: edge.add(cloud.sample(luv.mul(0.6).add(sd.zw)).z.sub(0.5).mul(0.35)).lessThan(0).and(cloud.sample(luv.mul(0.35).add(sd.yz)).z.lessThan(sd.w.mul(0.25).add(0.6))) });
+  const leaf = tankMaterial({ name: 'litter', position: positionLocal.add(vec3(0, digAt(positionLocal.xz), 0)), color: leafC, roughness: float(0.75), specular: float(0.2), translucency: leafC.mul(0.35), mask: edge.add(cloud.sample(luv.mul(0.6).add(sd.zw)).z.sub(0.5).mul(0.35)).lessThan(0).and(cloud.sample(luv.mul(0.35).add(sd.yz)).z.lessThan(sd.w.mul(0.25).add(0.6))) });
   return { ground, section, bank, grain, leaf };
 }
 
 export function buildSubstrate(world) {
-  // The sand the animals work: they write data (half floats: height offset -0.04 to 0.02, freshly turned 0..1) and set texture.needsUpdate.
-  const size = [256, 96], data = new Uint16Array(size[0] * size[1] * 2), map = new DataTexture(data, ...size, RGFormat, HalfFloatType);
+  // The live ground: x height offset, y freshly turned (half floats), u = (x + 12) / 24, v = (z + 4.5) / 9. sand.js moves it, this shows it.
+  const data = new Uint16Array(SIZE[0] * SIZE[1] * 2), map = new DataTexture(data, ...SIZE, RGFormat, HalfFloatType);
   map.minFilter = map.magFilter = LinearFilter; map.needsUpdate = true;
-  world.sand = { texture: map, data, size }; // u = (x + 12) / 24, v = (z + 4.5) / 9
+  const digMap = texture(map), dug = (p) => digMap.sample(p.add(vec2(HALF.x, HALF.z)).div(vec2(HALF.x * 2, HALF.z * 2)));
+  world.digAt = (p) => dug(p).level(0).x; // for whatever lies loose on the bed
   // Digging fish and the hand that planted it leave the bed uneven along the front glass: 1 to 4 cm, gone 5 cm further in.
   const heave = (x, z) => { const k = sstep(3.95, 4.4, z); return k && k * (0.55 * (noise3(x * 0.62, 1, 7) - 0.42) + 0.2 * (noise3(x * 2.1, 4, 7) - 0.5)) * (world.ground.pathEdge(x, 4.45) < -0.3 ? 0.55 : 1); };
   const frontBed = (x, z) => Math.max(0.16, world.ground.bed(x, z) + heave(x, z));
-  const { ground: G, layout } = world, M = materials(world.renderer, world.sand.texture), r = rng(layout.seed * 17 + 9);
+  const { ground: G, layout } = world, M = materials(world.renderer, dug), r = rng(layout.seed * 17 + 9);
   const X = HALF.x - 0.012, Z = HALF.z - 0.012;
   // Faint current ripples on open sand: uneven crests that fork and die out, about 5 cm apart.
   const ripple = (x, z) => {
@@ -247,7 +248,26 @@ export function buildSubstrate(world) {
     g.setAttribute('position', new BufferAttribute(pos, 3)); g.setAttribute('normal', new BufferAttribute(vertexNormals(pos, ix), 3)); g.setAttribute('aG', new BufferAttribute(aG, 4)); g.setIndex(new BufferAttribute(ix, 1));
     return g;
   };
-  world.place(new Mesh(grid(-X, X, -Z, Z, 300, 114, frontBed, (x, z) => G.landEdge(x, z) < 0.6, false), M.ground), 'wet');
+  const NX = 300, NZ = 114, inland = [], floor = grid(-X, X, -Z, Z, NX, NZ, frontBed, (x, z) => { const e = G.landEdge(x, z); inland.push(e); return e < 0.6; }, false);
+  { // From afar every second vertex: a mesh thinned for the resting shape would not show a pit.
+    const at = (i, j) => j * (NX + 1) + i, sh = [];
+    for (let j = 0; j < NZ; j += 2) for (let i = 0; i < NX; i += 2) { const a = at(i, j), b = at(i + 2, j), c = at(i, j + 2), d = at(i + 2, j + 2); if (Math.max(inland[a], inland[b], inland[c], inland[d], inland[at(i + 1, j + 1)]) < 0.6) sh.push(a, c, b, b, c, d); }
+    floor.userData.short = Uint32Array.from(sh);
+    const P = floor.attributes.position.array, A = floor.attributes.aG.array;
+    const look = (x, z) => { // the resting ground, read back from the mesh
+      const u = Math.max(0, Math.min(NX - 1e-3, ((x + X) / (2 * X)) * NX)), v = Math.max(0, Math.min(NZ - 1e-3, ((z + Z) / (2 * Z)) * NZ)), i = u | 0, j = v | 0, a = u - i, b = v - j, k = [at(i, j), at(i + 1, j), at(i, j + 1), at(i + 1, j + 1)];
+      const f = (get) => (get(k[0]) * (1 - a) + get(k[1]) * a) * (1 - b) + (get(k[2]) * (1 - a) + get(k[3]) * a) * b;
+      const land = f((q) => inland[q]); return { y: land > 0.5 ? 1 : f((q) => P[q * 3 + 1]), edge: f((q) => A[q * 4]), gap: f((q) => A[q * 4 + 1]), land };
+    };
+    const live = createSand(look), rest = G.bed; let since = 1;
+    world.sand = Object.assign(live, { texture: map, data });
+    G.restingBed = rest; G.bed = (x, z) => rest(x, z) + live.offset(x, z);
+    world.onUpdate((dt) => {
+      live.step(Math.min(dt, 0.05)); since += dt;
+      if (since >= 0.05 && live.flush((c, h, f) => { data[c * 2] = DataUtils.toHalfFloat(h); data[c * 2 + 1] = DataUtils.toHalfFloat(f); })) { map.needsUpdate = true; since = 0; }
+    });
+  }
+  world.place(new Mesh(floor, M.ground), 'wet');
   world.place(new Mesh(grid(-X, -3.3, -Z, 1.0, 120, 76, landTop, (x, z) => G.landEdge(x, z) > -0.3 && !(z < -3.7 && x > -4.1) && !(x < -11.3 && z > 0.45), true), M.ground), 'both');
 
   // Cross-section: strips from the floor to the surface on all four panes, plus the hidden face under the terrace edge.

@@ -17,7 +17,7 @@ html,body{margin:0;height:100%;background:#000;overflow:hidden;color:var(--ink);
 #veil{position:fixed;inset:0;background:#000;opacity:0;pointer-events:none;transition:opacity .9s ease}
 #veil.on{opacity:1}
 #load{position:fixed;inset:0;overflow:hidden;z-index:3;cursor:default;background:#07090a}
-#load>i{position:absolute;inset:-6%;background:center/cover no-repeat;filter:blur(3.6vmax);transition:filter 3s cubic-bezier(.2,.6,.3,1);animation:breathe 14s ease-in-out infinite alternate;will-change:filter,transform}
+#load>i{position:absolute;inset:-6%;background:center/cover no-repeat;filter:blur(2.8vmax) brightness(1.2) saturate(1.1);transition:filter 3s cubic-bezier(.2,.6,.3,1);animation:breathe 14s ease-in-out infinite alternate;will-change:filter,transform}
 #load>i>u{position:absolute;inset:0;background:center/cover no-repeat;opacity:0;transition:opacity 2s}
 #load>b{position:absolute;inset:-30%;background:radial-gradient(closest-side,rgba(255,236,200,.13),transparent);animation:sway 13s ease-in-out infinite alternate}
 #load>div{position:absolute;left:0;right:0;bottom:11vh;text-align:center;color:var(--ink);text-shadow:0 0 34px #000,0 0 10px rgba(0,0,0,.8);transition:opacity .9s;animation:arrive 1.6s .2s both}
@@ -26,6 +26,8 @@ html,body{margin:0;height:100%;background:#000;overflow:hidden;color:var(--ink);
 #load s{display:block;width:min(240px,46vw);height:2px;margin:0 auto 12px;border-radius:2px;background:rgba(255,244,225,.2);text-decoration:none}
 #load s>s{width:100%;height:100%;margin:0;background:#fff3dc;box-shadow:0 0 14px 1px rgba(255,226,170,.55);transform:scaleX(0);transform-origin:0 50%;transition:transform 1s cubic-bezier(.2,.6,.3,1);will-change:transform}
 #load small{font:500 12px var(--sans);letter-spacing:.06em;font-variant-numeric:tabular-nums;opacity:.75}
+#load s>s{animation:begin 2.5s cubic-bezier(.2,.6,.3,1) backwards}@keyframes begin{from{transform:scaleX(0)}to{transform:scaleX(.05)}}
+#reset{align-self:center;padding:8px 14px;border:1px solid var(--line);border-radius:99px;background:none;color:var(--dim);font:500 12px var(--sans);white-space:nowrap;cursor:pointer;transition:color .3s,border-color .3s}#reset:hover,#reset:focus-visible{color:var(--ink);border-color:var(--dim)}
 #load.failed s,#load.failed small,#load.failed ul{visibility:hidden}
 /* First visit only: how to move, one hint after the other. */
 #load ul{display:none;justify-content:center;gap:clamp(14px,3.4vw,52px);margin:34px 0 0;padding:0 20px;list-style:none;font:500 12.5px/1.4 var(--sans)}
@@ -68,8 +70,9 @@ html,body{margin:0;height:100%;background:#000;overflow:hidden;color:var(--ink);
         <label class="s" data-label="Brightness"><span class="i" data-icon="level"></span><input id="level" type="range" min="0.3" max="1.6" step="0.02" aria-label="Brightness of the light"></label></div>
       <div class="pair"><label class="s" data-label="Music"><span class="i" data-icon="music"></span><input id="music" type="range" min="0" max="1" step="0.02" aria-label="Music level"></label>
         <label class="s" data-label="Water"><span class="i" data-icon="water"></span><input id="water" type="range" min="0" max="1" step="0.02" aria-label="Water level"></label></div>
-      <div><button class="i" id="feed" data-label="Feed" data-icon="feed" data-key="F"></button><button class="i" id="table" data-label="Table" data-icon="table"></button><button class="i" id="fixture" data-label="Lamps" data-icon="fixture"></button><button class="i" id="dof" data-label="Lens blur" data-icon="dof"></button><button class="i" id="reset" data-label="Back to the start" data-icon="reset"></button></div>
+      <div><button class="i" id="feed" data-label="Feed" data-icon="feed" data-key="F"></button><button class="i" id="table" data-label="Table" data-icon="table"></button><button class="i" id="fixture" data-label="Lamps" data-icon="fixture"></button><button class="i" id="dof" data-label="Lens blur" data-icon="dof"></button></div>
       <div role="radiogroup" aria-label="Picture quality"><button class="i" data-tier="medium" data-label="Light quality" data-icon="medium" role="radio"></button><button class="i" data-tier="high" data-label="High quality" data-icon="high" role="radio"></button><button class="i" data-tier="ultra" data-label="Finest quality" data-icon="ultra" role="radio"></button></div>
+      <button id="reset">Reset to default</button>
     </div>
   </div>
   <div id="views">
@@ -97,7 +100,7 @@ if (load.glow) {
   u.style.backgroundSize = i.backgroundSize = `auto ${(g.wide[1] / t / 1.12) * 100}%`;
 }
 if (/[?&]shot\b/.test(location.search)) load.style.display = 'none'; else document.body.classList.add('opening');
-try { if (!localStorage.dioSeen) load.classList.add('first'); } catch { /* private mode: no hints */ }
+load.classList.add('first'); // the hints come with every load; only a first visit waits until they can be read (opening.js)
 }
 </script></div>
 <script type="module" src="/src/main.js"></script>

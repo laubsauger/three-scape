@@ -1,0 +1,49 @@
+# Backlog
+
+What the owner asked for, in their order of weight. Tick only after it is on the live page and has been looked at there.
+
+## Animals
+- [ ] Shrimp: right anatomy, tail clear of the ground, sizes from young to full grown, out in the open on leaves, moss, wood and sand; walk, graze, swim, squabble
+- [ ] Shrimp and snails walk on plants; no animal passes through a plant
+- [ ] Fish do not pass through each other: whole-body distance, visible dodge
+- [ ] Schools travel the whole tank and keep apart; no corner stays unused for an hour
+- [ ] Startles near the ground throw up soil
+- [ ] Pair with a clearly different male and female (cockatoo dwarf cichlids), clean mouth, living eyes, a brooding cave they use
+- [ ] Finer textures, meshes and anatomy on all fish; otocinclus on the glass; corydoras armour
+- [ ] Corydoras travel, swim naturally, dig for real
+- [ ] Surface fish less robotic
+- [ ] Kuhli loaches that come out at dusk
+- [x] Snails stay as they are
+
+## Plants
+- [ ] Thin leaves slightly see-through at every level of detail
+- [ ] Moss and other plants keep their look when zoomed out; no visible switch
+- [ ] Moss and small plants cast shadows on wood and stone
+- [ ] Sway by leaf area, shelter behind stone; leaves give way to animals
+- [ ] Grass tips without jitter
+
+## Ground
+- [ ] Physical ground: dig, push, slide, settle
+- [ ] Finer gravel, scaled against the small fish
+- [ ] Sandy clearing behind the log on the left, with the cave
+
+## Water and light
+- [ ] Very clear water, a trace of fine dust that swirls behind fish
+- [ ] Reflection from below: darker, softer, finer ripples; wet edge where wood meets water
+- [ ] Few bubbles
+- [ ] Light shafts
+- [ ] Contact shadows that show at normal distance
+
+## Page
+- [ ] Zooming out keeps the direction; free flight
+- [ ] First seconds of loading brighter; control hints on every load
+- [ ] "Reset to default" as a plain button
+- [ ] 60 frames per second and full sharpness on a MacBook; culling keeps up with the added life
+
+## Later
+- [ ] Time tracker and optional cleaning: in the browser only, prompts off until wanted, algae film wiped with slow strokes, automatic cleaning as a choice
+- [ ] Different scapes to switch between
+- [ ] Hands in the tank: plant, pull out, trim, move stones and sand
+- [ ] Own scape from an empty tank, saved and shared as a link
+- [ ] Licensed sound recordings, off by default
+- [ ] Window mode that follows the head by webcam

@@ -6,6 +6,9 @@ const UP = [0, 1, 0.0013];
 const out = (a, h) => norm([Math.cos(a), h, Math.sin(a)]);
 const neg = (v) => [-v[0], -v[1], -v[2]];
 
+/** Broad leaves keep their full outline a little longer than the small stuff. */
+const broad = (g) => { g.userData.shortAt = 0.0078; return g; };
+
 /** Maidenhair: black wire stalks, alternate branches, loose fans that hang to the light. */
 export function maidenhair(r, { fronds = 11, size = 1 } = {}) {
   const g = new Geo();
@@ -30,7 +33,7 @@ export function maidenhair(r, { fronds = 11, size = 1 } = {}) {
       leaflets(bp, 0.078 * size, Math.max(3, Math.round(bl / 0.052)));
       if (t < 0.45) for (const m of [2, 4]) {
         const f = bp[m], z = m === 2 ? -s : s, b2 = spine(f.p, add(f.d, f.s, z * 1.0), f.u, bl * 0.48, 5, { droop: 0.5 });
-        tube(g, b2, 0.0026, 0.0012, { step: 5 }); leaflets(b2, 0.07 * size, Math.max(3, Math.round(bl * 0.48 / 0.055)));
+        tube(g, b2, 0.0026, 0.0012, { step: 5, far: false }); leaflets(b2, 0.07 * size, Math.max(3, Math.round(bl * 0.48 / 0.055)));
       }
     }
   }
@@ -94,7 +97,7 @@ export function rosette(r, { leaves = 10, petiole = 0.45, len = 0.6, w = 0.14, p
     blade(g, spine(add(e.p, e.d, -0.01), add(e.d, out(a, 0), 0.25), neg(out(a, -0.2)), 0.17, 6, { curl: -0.5 }), { w: 0.055, prof: 'ovate', nx: 4, fold: 0.1, dish: 0.7, part: 2, age: 0.5, rnd: r() });
     bead(g, add(e.p, e.d, 0.055), e.d, 0.011, 0.05, { part: 3, sides: 6, rows: 5 });
   }
-  return g.finish(flex, petiole * 0.9, 0.22);
+  return w > 0.12 ? broad(g.finish(flex, petiole * 0.9, 0.22)) : g.finish(flex, petiole * 0.9, 0.22);
 }
 
 /** Sweet flag: flat fans of ribbon leaves. */
@@ -118,13 +121,13 @@ export function pennywort(r, { h = 0.6, R = 0.17 } = {}) {
   const e = sp[6];
   const up = norm(add([0, 1, 0], out(a + r(), 0), 0.15 + r() * 0.4)), cup = 0.2 + r() * 0.15;
   disc(g, add(e.p, up, cup * R * 0.3 + 0.008), up, R, { n: 20, cup, wave: 0.045, age: 0.4 + r() * 0.3, rnd: r() });
-  return g.finish(0.3, h * 0.6, 0.3);
+  return broad(g.finish(0.3, h * 0.6, 0.3));
 }
 
 /** Creeping fig leaf, lying along +z with its root at the origin. */
 export function figLeaf(r) {
   const g = new Geo(), st = spine([0, 0, 0], [0, 0.55, 1], [0, 1, 0], 0.035, 2, { droop: 0.4 });
-  tube(g, st, 0.0045, 0.0035, { rnd: r() });
+  tube(g, st, 0.0045, 0.0035, { rnd: r(), far: false });
   blade(g, spine(st[2].p, [0, 0.28, 1], [0, 1, 0], 0.19, 5, { droop: 0.5 + r() * 0.4, side: (r() - 0.5) * 0.4 }), { w: 0.07, prof: 'heart', nx: 2, fold: 0.3, dish: -0.12, ruf: 0.12, rufN: 2, asym: 0.82, rnd: r(), age: 0.5 });
   return g.finish(0.15);
 }
@@ -134,7 +137,7 @@ export function heartLeaf(r) {
   const g = new Geo(), st = spine([0, 0, 0], [0, 0.9, 1], [0, 1, 0], 0.13, 4, { droop: 1.6 });
   tube(g, st, 0.0065, 0.0055, { sides: 4, rnd: r() });
   blade(g, spine(add(st[4].p, st[4].d, -0.035), st[4].d, [0, 1, 0], 0.36, 7, { droop: 0.7 + r() * 0.6, side: (r() - 0.5) * 0.5 }), { w: 0.135, prof: 'cordate', lobe: 0.7, nx: 4, fold: 0.3, dish: -0.24, ruf: 0.09, rufN: 2, rnd: r(), age: 0.5 });
-  return g.finish(0.12);
+  return broad(g.finish(0.12));
 }
 
 /** Restrepia: slim sheathed stems, one leathery leaf each, small striped flowers. */
@@ -207,7 +210,7 @@ export function masdevallia(r, { leaves = 13, flowers = 4, size = 1 } = {}) {
   for (let k = 0; k < leaves; k++) {
     const a = k * G + r(), in_ = k / leaves, L = (0.3 + r() * 0.2) * size;
     const sp = spine([Math.cos(a) * 0.05 * r(), 0, Math.sin(a) * 0.05 * r()], out(a, 2.6 - in_ * 1.7), UP, L, 8, { droop: 0.35 + r() * 0.5 });
-    tube(g, sp.slice(0, 4), 0.008 * size, 0.01 * size, { sides: 4, age: 0.4, part: 1 });
+    tube(g, sp.slice(0, 4), 0.008 * size, 0.01 * size, { sides: 4, age: 0.4, part: 1, far: false });
     blade(g, sp.slice(2).map((q, i, l) => ({ ...q, t: i / (l.length - 1) })), { w: 0.034 * size, prof: 'ovate', nx: 2, fold: 0.35, age: 0.35 + r() * 0.35, rnd: r(), ao: 0.9 });
   }
   for (let k = 0; k < flowers; k++) {

@@ -7,7 +7,7 @@ import { tankMaterial } from '../core/material.js';
 import { LAYER } from '../config.js';
 import { addPlatelets } from './guanine.js';
 
-export const STRIDE = 6, MAX = 640; // vec4s per animal, animals (food and tiny life included)
+export const STRIDE = 6, MAX = 800; // vec4s per animal, animals (food and tiny life included)
 /** A coarse index over the same vertices, for schools far away and for reflections. */
 function shortIndex(g, ratio, error = 0.03) {
   const p = g.attributes.position, b = g.attributes.fbase || g.attributes.base, pos = new Float32Array(p.count * 3), body = g.attributes.aux && b;
@@ -49,8 +49,8 @@ export function createRig(world) {
      * plus `alpha` (float node) for real blending.
      */
     draw({ name, geometry, base, count, pose, surface, where = 'wet', mirror = true, shadow = true, order = 0 }) {
-      const short = geometry.index.count > 900 ? shortIndex(geometry, 0.3) : geometry.index;
-      const least = geometry.index.count > 900 ? shortIndex(geometry, 0.08, 0.15) : geometry.index; // a few dozen pixels long, or only a reflection or shadow
+      const short = geometry.index.count > 900 ? shortIndex(geometry, 0.3 * (geometry.userData.coarse || 1)) : geometry.index;
+      const least = geometry.index.count > 900 ? shortIndex(geometry, 0.08 * (geometry.userData.coarse || 1), 0.15) : geometry.index; // a few dozen pixels long, or only a reflection or shadow
       const make = (index) => {
         const g = new InstancedBufferGeometry(); g.index = index;
         for (const k in geometry.attributes) g.setAttribute(k, geometry.attributes[k]);

@@ -6,7 +6,7 @@ import {
 import {
   Fn, vec2, vec3, vec4, float, uniform, uniformArray, instancedArray, instanceIndex, ivec2, uvec2, int, textureStore, texture, uv, varying, varyingProperty,
   Loop, max, min, abs, exp, sin, cos, normalize, length, dot, mix, select, smoothstep, step, refract, reflect, dFdx, dFdy, cross,
-  positionWorld, positionLocal, cameraPosition, screenUV, If, bool, pmremTexture, clamp, positionGeometry, fract, floor, hash,
+  positionWorld, positionLocal, cameraPosition, screenUV, If, bool, pmremTexture, clamp, positionGeometry, fract, floor, hash, luminance,
 } from 'three/tsl';
 import { TANK, HALF, WATER_Y, IOR, LAYER, FILTER } from '../config.js';
 import { U } from './env.js';
@@ -120,8 +120,13 @@ export function createWater(renderer, tier) {
   // ---- Visible surface ----
   const uni = { opaque: texture(new Texture()), mirror: texture(new Texture()), env: null, lampGlow: uniform(1) };
   const sampleN = () => {
-    const s = surfAt(positionWorld.xz);
-    return normalize(vec3(s.y.negate(), 1, s.z.negate()));
+    const s = surfAt(positionWorld.xz), p = positionWorld.xz, g = s.yz.toVar();
+    // Capillary ripples, finer than the simulation. They fade before they get smaller than a pixel.
+    const near = smoothstep(16, 4, length(cameraPosition.sub(positionWorld)));
+    for (const [x, z, w, a] of [[19, 11, 2.1, 0.016], [-15, 24, 2.6, 0.014], [31, -17, 3.1, 0.012], [-38, -21, 3.7, 0.009], [12, -47, 4.1, 0.008]]) {
+      g.addAssign(vec2(x, z).normalize().mul(cos(p.x.mul(x).add(p.y.mul(z)).add(uT.mul(w)).add(sin(p.x.mul(1.7).add(p.y.mul(2.3)).add(w)).mul(2.5)))).mul(near).mul(a));
+    }
+    return normalize(vec3(g.x.negate(), 1, g.y.negate()));
   };
   const fresnel = Fn(([cosI, n1, n2]) => {
     const s2 = n1.div(n2).pow2().mul(float(1).sub(cosI.mul(cosI)));
@@ -166,9 +171,12 @@ export function createWater(renderer, tier) {
       const off = vec2(N.x, N.z.negate().mul(select(below, -1, 1))).mul(k).toVar();
       const seen = uni.opaque.sample(screenUV.add(off.mul(select(below, 1, 0.55))).clamp(0.001, 0.999)).level(0).rgb;
       // Waves squeeze and stretch the reflection. Where many of its texels fall into one pixel, average across them.
-      const muv = screenUV.add(off.mul(select(path.split.greaterThan(0.5), 0.22, 1)).mul(vec2(1, 1.6))).toVar();
-      const mx = dFdx(muv).clamp(-0.02, 0.02).toVar(), my = dFdy(muv).clamp(-0.02, 0.02).toVar(), mirrored = vec4(0).toVar();
-      for (const [x, y] of [[0, 0], [-0.38, 0.14], [0.38, -0.14], [0.14, 0.38], [-0.14, -0.38], [0.6, 0.6], [-0.6, -0.6], [0.6, -0.6], [-0.6, 0.6]]) mirrored.addAssign(uni.mirror.sample(muv.add(mx.mul(x)).add(my.mul(y)).clamp(0.001, 0.999)).level(0).div(9));
+      const muv = screenUV.add(off.mul(select(below, 0.55, 1)).mul(select(path.split.greaterThan(0.5), 0.22, 1)).mul(vec2(1, 1.6))).toVar();
+      const mx = dFdx(muv).clamp(-0.02, 0.02).toVar(), my = dFdy(muv).clamp(-0.02, 0.02).toVar(), mirrored = vec4(0).toVar(), soft = select(below, float(0.0028).mul(smoothstep(30, 6, dist)), 0);
+      for (const [x, y] of [[0, 0], [-0.38, 0.14], [0.38, -0.14], [0.14, 0.38], [-0.14, -0.38], [0.6, 0.6], [-0.6, -0.6], [0.6, -0.6], [-0.6, 0.6]]) mirrored.addAssign(uni.mirror.sample(muv.add(mx.mul(x)).add(my.mul(y)).add(vec2(soft.mul(x), soft.mul(y * 1.7))).clamp(0.001, 0.999)).level(0).div(9));
+      // The mirrored world lies a second way through the water: it loses light and contrast, as real undersides show.
+      const veil = select(below, float(1), 0);
+      mirrored.rgb.assign(mix(mirrored.rgb, mix(vec3(luminance(mirrored.rgb)), mirrored.rgb, 0.8).mul(vec3(0.27, 0.32, 0.3)).add(U.fogColor.mul(U.skyColor.add(U.keyColor.mul(0.04))).mul(0.09).mul(mirrored.a)), veil));
       const R = reflect(V, Nf).toVar();
       const envR = envNode(R, float(0.04));
       // Edge-on through a pane, the thin strip of surface repeats what lies just under it, broken by glints of the lamps.

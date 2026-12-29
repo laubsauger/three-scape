@@ -3,27 +3,71 @@ import {
   attribute, vec3, float, color, mix, smoothstep, abs, sin, cos, fract, positionLocal, positionWorld, normalWorldGeometry,
   cameraPosition, dot, normalize, cross, dFdx, dFdy, sign, varying, mx_noise_float, fwidth, exp, select, max, Fn, Loop, int, vec2, vec4, uv, floor, atan, texture, normalLocal, cameraProjectionMatrix, screenSize, screenCoordinate, interleavedGradientNoise,
 } from 'three/tsl';
-import { HALF } from '../config.js';
+import { HALF, WATER_Y } from '../config.js';
 import { U } from '../core/env.js';
-import { tankMaterial } from '../core/material.js';
+import { tankMaterial, path } from '../core/material.js';
 import { bake } from '../core/bake.js';
+import { currentAt } from '../core/medium.js';
+import { touchAt } from '../core/touch.js';
 import { hash1, hash2 } from '../core/noise.js';
 
-/** Air movement. Same field for leaves and the drops that sit on them. */
-export const breeze = (p) => {
-  const t = U.time, a = p.x.mul(0.9).add(p.z.mul(0.7)), gust = sin(t.mul(0.23).sub(p.x.mul(0.25))).mul(0.45).add(0.6);
-  return vec3(
-    sin(t.mul(1.7).sub(a)).mul(0.6).add(sin(t.mul(3.1).add(p.y.mul(3)).add(a)).mul(0.25)),
-    sin(t.mul(2.3).add(p.x.mul(2.1)).add(p.z)).mul(0.35),
-    cos(t.mul(1.3).add(a.mul(1.3))).mul(0.5),
-  ).mul(gust).mul(0.045);
+// ---- Movement in the slow air under the lamps ----
+// Every plant moves the way its build lets it. All terms are plain sines of the time, so last frame's place costs no memory.
+//   lean   the whole plant gives to the draught (grasses, stalks)          bob    a frond rises and sinks on its own weight
+//   swing  a hanging thread is a pendulum, its lower part follows later    nod    a blade nods about its base and turns on its stalk
+/** Slow draught, -1..1. ph shifts it from plant to plant; neighbours move nearly together. */
+const draught = (t, ph) => { const a = t.mul(0.9).add(ph); return vec3(sin(a).add(sin(a.mul(1.7).add(1)).mul(0.3)), 0, cos(a.mul(0.8).add(1)).mul(0.55)); };
+const gust = (t, p) => sin(t.mul(0.19).sub(p.x.mul(0.2))).mul(0.35).add(0.65);
+const SWING = 0.075;
+/**
+ * Offset at time t. s: phase, open (0 sheltered .. 1 free), flex, lean, bob, swing (flex of the thread, 0 for none), pace of the pendulum,
+ * nod: two amplitudes along the leaf normal `axis`, rnd: leaf random. Terms given as the number 0 are left out of the shader.
+ */
+const drift = (s, t) => {
+  const p = positionLocal, ph = s.phase.mul(2.2).add(p.x.mul(0.35)).add(p.z.mul(0.3)), g = gust(t, p);
+  let d = vec3(0);
+  if (s.lean) d = d.add(draught(t, ph).mul(s.flex).mul(s.lean));
+  if (s.bob) { const b = t.mul(0.75).add(ph.mul(1.6)); d = d.add(vec3(cos(b.mul(0.7)).mul(0.25), sin(b).add(sin(b.mul(1.9)).mul(0.2)), sin(b.mul(0.6).add(2)).mul(0.2)).mul(s.flex).mul(s.bob)); }
+  if (s.nod) d = d.add(s.axis.mul(sin(t.mul(0.62).add(s.rnd.mul(6.28)).add(ph)).mul(s.nod[0]).add(sin(t.mul(0.43).add(s.rnd.mul(17)).add(ph)).mul(s.nod[1]))));
+  d = d.mul(s.open); // threads and vines carry the shelter in their flex, so stem and leaves stay together
+  if (s.swing) { const b = t.mul(s.pace).add(s.phase.mul(2.6)).sub(s.swing.max(0).sqrt().mul(1.1)); d = d.add(vec3(sin(b), 0, cos(b.mul(0.83).add(s.phase.mul(9))).mul(0.7)).mul(s.swing).mul(SWING)); }
+  return d.mul(g);
+};
+/** Amplitudes of the nod at (u, v) of a blade, or of the tilt of a round leaf on a central stalk. The same in the shader and for the drops. */
+export const nodAt = (m, u, v) => (m.round ? [v * Math.sin(Math.PI * u) * m.nod, v * Math.cos(Math.PI * u) * m.nod] : [v * v * m.nod, u * v * (m.turn || 0)]);
+/** Resting place to moving place, and the world position of the last frame for temporal AA. push: how far animals press it aside. */
+const moved = (at, push, swell = null) => {
+  let q = positionLocal.add(at(U.time)); if (push) q = q.add(push);
+  return { position: swell ? inside(q.toVar()).add(swell) : inside(q.toVar()), prevWorld: positionWorld.sub(at(U.time)).add(at(U.time.sub(U.dt))) };
+};
+/**
+ * m (option `move` of plantMaterial): lean, bob, nod, turn in units per unit of flex or of scale; swing: a hanging thread; round: disc leaf;
+ * give, most: how far animals push it, flex * give up to most; vine: instances carry iHang, the flex of the stem they hang on;
+ * stems: merged stems with their own flex, whose hanging roots (part 2) follow the water.
+ */
+const motion = (m, swell) => {
+  const A = attribute('aA', 'vec4'), B = attribute('aB', 'vec4'), S = attribute('iSeed', 'vec4');
+  if (m.stems) {
+    const deep = float(WATER_Y).sub(positionLocal.y).max(0), wet = select(B.y.sub(2).abs().lessThan(0.5), deep.mul(deep).mul(0.045).min(0.26), 0);
+    const s = { phase: B.z, open: float(1), flex: A.z, swing: A.z, pace: float(0.7) };
+    return moved((t) => drift(s, t).add(currentAt(positionLocal, t.sub(deep.mul(0.42))).mul(wet)), touchAt(positionLocal).mul(A.z.mul(1.2).add(wet.mul(2)).min(0.9)), swell);
+  }
+  const flex = A.z.mul(S.w), hang = m.vine ? attribute('iHang', 'float') : 0, leaf = select(B.y.lessThan(0.5), S.w, 0), u = A.x.mul(Math.PI);
+  const nod = m.nod && (m.round ? [sin(u).mul(A.y).mul(leaf).mul(m.nod), cos(u).mul(A.y).mul(leaf).mul(m.nod)] : [A.y.mul(A.y).mul(leaf).mul(m.nod), A.x.mul(A.y).mul(leaf).mul(m.turn)]);
+  const s = { phase: S.x, open: floor(S.z).div(8), flex, lean: m.lean, bob: m.bob, swing: m.swing ? flex.mul(floor(S.z).div(8)) : hang, pace: m.swing ? mix(float(1.25), float(0.6), fract(S.z)) : float(0.7), nod, axis: normalize(normalLocal), rnd: B.z };
+  let give = flex.mul(m.give || 0).min(m.most ?? 0.5); if (m.vine) give = give.add(hang.mul(1.2)).min(0.9);
+  return moved((t) => drift(s, t), m.give ? touchAt(positionLocal).mul(give) : null, swell);
+};
+/** The same movement for a water drop: everything its leaf does at that spot, stored per drop. */
+export const dropMotion = () => {
+  const S = attribute('iSeed', 'vec4'), W = attribute('iSway', 'vec4'), N = attribute('iNod', 'vec4');
+  const s = { phase: S.x, open: S.y, flex: S.w, lean: W.x, bob: W.y, swing: S.z, pace: W.z, nod: [N.x, N.y], rnd: N.z, axis: attribute('iAxis', 'vec3') };
+  return moved((t) => drift(s, t), touchAt(positionLocal).mul(N.w));
 };
 /** Leaves flatten against the glass instead of passing through it, and keep their order: all of them fit into the last millimetre. */
 const FILM = 0.011;
 const press = (x, half) => { const d = float(half).sub(abs(x)); return sign(x).mul(float(half).sub(select(d.greaterThan(FILM), d, exp(d.sub(FILM).mul(6)).mul(FILM)))); };
 const inside = (q) => vec3(press(q.x, HALF.x), q.y, press(q.z, HALF.z));
-/** Sway, kept behind the glass. */
-export const swayed = (flex) => inside(positionLocal.add(breeze(positionLocal).mul(flex)).toVar());
 /** Half a pixel in world units at a local position (the land plants stand at the origin, so local is world). */
 const halfPixel = (p) => cameraPosition.sub(p).length().div(cameraProjectionMatrix.element(1).y.mul(screenSize.y));
 /** World-space relief from a height in world units. */
@@ -33,10 +77,10 @@ export const relief = (h) => {
   const g = r1.mul(dFdx(h)).add(r2.mul(dFdy(h))).mul(sign(det));
   return normalize(N.mul(max(abs(det), 1e-9)).sub(g));
 };
-/** Sway for threads: tubes swell to at least a pixel across, so a far thread stays a line instead of a row of dots. */
-const thick = (flex) => {
+/** Threads swell to at least a pixel across, so a far one stays a line instead of a row of dots. */
+const thick = () => {
   const w = attribute('aB', 'vec4').w, k = attribute('iSeed', 'vec4').w, r = w.mul(select(k.lessThan(0.001), 1, k));
-  return swayed(flex).add(normalize(normalLocal).mul(select(w.greaterThan(0), halfPixel(positionLocal).mul(0.95).min(0.022).sub(r).max(0), 0)));
+  return normalize(normalLocal).mul(select(w.greaterThan(0), halfPixel(positionLocal).mul(0.95).min(0.022).sub(r).max(0), 0));
 };
 /** 1 where one repeat of a pattern coordinate covers several pixels, 0 where it is lost inside one. */
 export const calm = (x) => smoothstep(0.75, 0.25, fwidth(x));
@@ -52,6 +96,8 @@ const lines = (x, w) => { const f = fwidth(x).max(1e-5); return mix(float(w), sm
  * ragged: part 2 (the felt under moss) ends in a torn edge
  * quilt: 0..1, fine net of veins in a large leaf
  * wax: 0..1, a smooth cuticle over the veins, rim: soft light in the outline of moss cushions
+ * clear: 0..0.25, how much of the blade is see-through between veins and towards the edges
+ * move: how it sways and gives way, see motion(); without it the plant lies still
  * vein: 'pinnate' | 'radial' | 'parallel' | 'fan' | 'none', veinN, veinTint, rough, trans (0..1), mask(c) -> bool, paint(col, c) -> col
  */
 export function plantMaterial(o) {
@@ -114,17 +160,25 @@ export function plantMaterial(o) {
   const hue = all.div(max(all.x, max(all.y, all.z)).add(0.01)).clamp(0.03, 1);
   let through = hue.pow(vec3(thickness.mul(0.9).add(0.3))).mul(exp(thickness.mul(-1.05))).mul(vec3(1.12, 1.05, 0.62)).mul(t).mul(0.62);
   if (o.rim) { const e = abs(dot(normalize(normalWorldGeometry), normalize(cameraPosition.sub(positionWorld)))).oneMinus(); through = through.mul(e.mul(e).mul(o.rim).add(0.6)); }
-  return tankMaterial({
+  const m = tankMaterial({
     name: o.name, color: all,
     roughness: select(part.sub(4).abs().lessThan(0.5).and(o.pool ? true : false), 0.04, select(isLeaf, select(back, rough.add(0.3), rough), select(part.sub(2).abs().lessThan(0.5), float(o.partRough ?? 0.5), float(o.stemRough ?? 0.5)))).clamp(0.04, 1),
     specular: o.specular ? float(o.specular) : mix(float(0.05), float(o.gloss ?? 1), ao),
     normal: o.vein && o.vein !== 'none' ? relief(h.mul(select(isLeaf, 1, 0)).mul(S.w).mul(o.relief ?? 0.5)) : undefined,
-    position: o.thin ? thick(attribute('aA', 'vec4').z.mul(attribute('iSeed', 'vec4').w)) : swayed(attribute('aA', 'vec4').z.mul(attribute('iSeed', 'vec4').w)),
+    ...(o.move ? motion(o.move, o.thin ? thick() : null) : { position: o.thin ? inside(positionLocal).add(thick()) : inside(positionLocal) }),
     clearcoat: o.wax ? select(isLeaf.and(back.not()), float(o.wax), 0) : undefined, clearcoatRoughness: o.wax ? mix(float(0.2), float(0.07), wet) : undefined,
     translucency: through.mul(select(part.lessThan(0.5).or(part.greaterThan(1.5)), 1, 0.05)).mul(ao.mul(0.6).add(0.4)),
     ao, mask: o.thin ? kept : o.mask || o.ragged ? isLeaf.and(o.mask ? o.mask(c) : true).or(part.greaterThan(0.5).and(o.ragged
       ? part.sub(2).abs().greaterThan(0.5).or(v.lessThan(mx_noise_float(positionWorld.mul(38)).mul(0.45).add(0.82))) : true)) : undefined,
   });
+  if (o.clear) {
+    // See-through by chance: a changing share of the pixels is left out and the temporal filter melts it into real transparency. Not in shadows or mirrors.
+    const holes = select(isLeaf, vein.max(rib).min(1).oneMinus().mul(smoothstep(0.1, 1, au.max(v.mul(v))).mul(0.6).add(0.4)).mul(o.clear), 0);
+    const own = floor(vec2(B.z.mul(61), S.x.mul(83).add(B.z.mul(17)))), noise = fract(interleavedGradientNoise(screenCoordinate.xy.add(own)).add(U.frame.mul(0.61803)));
+    m.maskNode = m.maskNode.and(path.mirrorOn.greaterThan(0.5).or(noise.greaterThan(holes)));
+  }
+  m.userData.move = o.move; // emersed.js gives the drops on its leaves the same movement
+  return m;
 }
 /** Dense moss seen between the needles: a dark felt of tiny shoots. */
 export const felt = (deep, high) => () => {
@@ -152,28 +206,46 @@ const fronds = (renderer) => bake(renderer, 512, Fn(() => {
   const per = 5, p = uv().mul(per), i = floor(p).toVar(), f = fract(p).toVar(), best = vec3(0).toVar();
   Loop({ start: int(-1), end: int(1), condition: '<=', name: 'fy' }, ({ fy: y }) => {
     Loop({ start: int(-1), end: int(1), condition: '<=', name: 'fx' }, ({ fx: x }) => {
-      Loop({ start: int(0), end: int(30), condition: '<', name: 'fk' }, ({ fk: k }) => {
+      Loop({ start: int(0), end: int(24), condition: '<', name: 'fk' }, ({ fk: k }) => {
         const o = vec2(float(x), float(y)), c = i.add(o).add(per).mod(per).add(float(k).mul(11.7)).toVar(), q = hash1(c.add(3.3)).toVar();
         const d = f.sub(o).sub(hash2(c)).toVar(), a = q.mul(6.2832), g = d.x.mul(cos(a)).add(d.y.mul(sin(a))).add(0.1).toVar(), b = abs(d.y.mul(cos(a)).sub(d.x.mul(sin(a)))).toVar();
-        const t = g.div(0.95).toVar(), wide = float(0.17).mul(t.oneMinus()).mul(smoothstep(0, 0.18, t)).toVar();
-        const comb = cos(g.sub(b.mul(0.9)).mul(72)).mul(0.5).add(0.5), stem = smoothstep(0.022, 0.006, b);
+        const t = g.div(0.95).toVar(), wide = float(0.25).mul(t.oneMinus()).mul(smoothstep(0, 0.22, t)).toVar();
+        const comb = cos(g.sub(b.mul(0.9)).mul(64)).mul(0.5).add(0.5), stem = smoothstep(0.016, 0.004, b);
         const inside = t.greaterThan(0).and(t.lessThan(1)).and(b.lessThan(wide));
-        const h = select(inside, max(comb.mul(0.75).add(0.15).mul(b.div(wide.max(0.001)).mul(-0.4).add(1)), stem.mul(0.9)).mul(q.mul(0.5).add(0.5)), 0).toVar();
+        const h = select(inside, max(comb.mul(0.42).add(0.42).mul(b.div(wide.max(0.001)).mul(-0.45).add(1)), stem.mul(0.72)).mul(q.mul(0.4).add(0.6)), 0).toVar();
         best.assign(h.greaterThan(best.x).select(vec3(h, q, t), best));
       });
     });
   });
-  return vec4(best.x.max(0.2), best.yz, 1);
+  return vec4(best.x.max(0.24), best.yz, 1);
 })(), { name: 'moss fronds' });
+
+/** Pixel size (world units) from which the far mesh of the coat is good enough. */
+export const COAT_FAR = 0.0085;
+/** Cushions of moss: domes of two sizes that meet in dark creases. r height and g random of the large ones, b and a of the small ones. */
+const domes = (renderer) => bake(renderer, 512, Fn(() => {
+  const field = (per, seed, id) => {
+    const p = uv().mul(per), i = floor(p).toVar(), f = fract(p).toVar(), best = vec3(9, 9, 0).toVar(); // nearest, second nearest, random
+    Loop({ start: int(-1), end: int(1), condition: '<=', name: `y${id}` }, ({ [`y${id}`]: y }) => {
+      Loop({ start: int(-1), end: int(1), condition: '<=', name: `x${id}` }, ({ [`x${id}`]: x }) => {
+        const o = vec2(float(x), float(y)), c = i.add(o).add(per).mod(per).add(seed).toVar(), k = hash1(c.add(3.3)).toVar(), d = o.add(hash2(c).mul(0.8).add(0.1)).sub(f).length().div(k.mul(0.4).add(0.8)).toVar();
+        best.assign(d.lessThan(best.x).select(vec3(d, best.x, k), vec3(best.x, best.y.min(d), best.z)));
+      });
+    });
+    const e = best.y.sub(best.x).div(0.8).min(1).oneMinus(); // 0 in the crease between two cushions, round towards the middle
+    return vec2(e.mul(e).oneMinus(), best.z);
+  };
+  return vec4(field(8, 1.7, 'a'), field(21, 9.1, 'b'));
+})(), { name: 'moss domes' });
 
 /**
  * The continuous moss body: shell k of n is drawn as instance with iSeed.x = k / n; the shoots thin out towards the tips.
  * aA.z picks the species: flat feather moss below 0.4, cushion moss in the middle, hair-cap above 0.62.
  */
 export function coatMaterial(renderer, shells) {
-  const A = varying(attribute('aA', 'vec4')), s0 = varying(attribute('iSeed', 'vec4')).x, n = abs(normalWorldGeometry), stars = shoots(renderer), flat = fronds(renderer);
+  const A = varying(attribute('aA', 'vec4')), s0 = varying(attribute('iSeed', 'vec4')).x, n = abs(normalWorldGeometry), stars = shoots(renderer), flat = fronds(renderer), mounds = domes(renderer);
   const lying = n.y.greaterThan(n.x.max(n.z)), side = n.x.greaterThan(n.z);
-  const tri = (t, k) => { const q = positionWorld.mul(k); return select(lying, texture(t, q.xz), select(side, texture(t, q.zy), texture(t, q.xy))); };
+  const tri = (t, k, at = positionWorld) => { const q = at.mul(k); return select(lying, texture(t, q.xz), select(side, texture(t, q.zy), texture(t, q.xy))); };
   // A shell is a slab, not a sheet: each pixel samples another depth of it and temporal AA blends them, which hides the steps.
   const dither = fract(interleavedGradientNoise(screenCoordinate.xy).add(fract(U.time.mul(37.17)))).toVar();
   const s = s0.add(dither.sub(0.5).mul(1.4 / shells).mul(select(s0.lessThan(0.01), 0, 1))).toVar();
@@ -184,30 +256,35 @@ export function coatMaterial(renderer, shells) {
   const soft = smoothstep(0.012, 0.055, fwidth(positionWorld).length()).toVar();
   const tx = mix(shoot.xyz, vec3(0.55, 0.5, 0.5), soft.mul(0.55)).toVar();
   // The mat frays: islands at the border, bark showing through wherever it is thin.
-  const clump = tri(stars, 0.47).x.mul(1.5).min(1).toVar();
-  const bound = mid.mul(0.55).add(mx_noise_float(positionWorld.mul(9)).mul(0.5)).add(fine.mul(0.35)).add(0.3).clamp(0.05, 0.93).toVar(), fray = A.x.greaterThan(bound);
+  // Cushions 4 cm and 1.5 cm across carry the look at every distance: they are wider than a pixel even in the opening view.
+  const mound = tri(mounds, 0.3, positionWorld.add(vec3(mid, fine, mid.add(fine).mul(-0.7)).mul(vec3(0.07, 0.035, 0.05)))).toVar(), swell = mix(float(1), float(0.72), feather).toVar(), heap = mound.x.mul(0.45).add(mound.z.mul(0.55)).toVar(), crease = smoothstep(0.1, 0.85, heap).toVar(), clump = heap.mul(1.15).min(1).toVar();
+  // The depth is stored per vertex, so its outline would follow the triangles: noise moves it by a few millimetres either way.
+  const steep = vec2(dFdx(A.x), dFdy(A.x)).length().div(fwidth(positionWorld).length().max(1e-5)).min(14), deep = A.x.add(mid.mul(0.6).add(fine.mul(0.9)).mul(steep).mul(0.08)).toVar();
+  const bound = mid.mul(0.55).add(mx_noise_float(positionWorld.mul(9)).mul(0.5)).add(fine.mul(0.35)).add(0.4).clamp(0.2, 0.93).toVar(), fray = deep.greaterThan(bound);
   // Beyond the mat a dark film of young shoots and rhizoids thins out into bark and stone.
-  const film = A.x.mul(2.4).add(fine.mul(0.7)).add(mid.mul(0.5)).greaterThan(dither);
+  const film = A.x.mul(fine.mul(2.4).add(mid.mul(1.6)).add(2.1)).greaterThan(dither);
+  // The first, third and fifth shell are missing in the far mesh. They dissolve before it takes over.
+  const odd = s0.mul(shells).add(0.5).floor().mod(2).greaterThan(0.5), size = halfPixel(positionWorld).mul(2), stays = odd.not().or(smoothstep(COAT_FAR * 0.55, COAT_FAR, size).lessThan(fract(dither.add(s0.mul(3.7)))));
   const lift = s.mul(0.5).add(tx.x.mul(0.65)).toVar();
   const leaf = (deep, body, tip) => mix(mix(color(deep), color(body), smoothstep(0.05, 0.6, lift)), color(tip), smoothstep(0.55, 1.1, lift.add(tx.y.sub(0.5).mul(0.35))));
   let c = mix(leaf(0x10180b, 0x3a5528, 0x71894c), leaf(0x12180a, 0x43562a, 0x7c8a4a), smoothstep(-0.18, 0.22, big));
-  c = mix(c, leaf(0x1a2410, 0x3d5026, 0x68793c).mul(mix(float(0.42), float(1), smoothstep(0.05, 0.4, lift))), feather);
+  c = mix(c, leaf(0x1a2410, 0x3a4e25, 0x5f7238).mul(mix(float(0.42), float(1), smoothstep(0.15, 0.62, lift))), feather);
   c = mix(c, leaf(0x0c140b, 0x2c4527, 0x5d7a48), hair);
-  const mat = c.mul(mid.mul(0.4).add(0.88)).mul(A.w.mul(0.75).add(0.25)).mul(mix(clump.mul(0.7).add(0.45), float(0.95), feather.max(soft.mul(0.7)))).mul(normalWorldGeometry.y.mul(0.3).add(0.78)).mul(smoothstep(-0.05, 0.4, A.x.sub(bound)).mul(0.4).add(0.6)).mul(fine.mul(0.35).add(1));
+  const mat = c.mul(mid.mul(0.4).add(0.88)).mul(A.w.mul(0.75).add(0.25)).mul(mix(float(1), crease.mul(0.68).add(0.26), swell)).mul(mix(vec3(1.02, 0.86, 0.6), vec3(0.72, 0.92, 0.7), mound.y.mul(0.55).add(mound.w.mul(0.45)).sub(0.5).mul(0.9).add(fine.mul(0.3)).add(0.5).clamp(0, 1))).mul(normalWorldGeometry.y.mul(0.3).add(0.78)).mul(smoothstep(-0.05, 0.4, deep.sub(bound)).mul(0.4).add(0.6)).mul(fine.mul(0.35).add(1));
   const lively = mix(vec3(dot(mat, vec3(0.25, 0.65, 0.1))), mat, 1.1).max(0.002).mul(vec3(1.03, 1, 0.9));
-  const col = mix(mix(color(0x1b150c), color(0x28300f), fine.add(0.5).clamp(0, 1)), lively, smoothstep(-0.24, 0.1, A.x.sub(bound))).toVar();
-  const ao = A.w.max(feather.mul(0.8)).mul(lift.mul(0.75).add(0.3)).mul(clump.max(soft).mul(0.5).add(0.55)).min(1);
+  const col = mix(mix(color(0x1c1f10), color(0x303d18), fine.add(0.5).clamp(0, 1)), lively, smoothstep(-0.14, 0.08, deep.sub(bound))).toVar();
+  const ao = A.w.max(feather.mul(0.8)).mul(lift.mul(0.75).add(0.3)).mul(crease.mul(0.55).add(0.45)).min(1);
   const rim = abs(dot(normalize(normalWorldGeometry), normalize(cameraPosition.sub(positionWorld)))).oneMinus().toVar();
   return tankMaterial({
     name: 'mosscoat', color: col, roughness: mix(float(0.85), float(0.5), lift.min(1)), specular: lift.mul(0.55).min(0.6), ao,
-    normal: relief(tx.x.mul(0.008).add(mid.mul(0.008))),
+    normal: relief(tx.x.mul(0.008).add(mid.mul(0.008)).add(mound.x.mul(0.05).add(mound.z.mul(0.024)).mul(swell))),
     position: (() => {
       const a = attribute('aA', 'vec4'), k = attribute('iSeed', 'vec4').x, tall = mix(mix(float(0.012), a.y.mul(0.016).add(0.018), smoothstep(0.36, 0.44, a.z)), float(0.042), smoothstep(0.58, 0.66, a.z));
       const q = positionLocal.add(attribute('normal', 'vec3').mul(k.mul(tall).mul(a.x.mul(0.8).add(0.2)))).toVar();
-      return inside(vec3(q.x, q.y.sub(k.mul(k).mul(0.004)), q.z).add(breeze(q).mul(k.mul(0.14))));
+      return inside(vec3(q.x, q.y.sub(k.mul(k).mul(0.004)), q.z).add(draught(U.time, q.x.mul(0.9).add(q.z.mul(0.7))).mul(k.mul(0.005))));
     })(),
     // Shoot tips scatter light sideways: a soft rim where the cushion turns away from the eye.
     translucency: col.mul(vec3(1.25, 1.15, 0.5)).mul(s.mul(0.3).add(rim.mul(rim).mul(lift.min(1)).mul(0.9))),
-    mask: select(s0.lessThan(0.01), film, fray.and(tx.x.mul(mix(clump.mul(0.6).add(0.5), float(1), feather)).greaterThan(s.mul(0.72).add(0.02)))),
+    mask: select(s0.lessThan(0.01), film, fray.and(stays).and(tx.x.mul(mix(clump.mul(0.6).add(0.5), float(1), feather)).greaterThan(s.mul(0.72).add(0.02)))),
   });
 }

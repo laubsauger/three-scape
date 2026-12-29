@@ -21,7 +21,7 @@ const loud = (p) => p.evaluate(() => { if (!window.__ear || __ear.ctx.state !== 
 const cam = (p) => p.evaluate(() => ({ p: __dio.camera.position.toArray().map((v) => +v.toFixed(2)), mode: __dio.rig.mode, h: +__dio.lights.hour.toFixed(2), s: __dio.stats() }));
 const seen = (p, s) => p.evaluate((s) => { for (let e = document.querySelector(s); e; e = e.parentElement) { const c = getComputedStyle(e); if (c.visibility === 'hidden' || c.display === 'none' || +c.opacity < 0.05) return false; } return true; }, s);
 const nudge = async (p) => { await p.mouse.move(700 + Math.random() * 60, 420); await p.mouse.move(760 + Math.random() * 60, 440); };
-const stored = (p) => p.evaluate(() => JSON.parse(localStorage.dioSet ?? '{}'));
+const stored = (p) => p.evaluate(() => JSON.parse(localStorage.dioLook ?? '{}'));
 
 const desk = await b.newContext({ viewport: { width: 1600, height: 900 } });
 let p = await visit(desk);
@@ -32,15 +32,18 @@ ok('untouched it stays silent', await p.evaluate(() => !window.__ear));
 ok('at rest there is only the tank', await has(p, 'idle') && !await seen(p, '#quiet') && !await seen(p, '#panel') && !await seen(p, '#caption'));
 await p.screenshot({ path: 'shots/ui/rest.png' });
 await nudge(p); await p.waitForTimeout(1200);
-ok('a movement brings the small controls, and only those', await seen(p, '#sound') && await seen(p, '#hide') && !await seen(p, '#panel'));
+ok('a movement brings the small controls, and only those', await seen(p, '#full') && await seen(p, '#hide') && !await seen(p, '#panel'));
 
 // Sound: wakes with the first touch, comes in slowly, goes quickly.
 await p.mouse.down(); await p.mouse.move(900, 430, { steps: 8 }); await p.mouse.up();
 await p.waitForTimeout(500); ok('dragging takes over the camera', (await cam(p)).mode === 'still');
-await p.waitForTimeout(6000); let l = await loud(p);
+let l; const loudOn = await p.evaluate(() => !document.querySelector('#sound').hidden); // sound is switched off until there are real recordings
+if (loudOn) {
+await p.waitForTimeout(6000); l = await loud(p);
 ok('the first touch wakes the sound', l > -60 && l < -12, `${l} dB`);
 await p.keyboard.press('m'); await p.waitForTimeout(1300); l = await loud(p); ok('M mutes', l < -90, `${l} dB`); ok('and that is remembered', (await stored(p)).sound === false);
 await nudge(p); await p.locator('#sound').click(); await p.waitForTimeout(5000); l = await loud(p); ok('the icon brings it back', l > -60, `${l} dB`);
+}
 
 // The margin.
 await nudge(p); await p.locator('#more').click(); await p.waitForTimeout(1500);
@@ -57,6 +60,11 @@ for (const [k, get] of [['warmth', () => __dio.lights.warmth], ['level', () => _
 if (await p.locator('#dof').isVisible()) { const x = await p.evaluate(() => __dio.frame.ui.dof.value); await p.locator('#dof').click(); ok('lens blur switches', await p.evaluate(() => __dio.frame.ui.dof.value) !== x); await p.locator('#dof').click(); }
 if (await p.locator('#table').isVisible()) { await p.locator('#table').click(); ok('the table choice is remembered', (await stored(p)).table === false); await p.locator('#table').click(); }
 
+// Reset: everything a visitor can change goes back, and the opening shot starts again.
+await p.locator('#warmth').focus(); await p.keyboard.press('End'); await p.locator('#dof').click(); await p.locator('#fixture').click();
+await p.locator('#reset').click(); await p.waitForTimeout(2500);
+{ const r = await p.evaluate(() => ({ w: __dio.lights.warmth, dof: __dio.frame.ui.dof.value })), c = await cam(p); ok('reset brings the defaults and the opening view back', r.w === 0 && r.dof === 0 && c.mode === 'drift' && Math.hypot(c.p[0] - 14, c.p[1] - 3.1, c.p[2] - 27) < 2, JSON.stringify([r, c])); }
+
 // Food, also on the smaller picture.
 await p.keyboard.press('1'); await p.waitForTimeout(2500);
 const food = () => p.evaluate(() => __dio.world.foods.length); const f0 = await food();
@@ -71,7 +79,7 @@ await p.keyboard.press('g'); await p.waitForTimeout(1200); ok('and leaves with i
 
 // Hidden stays hidden.
 await nudge(p); await p.locator('#hide').click(); await p.waitForTimeout(700);
-ok('one line tells the way back', await seen(p, '#caption') && /H/.test(await p.locator('#caption').textContent())); await p.screenshot({ path: 'shots/ui/hidden.png' });
+ok('one line tells the way back', await seen(p, '#caption') && /Escape/.test(await p.locator('#caption').textContent())); await p.screenshot({ path: 'shots/ui/hidden.png' });
 await p.waitForTimeout(7500); await nudge(p); await p.waitForTimeout(1200);
 ok('hidden stays hidden when the mouse moves', !await seen(p, '#quiet') && !await seen(p, '#caption'));
 await p.keyboard.press('h'); await p.waitForTimeout(1200); ok('H brings it back', await seen(p, '#quiet'));

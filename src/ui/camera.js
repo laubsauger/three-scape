@@ -201,12 +201,12 @@ export function createRig({ camera, canvas, world, layout, frame, veil }) {
   };
   const basis = () => { fwd.copy(wantT).sub(wantP).normalize(); right.crossVectors(fwd, v.set(0, 1, 0)).normalize(); up.crossVectors(right, fwd); };
   const pan = (dx, dy) => { basis(); const k = wantP.distanceTo(wantT) * perPixel(); v.copy(right).multiplyScalar(-dx * k).addScaledVector(up, dy * k); wantP.add(v); wantT.add(v); };
-  // Towards the spot under the cursor, and through the glass when it lies in the water. Away again, the tank comes back to the middle.
+  // Towards the spot under the cursor, and through the glass when it lies in the water. Away again, straight back along the same line.
   const dolly = (k, x = innerWidth / 2, y = innerHeight / 2) => {
     spot(x, y, grip);
     const d = Math.max(0.5, wantP.distanceTo(grip)), step = k < 1 ? Math.min(d * (1 - k), Math.max(0, d - 1.4)) : Math.min(6, Math.max(0.15, d * (1 - 1 / k))) * -1;
     v.copy(grip).sub(wantP).normalize().multiplyScalar(step); wantP.add(v); wantT.add(v);
-    if (k > 1 && !inTank(wantP)) { wantT.lerp(v.set(0, 5, 0), Math.min(0.12, (k - 1) * 0.5)); if (wantP.length() > 48) wantP.setLength(48); }
+    if (wantP.length() > 48) { v.copy(wantP); wantP.setLength(48); wantT.add(wantP).sub(v); }
   };
   canvas.addEventListener('pointerdown', (e) => { canvas.setPointerCapture(e.pointerId); pointers.set(e.pointerId, [e.clientX, e.clientY]); drag = { pan: e.button === 2 || e.shiftKey, moved: 0, held: false }; pinch = 0; spin.x = spin.y = 0; });
   canvas.addEventListener('pointermove', (e) => {
@@ -265,6 +265,8 @@ export function createRig({ camera, canvas, world, layout, frame, veil }) {
       if (far) { curtain(450, () => jump(s)); return; }
       wantP.copy(s.p); wantT.copy(s.t); wantMm = s.mm; wantFocus = s.f; smooth = 1.6;
     },
+    /** The opening shot again, as on a first visit. */
+    restart() { if (mode !== 'drift') api.setMode('drift'); cancel(); begun = false; shot = null; curtain(700, nextShot); },
     lens(x) { wantMm = x; },
     /** For stills: focus without moving. */
     settle(dt) { autofocus(dt); focus = wantFocus; frame.ui.focus.value = focus; aperture(); },
@@ -282,8 +284,12 @@ export function createRig({ camera, canvas, world, layout, frame, veil }) {
         }
         // Let go in motion and it glides out.
         if (!pointers.size && Math.abs(spin.x) + Math.abs(spin.y) > 6) { const e = Math.exp(-dt * 5); turn(Math.max(-900, Math.min(900, spin.x)) * dt * 0.6, Math.max(-900, Math.min(900, spin.y)) * dt * 0.6); spin.x *= e; spin.y *= e; }
-        // Nobody gets lost in the dark: when the tank has left the view, it drifts back in.
-        if (!pointers.size && !inTank(wantP)) { v.copy(wantT); v.clamp(right.set(-HALF.x, 0, -HALF.z), up.set(HALF.x, TANK.h, HALF.z)); if (v.distanceTo(wantT) > 1) wantT.lerp(v, 1 - Math.exp(-dt * 1.5)); }
+        // Nobody gets lost in the dark: only when no part of the tank is in the picture any more does it drift back in.
+        if (!pointers.size && !inTank(wantP)) {
+          basis(); const ty = Math.tan(camera.fov * Math.PI / 360), tx = ty * camera.aspect; let seen = false;
+          for (let i = 0; i < 27 && !seen; i++) { v.set((i % 3 - 1) * HALF.x, (Math.floor(i / 3) % 3) * TANK.h / 2, (Math.floor(i / 9) - 1) * HALF.z).sub(wantP); const z = v.dot(fwd); seen = z > 0 && Math.abs(v.dot(right)) < z * tx && Math.abs(v.dot(up)) < z * ty; }
+          if (!seen) wantT.lerp(v.set(0, 5, 0), 1 - Math.exp(-dt * 0.8));
+        }
         right.copy(wantP); keepClear(wantP); wantT.add(right.subVectors(wantP, right));
       }
       const k = 1 - Math.exp(-dt * (mode === 'drift' ? 4 : smooth));

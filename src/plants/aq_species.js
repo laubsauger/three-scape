@@ -1,9 +1,10 @@
 // Geometry generators and materials for the underwater species. Each make* returns a Foliage (one plant variant).
-import { attribute, float, mix, mx_noise_float, positionWorld, smoothstep, vec3 } from 'three/tsl';
-import { Foliage, SHAPE, V, bumpNormal, leafMaterial, pearlMaterial } from './leaf.js';
+import { Fn, Loop, abs, attribute, color, cos, float, floor, fract, int, max, mix, normalWorldGeometry, pow, positionWorld, select, sin, smoothstep, texture, uniform, uv, varying, vec2, vec3, vec4, mx_noise_float } from 'three/tsl';
+import { Foliage, SHAPE, V, bumpNormal, halfPixel, leafMaterial, pearlMaterial } from './leaf.js';
 import { tankMaterial } from '../core/material.js';
 import { WATER_Y } from '../config.js';
-import { rng } from '../core/noise.js';
+import { bake } from '../core/bake.js';
+import { hash1, hash2, rng } from '../core/noise.js';
 
 const GA = 2.39996;
 const lerp = (a, b, t) => a + (b - a) * t;
@@ -144,7 +145,7 @@ export function makeHairgrass(seed, H, count, spread) {
     const a = r() * 6.28, d = Math.sqrt(r()) * spread, L = H * (0.45 + r() * 0.65), out = 0.12 + r() * 0.5 * (0.4 + d / spread);
     const yaw = a + (r() - 0.5) * 1.6, dir = V.norm([Math.cos(yaw) * out, 1, Math.sin(yaw) * out]);
     const up = V.norm([-Math.cos(yaw), out, -Math.sin(yaw)]);
-    f.blade({ at: [Math.cos(a) * d, -0.03, Math.sin(a) * d], dir, up, L, W: 0.0062 + r() * 0.0028, shape: (t) => Math.min(1, (1 - t) * 2.4), nx: 1, ny: 3, far: i % 3 ? 1 : 0, curl: 0.15 + r() * r() * 1.3, curlPow: 1.8,
+    f.blade({ at: [Math.cos(a) * d, -0.03, Math.sin(a) * d], dir, up, L, W: 0.0062 + r() * 0.0028, shape: (t) => Math.max(0.03, Math.min(1, (1 - t) * 2.4)), nx: 1, ny: 3, far: i % 3 ? [0, 2, 3] : 0, curl: 0.15 + r() * r() * 1.3, curlPow: 1.8,
       bend: (r() - 0.5) * 0.5, age: r() < 0.05 ? 0 : 0.3 + r() * 0.65, rnd: r(), ao: [0.22, 1], flex: [0, L * L * 0.12] });
   }
   return f;
@@ -162,7 +163,7 @@ export function makeCrypt(seed, { n = 13, L = 0.85, W = 0.2, lift = 0.95, ny = 1
     f.tube({ pts: [base, m, e], r0: 0.013, r1: 0.009, flex: [0, fl(m), fl(e)], ao: [0.25, 0.8], age: y, rnd: r() });
     const a = V.cross(d1, [0, 1, 0]), up = V.norm(V.cross(V.norm(a), d1));
     f.blade({ at: e, dir: d1, up, L: L * k, W: W * k * (0.85 + r() * 0.3), shape: SHAPE.lance(0.45, 0.95), nx: 4, ny, fold: 0.16 + r() * 0.12, camber: r() < 0.3 ? 0.25 : -0.28 - r() * 0.3, curl: lerp(1.35, 0.55, y) * (0.7 + r() * 0.5), curlPow: 1.6,
-      bend: (r() - 0.5) * 0.6, twist: (r() - 0.5) * 0.9, ruffle: W * 0.1 * k, waves: ny * (0.13 + r() * 0.06), phase: r() * 6.28, cord: 0.12, age: clamp(y * 0.95 + (r() - 0.5) * 0.15), rnd: r(), ao: [0.55, 1], flex: [fl(e), fl(e) + 0.05] });
+      bend: (r() - 0.5) * 0.6, twist: (r() - 0.5) * 0.9, ruffle: W * 0.1 * k, waves: ny * (0.13 + r() * 0.06), phase: r() * 6.28, walk: true, cord: 0.12, age: clamp(y * 0.95 + (r() - 0.5) * 0.15), rnd: r(), ao: [0.55, 1], flex: [fl(e), fl(e) + 0.05] });
   }
   return f;
 }
@@ -201,7 +202,7 @@ const stalkLeaf = (f, r, at, yaw, el, pl, pr, blade) => {
   f.tube({ pts: [at, m, e], r0: pr, r1: pr * 0.75, ao: [0.35, 0.85], flex: [0, fl * 0.4, fl], rnd: r(), age: blade.age });
   const d2 = V.polar(yaw + (r() - 0.5) * 0.5, el - 0.35 - (blade.drop ?? 0.5));
   const up = V.norm(V.cross(V.norm(V.cross(d2, [0, 1, 0])), d2));
-  f.blade({ at: e, dir: d2, up, flex: [fl, fl + 0.016], ao: [0.65, 1], rnd: r(), phase: r() * 6, ...blade });
+  f.blade({ at: e, dir: d2, up, flex: [fl, fl + 0.016], ao: [0.65, 1], rnd: r(), phase: r() * 6, walk: true, ...blade });
 };
 export function makeAnubias(seed) {
   const f = new Foliage(), r = rng(seed), n = 9 + Math.floor(r() * 5), on = rhizome(f, r, 0.5, 0.034);
@@ -230,7 +231,7 @@ export function makeJavaFern(seed, { size = 1, slim = 1, lobes = 0.55, n: count 
     const e = V.add(at, d, st);
     f.tube({ pts: [at, V.add(at, d, st * 0.5), e], r0: 0.01, r1: 0.008, ao: [0.35, 0.6], age, rnd, flex: [0, 0.001, 0.004] });
     const main = { at: e, dir: d, up, L, W, shape: SHAPE.lance(0.4, 0.75), nx: 4, ny, fold: 0.16 + r() * 0.1, camber: -0.24 - r() * 0.28, curl: 0.7 + r() * 0.8, curlPow: 1.5, twist: (r() - 0.5) * 0.9, bend: (r() - 0.5) * 0.5, ruffle: 0.016, waves: 2.2, phase: r() * 6, age, rnd, ao: [0.45, 1], flex: [0.004, 0.06 * k] };
-    const end = f.blade(main);
+    const end = f.blade({ ...main, walk: true });
     if (r() < 0.045) { // plantlet at the tip
       for (let j = 0; j < 5; j++) { const a = j * GA; f.blade({ at: end.at, dir: V.polar(a + r(), 0.4 + r() * 0.8), up: V.polar(a, 2.2), L: 0.1 + r() * 0.2, W: 0.035, shape: SHAPE.lance(0.4, 0.75), ny: 4, curl: 0.7, age: 0.95, rnd: r(), ao: [0.7, 1], flex: [0.06 * k, 0.065 * k] }); }
       for (let j = 0; j < 4; j++) { const a = r() * 6.28, l = 0.08 + r() * 0.12; f.tube({ pts: [end.at, V.add(end.at, [Math.cos(a) * l * 0.4, -l * 0.5, Math.sin(a) * l * 0.4]), V.add(end.at, [Math.cos(a) * l * 0.5, -l, Math.sin(a) * l * 0.5])], r0: 0.004, r1: 0.002, flex: [0.06 * k, 0.06 * k, 0.06 * k], age: 0 }); }
@@ -269,7 +270,7 @@ export function makeMoss(seed, { fronds = 17, R = 0.085, L = 0.095, W = 0.034, h
   const f = new Foliage(), r = rng(seed), shape = (t) => Math.min(1, 0.45 + t * 2.4) * (1 - t) ** 0.8;
   for (let i = 0; i < fronds; i++) {
     const q = Math.sqrt((i + 0.5) / fronds), a = i * GA + r() * 0.8, el = hang ? 1.1 + r() * 0.4 : 1.2 - q * 0.8 + (r() - 0.5) * 0.4, yaw = a + (r() - 0.5) * 1.4, k = 0.6 + r() * 0.7;
-    f.blade({ at: [Math.cos(a) * q * R, hang ? r() * 0.12 : 0.008 - q * q * 0.01, Math.sin(a) * q * R], dir: V.polar(yaw, el), up: V.polar(yaw, el + 1.57), L: L * k, W: W * (0.75 + k * 0.3), shape, nx: i % 3 ? 1 : 2, ts: [0, 0.45, 1], far: i % 5 < 2 ? [1, 2] : 0, fold: i % 3 ? 0 : -0.3,
+    f.blade({ at: [Math.cos(a) * q * R, hang ? r() * 0.12 : 0.008 - q * q * 0.01, Math.sin(a) * q * R], dir: V.polar(yaw, el), up: V.polar(yaw, el + 1.57), L: L * k, W: W * (0.75 + k * 0.3), shape, nx: i % 3 ? 1 : 2, ts: [0, 0.45, 1], far: i % 5 < 2 ? [0, 1, 2] : 0, fold: i % 3 ? 0 : -0.3,
       curl: hang ? (r() - 0.5) * 0.8 : 0.2 + r() * 0.7 * Math.max(0.2, el), bend: (r() - 0.5) * 0.8, twist: (r() - 0.5) * 0.8, age: 0.3 + (1 - q) * 0.25 + r() * 0.35, rnd: r(), ao: [0.12, 1], flex: [0, hang ? 0.045 : 0.014] });
   }
   return f;
@@ -306,33 +307,77 @@ export function makeFrogbit(seed) {
 }
 
 // ---------------------------------------------------------------- materials
+/** Tiling relief of feathery moss fronds, 10 to a tile side: r height, g frond random, b 0 base .. 1 tip. */
+const mossFronds = (renderer) => bake(renderer, 512, Fn(() => {
+  const per = 5, p = uv().mul(per), i = floor(p).toVar(), f = fract(p).toVar(), best = vec3(0).toVar();
+  Loop({ start: int(-1), end: int(1), condition: '<=', name: 'my' }, ({ my: y }) => {
+    Loop({ start: int(-1), end: int(1), condition: '<=', name: 'mx' }, ({ mx: x }) => {
+      Loop({ start: int(0), end: int(14), condition: '<', name: 'mk' }, ({ mk: k }) => {
+        const o = vec2(float(x), float(y)), c = i.add(o).add(per).mod(per).add(float(k).mul(11.7)).toVar(), q = hash1(c.add(3.3)).toVar();
+        const d = f.sub(o).sub(hash2(c)).toVar(), a = q.mul(6.2832), g = d.x.mul(cos(a)).add(d.y.mul(sin(a))).add(0.1).toVar(), b = abs(d.y.mul(cos(a)).sub(d.x.mul(sin(a)))).toVar();
+        const t = g.div(0.95).toVar(), w = float(0.2).mul(t.oneMinus()).mul(smoothstep(0, 0.22, t)).toVar(), comb = cos(g.sub(b.mul(0.9)).mul(52)).mul(0.5).add(0.5);
+        const h = select(t.greaterThan(0).and(t.lessThan(1)).and(b.lessThan(w)), max(comb.mul(0.45).add(0.4), smoothstep(0.02, 0.006, b).mul(0.75)).mul(b.div(w.max(0.001)).mul(-0.4).add(1)).mul(fract(q.mul(7.7)).mul(0.6).add(0.4)), 0).toVar();
+        best.assign(h.greaterThan(best.x).select(vec3(h, fract(q.mul(13.1)), t), best));
+      });
+    });
+  });
+  return vec4(best, 1);
+})(), { name: 'moss fronds under water' });
+/** How each kind moves (see swayAt in leaf.js): broad thin blades have much drag, leathery ones are stiff (low soft), fine ones just follow. */
+export const MOTION = {
+  monteCarlo: { flutter: 0.0015, drag: 0.25, soft: 0.5, half: 0.006 },
+  hairgrass: { flutter: 0.004, drag: 0, soft: 1, half: 0.012 },
+  rotala: { flutter: 0.004, drag: 0.35, soft: 1, half: 0.025 },
+  coral: { flutter: 0.004, drag: 0.35, soft: 1, half: 0.025 },
+  pogostemon: { flutter: 0.004, drag: 0.1, soft: 0.8, half: 0.012 },
+  limnophila: { flutter: 0.004, drag: 0, soft: 1, half: 0.02 },
+  mist: { flutter: 0.004, drag: 0, soft: 1, half: 0.02 },
+  staurogyne: { flutter: 0.004, drag: 0.3, soft: 0.5, half: 0.008 },
+  crypt: { flutter: 0.006, drag: 0.45, soft: 0.7, half: 0.025 },
+  vallisneria: { flutter: 0.02, drag: 0.3, soft: 1, half: 0.05 },
+  anubias: { flutter: 0.001, drag: 0.1, soft: 0.22, half: 0.006 },
+  buce: { flutter: 0.001, drag: 0.1, soft: 0.22, half: 0.006 },
+  javaFern: { flutter: 0.008, drag: 0.4, soft: 0.7, half: 0.03 },
+  bolbitis: { flutter: 0.004, drag: 0.35, soft: 0.7, half: 0.025 },
+  moss: { flutter: 0.0022, drag: 0, soft: 0.4, half: 0.01 },
+  salvinia: { flutter: 0, drag: 0, soft: 0.3, half: 0.05 },
+  frogbit: { flutter: 0.002, drag: 0, soft: 0.35, half: 0.05 },
+};
 export const MAT = {
   pearl: pearlMaterial,
-  monteCarlo: () => leafMaterial({ name: 'monteCarlo', old: 0x5b6e2a, mid: 0x5f9034, young: 0x93b852, back: 0x94b272, stem: 0x7f9a45, veinAmount: 0.2, trans: 0.42, flutter: 0.0015, damage: 0.03, algae: 0 }),
-  hairgrass: () => leafMaterial({ name: 'hairgrass', old: 0xa98f55, mid: 0x557f31, young: 0x86ad4e, back: 0x7aa046, veinAmount: 0, trans: 0.45, flutter: 0.004, damage: 0, vary: 0.4, algae: 0, edge: 0 }),
-  rotala: () => leafMaterial({ name: 'rotala', old: 0x4a5a26, mid: 0x55782a, young: 0x729430, back: 0x5f7f38, stem: 0x8f8a45, veins: 4, slope: 0.6, veinAmount: 0.3, trans: 0.5, damage: 0.03, depth: 0.85, blister: 0.002, algae: 0.3, edge: 0.12 }),
-  coral: () => leafMaterial({ name: 'coralRotala', old: 0x55682c, mid: 0xb8702f, young: 0xb5301f, back: 0xb06a4c, stem: 0xa0503c, veinAmount: 0.25, trans: 0.42, damage: 0.03, depth: 0.82, blister: 0.002, algae: 0.3, edge: 0.12 }),
-  pogostemon: () => leafMaterial({ name: 'pogostemon', old: 0x586a30, mid: 0x6f9c3e, young: 0x9dbb58, back: 0x9dbb70, stem: 0x9aa65a, veinAmount: 0.2, trans: 0.55, damage: 0.02, depth: 0.75, algae: 0, edge: 0.1 }),
-  limnophila: () => leafMaterial({ name: 'limnophila', old: 0x4d6b2c, mid: 0x55873a, young: 0x7a9f48, back: 0x7f9f60, stem: 0x87a050, veinAmount: 0, trans: 0.42, damage: 0, depth: 0.75, algae: 0, edge: 0.1 }),
-  mist: () => leafMaterial({ name: 'mist', old: 0x5b7350, mid: 0x7fa374, young: 0xa9c48c, back: 0x9ab890, stem: 0x8f9a72, veinAmount: 0, trans: 0.42, damage: 0, depth: 0.5, algae: 0, edge: 0, vary: 0.25 }),
+  monteCarlo: () => leafMaterial({ ...MOTION.monteCarlo, name: 'monteCarlo', see: 0.4, old: 0x5b6e2a, mid: 0x5f9034, young: 0x93b852, back: 0x94b272, stem: 0x7f9a45, veinAmount: 0.2, trans: 0.42, damage: 0.03, algae: 0 }),
+  hairgrass: () => leafMaterial({ ...MOTION.hairgrass, name: 'hairgrass', fine: true, whip: 0.012, old: 0xa98f55, mid: 0x557f31, young: 0x86ad4e, back: 0x7aa046, veinAmount: 0, trans: 0.45, damage: 0, vary: 0.4, algae: 0, edge: 0 }),
+  rotala: () => leafMaterial({ ...MOTION.rotala, name: 'rotala', see: 0.8, old: 0x4a5a26, mid: 0x55782a, young: 0x729430, back: 0x5f7f38, stem: 0x8f8a45, veins: 4, slope: 0.6, veinAmount: 0.3, trans: 0.5, damage: 0.03, depth: 0.85, blister: 0.002, algae: 0.3, edge: 0.12 }),
+  coral: () => leafMaterial({ ...MOTION.coral, name: 'coralRotala', see: 0.8, old: 0x55682c, mid: 0xb8702f, young: 0xb5301f, back: 0xb06a4c, stem: 0xa0503c, veinAmount: 0.25, trans: 0.42, damage: 0.03, depth: 0.82, blister: 0.002, algae: 0.3, edge: 0.12 }),
+  pogostemon: () => leafMaterial({ ...MOTION.pogostemon, name: 'pogostemon', see: 0.7, fine: true, old: 0x586a30, mid: 0x6f9c3e, young: 0x9dbb58, back: 0x9dbb70, stem: 0x9aa65a, veinAmount: 0.2, trans: 0.55, damage: 0.02, depth: 0.75, algae: 0, edge: 0.1 }),
+  limnophila: () => leafMaterial({ ...MOTION.limnophila, name: 'limnophila', see: 0.5, old: 0x4d6b2c, mid: 0x55873a, young: 0x7a9f48, back: 0x7f9f60, stem: 0x87a050, veinAmount: 0, trans: 0.42, damage: 0, depth: 0.75, algae: 0, edge: 0.1 }),
+  mist: () => leafMaterial({ ...MOTION.mist, name: 'mist', see: 0.5, fine: true, wide: 1.3, old: 0x5b7350, mid: 0x7fa374, young: 0xa9c48c, back: 0x9ab890, stem: 0x8f9a72, veinAmount: 0, trans: 0.42, damage: 0, depth: 0.5, algae: 0, edge: 0, vary: 0.25 }),
   spill: () => leafMaterial({ name: 'spill', old: 0x3b5220, mid: 0x4a7228, young: 0x7a9f42, back: 0x6f9440, stem: 0xa59472, veinAmount: 0.2, trans: 0.3, sway: null, damage: 0.03, algae: 0, edge: 0, depth: 0.75, vary: 0.5 }),
-  staurogyne: () => leafMaterial({ name: 'staurogyne', old: 0x47602a, mid: 0x4f8a35, young: 0x8fbc4c, back: 0x8fae6c, stem: 0x7a8a48, veins: 5, veinAmount: 0.25, trans: 0.4, damage: 0.04, depth: 0.82, blister: 0.005 }),
-  cryptBrown: () => leafMaterial({ name: 'cryptBrown', old: 0x5e5230, mid: 0x5c5530, young: 0x747c40, back: 0x6c5743, stem: 0x6b4030, rib: 0x77583c, veins: 6, slope: 0.5, veinAmount: 0.45, blister: 0.005, trans: 0.55, rough: 0.5, flutter: 0.006, damage: 0.02, holes: true, algae: 0.25, broad: true }),
-  cryptGreen: () => leafMaterial({ name: 'cryptGreen', old: 0x35401f, mid: 0x47632d, young: 0x728e40, back: 0x838a5c, stem: 0x6f5a38, rib: 0x7c8048, veins: 6, slope: 0.5, veinAmount: 0.45, blister: 0.005, trans: 0.45, rough: 0.5, flutter: 0.006, damage: 0.025, holes: true, algae: 0.3, broad: true }),
-  vallisneria: (surf) => leafMaterial({ name: 'vallisneria', old: 0x6a5a2c, mid: 0x4e7f33, young: 0x86b350, back: 0x79a548, parallel: 2.5, veinAmount: 0.3, trans: 0.68, rough: 0.45, flutter: 0.02, ceiling: WATER_Y - 0.035, damage: 0.06, blister: 0.0015, leafVary: 0.75, vary: 0.5, holes: true, whip: 0.05, surf: surf, depth: 0.55, algae: 0.35 }),
-  anubias: () => leafMaterial({ name: 'anubias', old: 0x1c3d18, mid: 0x234f1f, young: 0x6fa544, back: 0x4d7a38, stem: 0x5f7a3a, rib: 0x5f8a42, veins: 7, slope: 0.45, veinAmount: 0.4, blister: 0.003, trans: 0.4, rough: 0.34, gloss: 0.15, flutter: 0.001, damage: 0.012, holes: true, algae: 0.5, broad: true }),
-  buce: () => leafMaterial({ name: 'bucephalandra', old: 0x1b3a1c, mid: 0x24491f, young: 0x6d9c42, back: 0x44683a, stem: 0x7a3230, rib: 0x5c8445, veinAmount: 0.4, trans: 0.38, rough: 0.34, gloss: 0.15, flutter: 0.001, sheen: 0x1c4238, damage: 0.02, veins: 5, slope: 0.7, blister: 0.0025, algae: 0.4, broad: true }),
-  javaFern: () => leafMaterial({ name: 'javaFern', old: 0x2c401f, mid: 0x34592c, young: 0x72a045, back: 0x6e9350, stem: 0x3a4a20, rib: 0x24361a, veins: 11, slope: 0.12, veinAmount: 0.35, blister: 0.0045, trans: 0.42, rough: 0.42, flutter: 0.008, damage: 0.03, sori: true, holes: true, algae: 0.45, broad: true }),
-  bolbitis: () => leafMaterial({ name: 'bolbitis', old: 0x1f361c, mid: 0x2a5429, young: 0x4b7d3c, back: 0x44693e, stem: 0x3a3a20, rib: 0x24361c, veins: 4, slope: 0.5, veinAmount: 0.3, trans: 0.62, rough: 0.5, flutter: 0.004, damage: 0.015, blister: 0.003, depth: 0.78, broad: true }),
-  /** Closed moss body under the sprigs. aA = (thickness 0..1, cushion relief, 0, shade). */
-  mossBody: () => {
-    const p = positionWorld, a = attribute('aA', 'vec4'), n1 = mx_noise_float(p.mul(vec3(120, 70, 120))), n2 = mx_noise_float(p.mul(38)), fine = n1.mul(0.7).add(n2.mul(0.3)).mul(0.5).add(0.5), film = a.z;
-    // Cushion: dark felt between the sprigs. Film (a.z = 1): dark wet ground where the plant sits, green towards the torn edge.
-    const c = mix(vec3(0.006, 0.012, 0.003), vec3(0.024, 0.052, 0.010), smoothstep(0.35, 0.75, fine).mul(mix(a.w, smoothstep(0.95, 0.45, a.x), film)));
-    return tankMaterial({ name: 'moss body', color: c, translucency: c.mul(0.2), ao: mix(a.w.mul(0.7).add(0.3), smoothstep(1.05, 0.5, a.x).mul(0.7).add(0.3), film), roughness: float(0.9), specular: float(0.05), normal: bumpNormal(fine.mul(0.006)),
-      mask: film.lessThan(0.5).or(a.x.add(n2.mul(0.45)).add(n1.mul(0.22)).greaterThan(0.42)) });
+  staurogyne: () => leafMaterial({ ...MOTION.staurogyne, name: 'staurogyne', see: 0.5, old: 0x47602a, mid: 0x4f8a35, young: 0x8fbc4c, back: 0x8fae6c, stem: 0x7a8a48, veins: 5, veinAmount: 0.25, trans: 0.4, damage: 0.04, depth: 0.82, blister: 0.005 }),
+  cryptBrown: () => leafMaterial({ ...MOTION.crypt, name: 'cryptBrown', see: 0.7, old: 0x5e5230, mid: 0x5c5530, young: 0x747c40, back: 0x6c5743, stem: 0x6b4030, rib: 0x77583c, veins: 6, slope: 0.5, veinAmount: 0.45, blister: 0.005, trans: 0.55, rough: 0.5, damage: 0.02, holes: true, algae: 0.25, broad: true }),
+  cryptGreen: () => leafMaterial({ ...MOTION.crypt, name: 'cryptGreen', see: 0.7, old: 0x35401f, mid: 0x47632d, young: 0x728e40, back: 0x838a5c, stem: 0x6f5a38, rib: 0x7c8048, veins: 6, slope: 0.5, veinAmount: 0.45, blister: 0.005, trans: 0.45, rough: 0.5, damage: 0.025, holes: true, algae: 0.3, broad: true }),
+  vallisneria: (surf) => leafMaterial({ ...MOTION.vallisneria, name: 'vallisneria', see: 1, fine: true, old: 0x6a5a2c, mid: 0x4e7f33, young: 0x86b350, back: 0x79a548, parallel: 2.5, veinAmount: 0.3, trans: 0.68, rough: 0.45, ceiling: WATER_Y - 0.035, damage: 0.06, blister: 0.0015, leafVary: 0.75, vary: 0.5, holes: true, whip: 0.05, surf: surf, depth: 0.55, algae: 0.35 }),
+  anubias: () => leafMaterial({ ...MOTION.anubias, name: 'anubias', see: 0.25, old: 0x1c3d18, mid: 0x234f1f, young: 0x6fa544, back: 0x4d7a38, stem: 0x5f7a3a, rib: 0x5f8a42, veins: 7, slope: 0.45, veinAmount: 0.4, blister: 0.003, trans: 0.4, rough: 0.34, gloss: 0.15, damage: 0.012, holes: true, algae: 0.5, broad: true }),
+  buce: () => leafMaterial({ ...MOTION.buce, name: 'bucephalandra', see: 0.25, old: 0x1b3a1c, mid: 0x24491f, young: 0x6d9c42, back: 0x44683a, stem: 0x7a3230, rib: 0x5c8445, veinAmount: 0.4, trans: 0.38, rough: 0.34, gloss: 0.15, sheen: 0x1c4238, damage: 0.02, veins: 5, slope: 0.7, blister: 0.0025, algae: 0.4, broad: true }),
+  javaFern: () => leafMaterial({ ...MOTION.javaFern, name: 'javaFern', see: 0.65, old: 0x2c401f, mid: 0x34592c, young: 0x72a045, back: 0x6e9350, stem: 0x3a4a20, rib: 0x24361a, veins: 11, slope: 0.12, veinAmount: 0.35, blister: 0.0045, trans: 0.42, rough: 0.42, damage: 0.03, sori: true, holes: true, algae: 0.45, broad: true }),
+  bolbitis: () => leafMaterial({ ...MOTION.bolbitis, name: 'bolbitis', see: 0.9, old: 0x1f361c, mid: 0x2a5429, young: 0x4b7d3c, back: 0x44693e, stem: 0x3a3a20, rib: 0x24361c, veins: 4, slope: 0.5, veinAmount: 0.3, trans: 0.62, rough: 0.5, damage: 0.015, blister: 0.003, depth: 0.78, broad: true }),
+  /**
+   * Closed moss body under the sprigs, with the same fronds as a baked relief: dark felt while the sprigs cover it, and their colour and gaps
+   * where they thin out. aA = (thickness 0..1, cushion relief, 1 on the film, shade).
+   */
+  mossBody: (renderer) => {
+    const p = positionWorld, a = attribute('aA', 'vec4'), film = a.z, shortAt = uniform(0.0028), tile = texture(mossFronds(renderer)), k = pow(abs(normalWorldGeometry), vec3(4)).toVar(), at = (q) => tile.sample(q.mul(2));
+    const f = at(p.zy).mul(k.x).add(at(p.xz).mul(k.y)).add(at(p.xy).mul(k.z)).div(k.x.add(k.y).add(k.z)).toVar(), far = smoothstep(0.4, 1, varying(halfPixel(p)).mul(2).div(shortAt));
+    const n2 = mx_noise_float(p.mul(18)), lit = smoothstep(0.2, 0.75, f.x);
+    const frond = mix(color(0x345420), color(0x5c7f30), f.z.mul(f.z).mul(0.6).add(a.y.mul(0.35))).mul(f.y.mul(0.6).add(0.75));
+    // Film: dark wet ground where the plant sits, green towards the torn edge.
+    const c = mix(vec3(0.006, 0.012, 0.003), frond, lit.mul(mix(a.w.mul(far.mul(0.55).add(0.45)), smoothstep(0.95, 0.45, a.x).mul(0.6), film)));
+    const m = tankMaterial({ name: 'moss body', color: c, translucency: c.mul(0.35), ao: mix(a.w.mul(0.7).add(0.3), smoothstep(1.05, 0.5, a.x).mul(0.7).add(0.3), film).mul(lit.mul(0.5).add(0.5)), roughness: float(0.75), specular: float(0.1), normal: bumpNormal(f.x.mul(0.012)),
+      mask: film.lessThan(0.5).or(a.x.add(n2.mul(0.45)).add(f.x.sub(0.45).mul(0.4)).greaterThan(0.42)) });
+    m.shortAt = shortAt;
+    return m;
   },
-  moss: () => leafMaterial({ name: 'moss', old: 0x18260f, mid: 0x345420, young: 0x5c7f30, back: 0x3f5e26, veinAmount: 0, trans: 0.3, rough: 0.7, flutter: 0.0022, damage: 0, vary: 0.45, comb: 2.3, algae: 0, edge: 0, depth: 0.8 }),
-  salvinia: (surf) => leafMaterial({ name: 'salvinia', old: 0x5a4a2a, mid: 0x315a22, young: 0x4a7430, back: 0x5f7440, stem: 0x7a7a40, veins: 8, slope: 0.3, veinAmount: 0.25, blister: 0.006, trans: 0.2, rough: 0.6, dryGloss: 0.7, flutter: 0, damage: 0.05, surf: surf, drift: 0.1 }),
-  frogbit: (surf) => leafMaterial({ name: 'frogbit', old: 0xb9b592, mid: 0x2b4f1c, young: 0x3d6526, back: 0x6f8a50, stem: 0x5a7236, veins: 5, slope: 0.6, veinAmount: 0.3, blister: 0.0025, trans: 0.16, rough: 0.35, flutter: 0.002, damage: 0.03, surf: surf, drift: 0.07, edge: 0 }),
+  moss: () => leafMaterial({ ...MOTION.moss, name: 'moss', wide: 1.5, old: 0x18260f, mid: 0x345420, young: 0x5c7f30, back: 0x3f5e26, veinAmount: 0, trans: 0.3, rough: 0.7, damage: 0, vary: 0.45, comb: 2.3, algae: 0, edge: 0, depth: 0.8 }),
+  salvinia: (surf) => leafMaterial({ ...MOTION.salvinia, name: 'salvinia', old: 0x5a4a2a, mid: 0x315a22, young: 0x4a7430, back: 0x5f7440, stem: 0x7a7a40, veins: 8, slope: 0.3, veinAmount: 0.25, blister: 0.006, trans: 0.2, rough: 0.6, dryGloss: 0.7, damage: 0.05, surf: surf, drift: 0.1 }),
+  frogbit: (surf) => leafMaterial({ ...MOTION.frogbit, name: 'frogbit', old: 0xb9b592, mid: 0x2b4f1c, young: 0x3d6526, back: 0x6f8a50, stem: 0x5a7236, veins: 5, slope: 0.6, veinAmount: 0.3, blister: 0.0025, trans: 0.16, rough: 0.35, damage: 0.03, surf: surf, drift: 0.07, edge: 0 }),
 };

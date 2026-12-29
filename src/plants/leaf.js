@@ -9,18 +9,20 @@
 //   placeMatrix(p, up, yaw, scale)                // Matrix4 with local +y along `up`
 //
 // Plants are modelled with local +y as the growth axis, root at the origin, in world units (1 = 10 cm).
-// Vertex data:  lf  = (across -1..1, along 0..1, ao 0..1, half width / length)
+// Vertex data:  lf  = (across -1..1, along 0..1, ao 0..1, half width / length; negative on parts the short mesh leaves out, which dissolve before it takes over)
 //               tangent = (across the blade * length, half width / length); on stems (around, radius). Instances turn and scale it.
 //               aux = (flex: sway in units per unit of current, age 0 old .. 1 new, leaf random 0..1, 0 blade .. 1 stem, 2 root)
 // Flex should be 0 at the root and grow about quadratically with height, continuous between stem and leaf base.
 import { BufferGeometry, BufferAttribute, Matrix4, Vector3, Quaternion, Color } from 'three/webgpu';
 import {
   Fn, attribute, positionLocal, normalLocal, tangentLocal, varying, cameraProjectionMatrix, screenSize, exp, pow, positionWorld, normalWorldGeometry, cameraPosition, uniform, vec2, vec3, vec4, float, mix, smoothstep, sin, cos,
-  fract, fwidth, dFdx, dFdy, cross, dot, normalize, abs, sign, min, max, floor, mx_noise_float,
+  fract, fwidth, dFdx, dFdy, cross, dot, normalize, abs, sign, min, max, floor, mx_noise_float, property, screenCoordinate, interleavedGradientNoise,
 } from 'three/tsl';
 import { tankMaterial } from '../core/material.js';
-import { mirrorPoint } from '../core/optics.js';
+import { mirrorPoint, path } from '../core/optics.js';
 import { currentAt } from '../core/medium.js';
+import { touchAt } from '../core/touch.js';
+import { current } from '../life/brain.js';
 import { U } from '../core/env.js';
 import { WATER_Y } from '../config.js';
 
@@ -47,7 +49,7 @@ export const SHAPE = {
 };
 
 export class Foliage {
-  constructor() { this.p = []; this.n = []; this.l = []; this.a = []; this.s = []; this.i = []; this.far = []; }
+  constructor() { this.p = []; this.n = []; this.l = []; this.a = []; this.s = []; this.i = []; this.far = []; this.ribs = []; }
   get tris() { return this.i.length / 3; }
 
   /**
@@ -57,14 +59,14 @@ export class Foliage {
    * curl: radians the blade bends towards its underside along its length, curlPow > 1 moves the bend to the tip.
    * bend: sideways radians.  twist: radians about the midrib.  ruffle: edge wave height, waves: count (keep ny above 5 per wave).  cord: heart-shaped base, 0..0.4.
    * steer(dir, at, t) -> dir: optional path control.
-   * age, rnd, ao: [base, tip], flex: [base, tip].
+   * age, rnd, ao: [base, tip], flex: [base, tip].  walk: remember the midrib in `ribs`, for animals that walk on it (nx even).
    */
   blade(o) {
     const { L, W, nx = 2, shape = SHAPE.round, fold = 0.2, camber = 0, curl = 0, curlPow = 1.3, bend = 0, twist = 0,
-      ruffle = 0, waves = 5, phase = 0, cord = 0, age = 0.5, rnd = 0.5, ao = [1, 1], flex = [0, 0], round = false, steer, ts = null, far = 1 } = o, rows = ts ? ts.length - 1 : o.ny ?? 4;
+      ruffle = 0, waves = 5, phase = 0, cord = 0, age = 0.5, rnd = 0.5, ao = [1, 1], flex = [0, 0], round = false, steer, ts = null, far = 1, walk = false } = o, rows = ts ? ts.length - 1 : o.ny ?? 4;
     const ny = rows;
     let at = o.at || [0, 0, 0], T = V.norm(o.dir), N = V.norm(V.add(o.up, T, -V.dot(o.up, T)));
-    const v0 = this.p.length / 3, g = [], cols = nx + 1, asp = W / (2 * L);
+    const v0 = this.p.length / 3, g = [], cols = nx + 1, asp = (far ? W : -W) / (2 * L);
     let last = 0;
     for (let j = 0; j <= ny; j++) {
       const t = ts ? ts[j] : round ? (1 - Math.cos((Math.PI * j) / ny)) / 2 : j / ny, dt = t - last; last = t;
@@ -99,6 +101,10 @@ export class Foliage {
       if (nx === 1) { const q = (v0 + j * cols + i) * 4; nor[j * cols + i] = V.norm(V.add(nor[j * cols + i], [this.s[q] / L, this.s[q + 1] / L, this.s[q + 2] / L], i ? 0.5 : -0.5)); } // two-row blades are lit as if arched
     }
     for (let k = 0; k < g.length; k++) { this.p.push(...g[k]); this.n.push(...nor[k]); }
+    if (walk) {
+      const m = (k) => { const e = (k / 4) * ny, a = Math.min(ny - 1, Math.floor(e)), i = nx / 2; return [V.mix(g[a * cols + i], g[(a + 1) * cols + i], e - a), V.norm(V.mix(nor[a * cols + i], nor[(a + 1) * cols + i], e - a))]; }, q = [0, 1, 2, 3, 4].map(m);
+      this.ribs.push({ pts: q.map((x) => x[0]), n: q.map((x) => x[1]), L, w: W / 2, rnd, flex: [0, 1, 2, 3, 4].map((k) => flex[0] + (flex[1] - flex[0]) * (k / 4) ** 2) });
+    }
     const same = (a, b) => Math.abs(g[a][0] - g[b][0]) + Math.abs(g[a][1] - g[b][1]) + Math.abs(g[a][2] - g[b][2]) < 1e-6;
     for (let j = 0; j < ny; j++) for (let i = 0; i < nx; i++) {
       const a = j * cols + i, b = a + 1, c = a + cols, d = c + 1;
@@ -134,7 +140,7 @@ export class Foliage {
       for (let i = 0; i <= sides; i++) {
         const a = (i / sides) * 6.2832, d = [0, 1, 2].map((k) => N[k] * Math.cos(a) + S[k] * Math.sin(a));
         this.p.push(pts[j][0] + d[0] * r, pts[j][1] + d[1] * r, pts[j][2] + d[2] * r); this.n.push(...d);
-        this.l.push((i / sides) * 2 - 1, t, ao[0] + (ao[1] - ao[0]) * t, 0.1); this.a.push(f, age, rnd, root ? 2 : 1); this.s.push(...V.cross(T, d), r);
+        this.l.push((i / sides) * 2 - 1, t, ao[0] + (ao[1] - ao[0]) * t, far ? 0.1 : -0.1); this.a.push(f, age, rnd, root ? 2 : 1); this.s.push(...V.cross(T, d), r);
       }
     }
     for (let j = 0; j < n - 1; j++) for (let i = 0; i < sides; i++) {
@@ -213,6 +219,10 @@ export function placeMatrix(p, up = [0, 1, 0], yaw = 0, scale = 1) {
   return new Matrix4().compose(_p.set(...p), _q, _s);
 }
 
+// Vertex stage: resting place, displacement and turn of this vertex, set in `position` and read again for motion vectors and light.
+const leafRest = property('vec3', 'leafRest'), leafMoved = property('vec3', 'leafMoved'), leafTurn = property('float', 'leafTurn');
+const leafPixel = property('float', 'leafPixel'), leafTip = property('float', 'leafTip');
+const giveNode = (f, soft, half) => f.mul(soft).div(f.add(half));
 const hex = (h) => uniform(new Color(h));
 const lfN = attribute('lf', 'vec4'), auxN = attribute('aux', 'vec4'), seedN = attribute('iSeed', 'vec4');
 export const leafAttributes = { lf: lfN, aux: auxN, seed: seedN };
@@ -225,29 +235,65 @@ export const bumpNormal = (h) => {
   return normalize(n.mul(abs(det).max(1e-12)).sub(grad));
 };
 
+/** Half a pixel at the resting place p, in units. Vertex stage. */
+export const halfPixel = (p) => cameraPosition.sub(mirrorPoint(p)).length().div(cameraProjectionMatrix.element(1).y.abs().mul(screenSize.y));
 /**
- * Displacement of a swaying point at time t. f: flex, ph: flutter phase, tip: flutter amplitude, along: 0..1 on the blade.
- * The current is sampled a little late higher up, so bends climb long plants as travelling waves. whip: extra ripple running down ribbons.
+ * Thin blades and stems widen to 1.2 pixels, so that far ones stay lines instead of breaking into dots. Vertex stage, needs leafPixel.
+ * wide: how much broader the blades that stay grow while the others dissolve (see `gone`). Sets leafTip: how much of a tip is only there because it was widened.
  */
+const swell = (gone, wide) => {
+  const size = tangentLocal.length().max(1e-6), half = size.mul(attribute('tangent', 'vec4').w).toVar(), out = mix(tangentLocal.div(size).mul(lfN.x), normalize(normalLocal), auxN.w.min(1)), least = leafPixel.mul(1.2).min(0.02).toVar();
+  leafTip.assign(half.div(least.max(half).max(1e-6)).oneMinus().mul(smoothstep(0.3, 1, least.div(size.mul(abs(lfN.w)).max(1e-5)))));
+  const want = wide > 1 ? half.mul(gone.mul(wide - 1).mul(auxN.w.oneMinus().max(0)).add(1)) : half;
+  return out.mul(max(want, least).sub(half));
+};
+
+// ---- Sway. swayAt (shader) and perchAt (its copy for the feet of animals) must say the same: change both together. ----
+// f: flex.  ph: phase of this leaf.  along: 0..1 on the blade, 0 on stems.  size: blade length.  shelter: 1 in the open .. 0.25 behind stone or wood.
+// give: how much of an animal's push the plant takes there.  tip: flutter amplitude.  drag: how much a broad blade catches the flow and turns about its stalk.
+// The current is sampled a little late higher up, so bends climb long plants as travelling waves; long blades trail behind further and beat slower.
 const LAG = 0.42;
-/** Thin blades and stems widen to one pixel, so that far ones stay lines instead of breaking into dots. Local space, vertex stage. */
-const swell = () => {
-  const pixel = cameraPosition.sub(mirrorPoint(positionLocal)).length().div(cameraProjectionMatrix.element(1).y.abs().mul(screenSize.y)); // half a pixel over there
-  const size = tangentLocal.length().max(1e-6), half = size.mul(attribute('tangent', 'vec4').w), out = mix(tangentLocal.div(size).mul(lfN.x), normalize(normalLocal), auxN.w.min(1));
-  return out.mul(pixel.mul(1.2).min(0.02).sub(half).max(0));
-};
-export const swayDelta = ({ kind = 'water', t, f = auxN.x, ph = auxN.z.mul(43).add(seedN.y.mul(6.28)), tip = float(0), along = lfN.y, whip = 0, drift = 0 }) => {
-  const p = positionLocal;
-  let d;
-  if (kind === 'air') {
-    const g = sin(t.mul(0.9).add(p.x.mul(0.7)).add(p.z)).mul(0.5).add(sin(t.mul(0.23).add(p.x.mul(0.2))).mul(0.5));
-    d = vec3(g, 0, cos(t.mul(0.7).add(p.x)).mul(0.5)).mul(f).mul(0.35);
-  } else d = currentAt(p, t.sub(p.y.mul(LAG))).mul(f);
-  d = d.add(vec3(sin(t.mul(1.7).add(ph)), sin(t.mul(2.3).add(ph.mul(1.7))), cos(t.mul(1.9).add(ph))).mul(tip));
-  if (whip) { const w = along.mul(8.5).sub(t.mul(1.5)).add(ph); d = d.add(vec3(sin(w).mul(0.6), 0, cos(w.mul(0.83))).mul(along.mul(along)).mul(whip)); }
+/** How far a leaf yields to a touch: 0 at the foot, `soft` where it is much looser than `half`. */
+export const giveOf = (f, soft, half) => (soft * f) / (f + half);
+export const swayAt = ({ t, p, f, ph, along, size, shelter, give, tip, drag = 0, whip = 0, drift = 0, last = false }) => {
+  const beat = t.mul(size.add(0.2).sqrt().reciprocal().mul(0.6)), c = currentAt(p, t.sub(p.y.mul(LAG)).sub(size.min(2).mul(along).mul(0.5))).mul(shelter);
+  let d = c.mul(f).mul(along.mul(drag).add(1));
+  d = d.add(vec3(sin(beat.mul(1.7).add(ph)), sin(beat.mul(2.3).add(ph.mul(1.7))), cos(beat.mul(1.9).add(ph))).mul(tip).mul(shelter));
+  if (whip) { const w = along.mul(8.5).sub(t.mul(1.5)).add(ph); d = d.add(vec3(sin(w).mul(0.6), 0, cos(w.mul(0.83))).mul(along.mul(along)).mul(shelter).mul(whip)); }
   if (drift) d = d.add(vec3(sin(t.mul(0.071).add(seedN.y.mul(6.28))), 0, cos(t.mul(0.053).add(seedN.z.mul(6.28)))).mul(drift));
-  return d.sub(vec3(0, dot(d.xz, d.xz).mul(drift ? 0 : 0.45), 0));
+  d = d.sub(vec3(0, dot(d.xz, d.xz).mul(drift ? 0 : 0.45), 0)).add(touchAt(p, last).mul(give));
+  const turn = drag ? along.mul(along.oneMinus().add(1)).mul(drag).mul(c.x.mul(sin(ph)).add(c.z.mul(cos(ph))).add(sin(beat.mul(1.3).add(ph.mul(2.1))).mul(shelter).mul(0.35))) : float(0);
+  return { d, turn };
 };
+const _c = [0, 0, 0], _w = [0, 0, 0, 0], _d = [0, 0, 0, 0];
+/**
+ * Where a perch (see world.perch in aquatic.js) is at time t = U.time.value: u 0..1 from stalk to tip along the midrib.
+ * Writes the point to out.x, y, z and the upper side's normal to out.nx, ny, nz. Pushes from world.touch live on the GPU and are not in here,
+ * so an animal must not push the leaf it stands on.
+ */
+export function perchAt(perch, u, t, out) {
+  const k = Math.min(3, Math.floor(u * 4)), e = u * 4 - k, { pts, n, flex, ph, size, shelter, tip, drag } = perch;
+  // Smooth curve through the five points; _d is its slope.
+  _w[0] = ((-e + 2) * e - 1) * e * 0.5; _w[1] = ((3 * e - 5) * e * e + 2) * 0.5; _w[2] = ((-3 * e + 4) * e + 1) * e * 0.5; _w[3] = (e - 1) * e * e * 0.5;
+  _d[0] = (-3 * e * e + 4 * e - 1) * 0.5; _d[1] = (9 * e * e - 10 * e) * 0.5; _d[2] = (-9 * e * e + 8 * e + 1) * 0.5; _d[3] = (3 * e * e - 2 * e) * 0.5;
+  let x = 0, y = 0, z = 0, f = 0, nx = 0, ny = 0, nz = 0, tx = 0, ty = 0, tz = 0;
+  for (let i = 0; i < 4; i++) {
+    const j = k + i - 1, a = Math.max(0, Math.min(4, j)), over = j - a, b = a - over, w = _w[i], s = _d[i]; // beyond the ends the curve goes straight on
+    const px = over ? 2 * pts[a][0] - pts[b][0] : pts[a][0], py = over ? 2 * pts[a][1] - pts[b][1] : pts[a][1], pz = over ? 2 * pts[a][2] - pts[b][2] : pts[a][2];
+    x += px * w; y += py * w; z += pz * w; tx += px * s; ty += py * s; tz += pz * s; nx += n[a][0] * w; ny += n[a][1] * w; nz += n[a][2] * w;
+  }
+  f = flex[0] + (flex[4] - flex[0]) * u * u;
+  const beat = (t * 0.6) / Math.sqrt(size + 0.2), g = f * (1 + u * drag), flutter = u * u * tip * shelter;
+  current(x, y, z, t - y * LAG - Math.min(size, 2) * u * 0.5, U.flow.value, _c);
+  const cx = _c[0] * shelter, cy = _c[1] * shelter, cz = _c[2] * shelter;
+  const dx = cx * g + Math.sin(beat * 1.7 + ph) * flutter, dz = cz * g + Math.cos(beat * 1.9 + ph) * flutter;
+  out.x = x + dx; out.y = y + cy * g + Math.sin(beat * 2.3 + ph * 1.7) * flutter - (dx * dx + dz * dz) * 0.45; out.z = z + dz;
+  const turn = u * (2 - u) * drag * (cx * Math.sin(ph) + cz * Math.cos(ph) + Math.sin(beat * 1.3 + ph * 2.1) * shelter * 0.35), l = Math.hypot(tx, ty, tz) || 1;
+  // Turning about the stalk tips the normal towards one edge: n - turn * (T x n).
+  const ax = nx - (turn * (ty * nz - tz * ny)) / l, ay = ny - (turn * (tz * nx - tx * nz)) / l, az = nz - (turn * (tx * ny - ty * nx)) / l, m = Math.hypot(ax, ay, az) || 1;
+  out.nx = ax / m; out.ny = ay / m; out.nz = az / m;
+  return out;
+}
 
 /**
  * Leaf surface. Colours are sRGB hex.
@@ -255,16 +301,20 @@ export const swayDelta = ({ kind = 'water', t, f = auxN.x, ph = auxN.z.mul(43).a
  * veins: side veins per half, 0 for none.  slope: how far veins sweep forward.  veinAmount 0..1.  blister: relief height in units.  parallel: long veins (grasses).
  * trans: 0 opaque .. 0.7 thin glowing blade.  rough: roughness.  gloss: specular under water (dry parts always get full gloss * dryGloss).
  * vary: per-plant brightness spread.  damage: share of yellowed or eaten leaves.  holes: punch them out (big leaves only).
- * sway: 'water' | 'air' | null.  flutter: tip movement in units.  ceiling: highest y vertices may reach (surface-trailing leaves).
- * surf: (xz) => water height node; with `float` the plant rides on it, with `ceiling` blades trail just under it.  whip, drift: see swayDelta.
+ * sway: false for still parts.  flutter: tip movement in units.  drag, soft, half: see swayAt and giveOf. iSeed.w is the plant's shelter from the current.  ceiling: highest y vertices may reach (surface-trailing leaves).
+ * surf: (xz) => water height node; with `float` the plant rides on it, with `ceiling` blades trail just under it.  whip: extra ripple running down ribbons.  drift: slow wandering of floaters.
  * depth: how much baked ao darkens the colour.  algae: dark film on old leaves.  comb: cuts a blade into a moss frond, value = branches per half width.  sori: fern spore dots.
  * broad: large leaves seen close: hue spread, tone gradients and veins that show against the light.
+ * see: 0..1, how much of what lies behind shows through the thin parts.  fine: thread-like blades whose tips fade out instead of tapering below a pixel.
+ * wide: how much broader the remaining blades get where the short mesh leaves many out.  The material's `shortAt` uniform must equal that of its geometry.
  * sheen: optional hex, view-dependent tint (Bucephalandra).  extra: passed on to tankMaterial.
  */
 export function leafMaterial(o) {
   const { veins = 0, slope = 0.35, veinAmount = 0.35, blister = 0, parallel = 0, trans = 0.45, rough = 0.6, gloss = 0.1, dryGloss = 1, vary = 0.35,
-    damage = 0.03, holes = false, sway = 'water', flutter = 0.004, ceiling = null, sheen = null, surf = null, whip = 0, drift = 0, depth = 0.78, algae = 0.5, comb = false, sori = false, edge = 0.3, leafVary = 0.3, broad = false } = o;
-  const u = lfN.x, t = lfN.y, au = abs(u), age = auxN.y, stem = smoothstep(0.4, 0.6, auxN.w);
+    damage = 0.03, holes = false, sway = true, flutter = 0.004, drag = 0, soft = 1, half = 0.02, ceiling = null, sheen = null, surf = null, whip = 0, drift = 0, depth = 0.78, algae = 0.5, comb = false, sori = false, edge = 0.3, leafVary = 0.3, broad = false, see = 0, fine = false, wide: spread = 1 } = o;
+  // Parts missing in the short mesh dissolve before it takes over: 0 all there .. 1 gone.
+  const shortAt = uniform(0.0028), gone = (halfPx) => smoothstep(0.55, 1, halfPx.mul(2).div(shortAt));
+  const u = lfN.x, t = lfN.y, au = abs(u), asp = abs(lfN.w), age = auxN.y, stem = smoothstep(0.4, 0.6, auxN.w);
   const face = dot(normalWorldGeometry, cameraPosition.sub(positionWorld)).greaterThanEqual(0);
 
   // Veins, antialiased and faded out before they alias.
@@ -287,10 +337,10 @@ export function leafMaterial(o) {
   let c = mix(front, hex(o.rib ?? o.back), vein.mul(veinAmount));
   c = mix(c, hex(o.back).mul(vein.mul(-0.25).add(1)), face.select(0, 0.6));
   const rim = smoothstep(0.8, 1, au).mul(fwidth(u).mul(2.5).clamp(0, 1).oneMinus()).mul(stem.oneMinus());
-  const pr2 = fract(pr.mul(17.3)), film = algae || holes ? mx_noise_float(vec3(u.mul(4.5), t.mul(4.5).div(lfN.w.max(0.02)).mul(0.5), pr.mul(37))) : float(0);
+  const pr2 = fract(pr.mul(17.3)), film = algae || holes ? mx_noise_float(vec3(u.mul(4.5), t.mul(4.5).div(asp.max(0.02)).mul(0.5), pr.mul(37))) : float(0);
   if (algae) c = mix(c, vec3(0.036, 0.052, 0.018), smoothstep(0.05, 0.5, film.add(t.mul(0.15))).mul(smoothstep(0.5, 0.05, age)).mul(algae));
   if (sori) {
-    const N = 15, q = vec2(fract(t.mul(N)).sub(0.5).div(lfN.w.mul(N)), au.sub(0.48)), on = smoothstep(0.24, 0.15, q.length()).mul(fwidth(t).mul(N * 1.5).clamp(0, 1).oneMinus()).mul(smoothstep(0.75, 0.6, age)).mul(smoothstep(0.4, 0.45, pr2)).mul(smoothstep(0.12, 0.2, t)).mul(smoothstep(0.93, 0.85, t));
+    const N = 15, q = vec2(fract(t.mul(N)).sub(0.5).div(asp.mul(N)), au.sub(0.48)), on = smoothstep(0.24, 0.15, q.length()).mul(fwidth(t).mul(N * 1.5).clamp(0, 1).oneMinus()).mul(smoothstep(0.75, 0.6, age)).mul(smoothstep(0.4, 0.45, pr2)).mul(smoothstep(0.12, 0.2, t)).mul(smoothstep(0.93, 0.85, t));
     c = mix(c, vec3(0.085, 0.04, 0.012), on.mul(face.select(0.22, 0.95)));
     c = mix(c, vec3(0.075, 0.045, 0.016), smoothstep(0.84, 0.97, t.add(film.mul(0.12))).mul(smoothstep(0.55, 0.65, pr2))); // dying tips
   }
@@ -304,7 +354,7 @@ export function leafMaterial(o) {
   c = c.mul(auxN.z.sub(0.5).mul(leafVary).add(1)).mul(seedN.x.sub(0.5).mul(vary).add(1));
   c = c.mul(mix(vec3(0.9, 1, 1.12), vec3(1.14, 1.02, 0.78), seedN.y.mul(0.7).add(fract(auxN.z.mul(5.7)).mul(0.3))));
   if (broad) { // no two leaves share a hue, and no leaf is one flat tone
-    c = c.mul(mix(vec3(0.84, 0.98, 1.08), vec3(1.18, 1.04, 0.76), fract(auxN.z.mul(9.1).add(seedN.w))));
+    c = c.mul(mix(vec3(0.84, 0.98, 1.08), vec3(1.18, 1.04, 0.76), fract(auxN.z.mul(9.1).add(seedN.z.mul(5.3)))));
     c = c.mul(film.mul(0.28).add(t.sub(0.5).mul(0.3)).add(relief.sub(0.5).mul(0.22)).add(1));
   }
   c = c.mul(rim.mul(edge).add(1));
@@ -314,7 +364,7 @@ export function leafMaterial(o) {
   c = c.mul(cav.mul(depth).add(1 - depth)).mul(open.mul(t.mul(0.4).add(0.08)).mul(stem.oneMinus()).add(1.15)); // dark inside, bright tips
   let teeth = null;
   if (comb) { // one blade carries a whole feathery frond: side branches with toothed edges and uneven lengths
-    const s = t.div(lfN.w.max(0.02)).mul(comb).sub(au.mul(comb * 0.75)).add(u.greaterThan(0).select(0.5, 0)), row = floor(s), f = fract(s).sub(0.5).abs(), far = fwidth(s).mul(0.8).clamp(0, 1);
+    const s = t.div(asp.max(0.02)).mul(comb).sub(au.mul(comb * 0.75)).add(u.greaterThan(0).select(0.5, 0)), row = floor(s), f = fract(s).sub(0.5).abs(), far = fwidth(s).mul(0.8).clamp(0, 1);
     const h = fract(sin(row.mul(12.99).add(auxN.z.mul(78.2)).add(u.greaterThan(0).select(4.1, 0))).mul(43758.5)), tooth = fract(au.mul(6).add(h));
     const w = tooth.mul(-0.16).add(0.44).mul(au.div(h.mul(0.6).add(0.45)).pow(2).oneMinus().max(0));
     c = mix(c, hex(o.young).mul(1.15), smoothstep(0.45, 1, t).mul(far.mul(-0.5).add(1)).mul(0.45)); // growing tips
@@ -330,8 +380,8 @@ export function leafMaterial(o) {
   // Light through the blade: pigment absorbs along the path, so the thin web between the veins is bright and saturated,
   // midrib, veins, base and old thick leaves are dark.
   const wide = fwidth(u).mul(1.6).clamp(0, 1), peak = max(c.x, max(c.y, c.z)).max(0.004);
-  const thick = mix(exp(au.mul(au).mul(-22)).mul(t.mul(-0.65).add(1)), float(0.3), wide).mul(0.9).add(vein.mul(0.7)).add(t.oneMinus().mul(0.3)).add(age.oneMinus().mul(0.55)).sub(relief.sub(0.4).mul(broad ? 0.35 : 0.15)).add(film.mul(0.15)).max(0.05).toVar();
-  const glow = pow(c.div(peak).mul(vec3(1, 1, 0.72)).max(0.02), vec3(thick.mul(0.9).add(0.75))).mul(peak).mul(exp(thick.mul(-1.25))).mul(stem.mul(0.85).oneMinus()).mul(max(float(trans), sickly.mul(0.6))).mul(2.5);
+  const thick = mix(exp(au.mul(au).mul(-22)).mul(t.mul(-0.65).add(1)), float(0.24), wide).mul(0.9).add(vein.mul(0.7)).add(t.oneMinus().mul(0.3)).add(age.oneMinus().mul(0.55)).sub(relief.sub(0.4).mul(broad ? 0.35 : 0.15)).add(film.mul(0.15)).max(0.05).toVar();
+  const glow = pow(c.div(peak).mul(vec3(0.95, 1.03, 0.62)).max(0.02), vec3(thick.mul(0.9).add(0.75))).mul(peak).mul(exp(thick.mul(-1.25))).mul(stem.mul(0.85).oneMinus()).mul(max(float(trans), sickly.mul(0.6))).mul(2.7);
   const dry = smoothstep(WATER_Y - 0.02, WATER_Y + 0.04, positionWorld.y);
   const opts = {
     name: o.name || 'leaf', color: c, translucency: glow, ao: pow(cav, float(0.65)),
@@ -341,7 +391,8 @@ export function leafMaterial(o) {
   if (blister) { // slope of the quilted surface, worked out directly: screen derivatives would leave a row of dots along every vein
     const N = normalize(normalWorldGeometry), A = side.div(sideL), rib = exp(au.mul(-14)).mul(5).mul(fwidth(u).mul(6).clamp(0, 1).oneMinus());
     const du = sign(u).mul(slopeS.mul(au.max(0.01).pow(0.25)).mul(-1.25 * slope).add(rib)), dt = slopeS;
-    opts.normal = normalize(N.sub(A.mul(du.div(halfW)).add(cross(N, A).mul(dt.div(sideL))).mul(stem.oneMinus()).mul(blister)));
+    const relieved = N.sub(A.mul(du.div(halfW)).add(cross(N, A).mul(dt.div(sideL))).mul(stem.oneMinus()).mul(blister));
+    opts.normal = normalize(sway && drag ? relieved.sub(A.mul(varying(leafTurn))) : relieved);
   }
   if (holes) {
     const h = mx_noise_float(vec3(u.mul(1.6), t.mul(4), pr.mul(90)));
@@ -350,26 +401,47 @@ export function leafMaterial(o) {
   }
   if (teeth) opts.mask = teeth;
   if (sway) {
-    const tip = lfN.y.mul(lfN.y).mul(auxN.w.oneMinus().max(0)).mul(flutter), at = (tm) => swayDelta({ kind: sway, t: tm, tip, whip, drift });
-    let q = positionLocal.add(at(U.time));
-    const wave = surf ? surf(q.xz).x : float(0);
-    if (ceiling !== null) q = vec3(q.x, min(q.y, wave.add(ceiling).sub(auxN.z.mul(0.05))), q.z);
-    else if (surf) q = q.add(vec3(0, wave, 0));
-    opts.position = q.add(swell());
+    const blade = auxN.w.oneMinus().max(0), along = lfN.y.mul(blade), size = tangentLocal.length(), arm = lfN.x.mul(blade).mul(attribute('tangent', 'vec4').w); // arm: from the midrib to here, in blade lengths
+    const calm = (a) => smoothstep(0.5, 2, float(a).div(leafPixel)); // a flutter smaller than a pixel would only make it flicker
+    const at = (t, last) => {
+      const s = swayAt({ t, last, p: leafRest, f: auxN.x, ph: auxN.z.mul(43).add(seedN.y.mul(6.28)), along, size, shelter: seedN.w, give: giveNode(auxN.x, soft, half), tip: along.mul(along).mul(flutter).mul(calm(flutter)), drag, whip: whip ? calm(whip * 0.5).mul(whip) : 0, drift });
+      return { turn: s.turn, d: drag ? s.d.add(normalize(normalLocal).mul(arm).mul(size).mul(s.turn)).sub(tangentLocal.mul(arm).mul(s.turn.mul(s.turn).mul(0.5))) : s.d };
+    };
+    opts.position = Fn(() => {
+      leafRest.assign(positionLocal); leafPixel.assign(halfPixel(leafRest));
+      const s = at(U.time, false);
+      leafMoved.assign(s.d); if (drag) leafTurn.assign(s.turn);
+      let q = leafRest.add(leafMoved);
+      const wave = surf ? surf(q.xz).x : float(0);
+      if (ceiling !== null) q = vec3(q.x, min(q.y, wave.add(ceiling).sub(auxN.z.mul(0.05))), q.z);
+      else if (surf) q = q.add(vec3(0, wave, 0));
+      return q.add(swell(gone(leafPixel), spread));
+    })();
     // Last frame's place keeps moving leaves sharp in the temporal filter.
-    opts.prevWorld = positionWorld.sub(at(U.time)).add(at(U.time.sub(U.dt)));
+    opts.prevWorld = positionWorld.sub(leafMoved).add(at(U.time.sub(U.dt), true).d);
   }
-  if (!sway) opts.position = positionLocal.add(swell());
-  return tankMaterial(opts);
+  if (!sway) opts.position = Fn(() => { leafPixel.assign(halfPixel(positionLocal)); return positionLocal.add(swell(gone(leafPixel), spread)); })();
+  const m = tankMaterial(opts);
+  m.shortAt = shortAt;
+  // See-through by chance: a changing share of the pixels is left out and the temporal filter melts it into real transparency. Never in shadows.
+  let kept = lfN.w.lessThan(0).select(gone(varying(leafPixel)).oneMinus(), 1);
+  if (see) {
+    const against = smoothstep(0, 0.7, normalize(positionWorld.sub(cameraPosition)).y);
+    kept = kept.mul(smoothstep(1.25, 0.2, thick).mul(against.mul(0.45).add(0.65)).mul(rim.mul(0.3).add(1)).mul(stem.oneMinus()).mul(see * 0.3).min(0.3).oneMinus());
+  }
+  if (fine) kept = kept.mul(varying(leafTip).mul(smoothstep(0.7, 1, t)).mul(stem.oneMinus()).mul(0.85).oneMinus());
+  const own = floor(vec2(auxN.z.mul(61), seedN.z.mul(83).add(auxN.z.mul(17)))), noise = fract(interleavedGradientNoise(screenCoordinate.xy.add(own)).add(U.frame.mul(0.61803)));
+  m.maskNode = m.maskNode.and(path.mirrorOn.greaterThan(0.5).select(kept.greaterThan(0.5), noise.lessThan(kept)));
+  return m;
 }
 
-/** Oxygen beads clinging to leaves. Instances carry iSeed = (flex, flutter phase / 50, flutter amplitude, random) of their host point. */
+/** Oxygen beads clinging to leaves. iSeed = (flex, flutter phase / 50, whole: leaf length * 100, fraction: flutter amplitude * 100, whole: give * 1000, fraction: shelter) of their host point. */
 export function pearlMaterial() {
-  const at = (t) => swayDelta({ t, f: seedN.x, ph: seedN.y.mul(50), tip: seedN.z });
+  const at = (t, last) => swayAt({ t, last, p: leafRest, f: seedN.x, ph: seedN.y.mul(50), along: float(0), size: floor(seedN.z).div(100), shelter: fract(seedN.w), give: floor(seedN.w).div(1000), tip: fract(seedN.z).div(100) }).d;
   const v = normalize(cameraPosition.sub(positionWorld)), n = normalize(normalWorldGeometry), f = abs(dot(n, v)).oneMinus();
   return tankMaterial({
     name: 'pearl', color: vec3(0.05, 0.06, 0.055).add(f.pow(2.5).mul(0.55)), roughness: float(0.08), specular: float(1), solid: true,
     emissive: U.skyColor.mul(smoothstep(0.55, 0.95, n.y).mul(0.22).add(f.pow(4).mul(0.05))),
-    position: positionLocal.add(at(U.time)), prevWorld: positionWorld.sub(at(U.time)).add(at(U.time.sub(U.dt))),
+    position: Fn(() => { leafRest.assign(positionLocal); leafMoved.assign(at(U.time, false)); return leafRest.add(leafMoved); })(), prevWorld: positionWorld.sub(leafMoved).add(at(U.time.sub(U.dt), true)),
   });
 }

@@ -39,7 +39,7 @@ export function createFrame({ renderer, scene, camera, tier, water, lights, cull
   const uInvVP = uniform(new Matrix4()), uVP = uniform(new Matrix4()), uNorm = uniform(new Matrix4()), uCam = uniform(new Vector3()), uSize = uniform(new Vector2(1, 1)), uCamWet = uniform(0), uSplit = uniform(0);
   const uFrame = uniform(0), uReset = uniform(1);
   const ui = {
-    focus: uniform(44), aperture: uniform(4), maxBlur: uniform(12), exposure: uniform(1), vignette: uniform(0.55), grain: uniform(0.012), ao: uniform(1), contact: uniform(0.75), headroom: uniform(0), night: uniform(0), dof: uniform(0), balance: uniform(new Color(1, 1, 1)), scale: tier.scale,
+    focus: uniform(44), aperture: uniform(4), maxBlur: uniform(12), exposure: uniform(1), vignette: uniform(0.55), grain: uniform(0.012), ao: uniform(1), contact: uniform(0.92), headroom: uniform(0), night: uniform(0), dof: uniform(0), balance: uniform(new Color(1, 1, 1)), scale: tier.scale,
   };
 
   const tOut = texture(main.textures[0]), tNrm = texture(main.textures[1]), tVel = texture(main.textures[2]), tDepth = texture(main.depthTexture);
@@ -89,11 +89,11 @@ export function createFrame({ renderer, scene, camera, tier, water, lights, cull
           const s = float(i).add(j).mul(ds).toVar(), p = start.add(rd.mul(s)).toVar();
           for (let q = 0; q < LAMPS.x.length; q++) {
             // Focused light carries the visible shafts; the even part of it would only be haze.
-            const k = lampLight(q, p).toVar(); k.mulAssign(luminance(k).pow(2).mul(1.3).add(0.05)); k.divAssign(luminance(k).mul(0.45).add(1));
+            const k = lampLight(q, p).toVar(); k.mulAssign(luminance(k).pow(2).mul(1.3).add(0.018)); k.divAssign(luminance(k).mul(0.45).add(1));
             sum.addAssign(k.mul(transmit(s)).mul(phase(q, p, rd)));
           }
         });
-        sum.mulAssign(ds.mul(U.scatter).mul(U.godray).mul(0.42));
+        sum.mulAssign(ds.mul(U.scatter).mul(U.godray).mul(0.36));
       });
       If(inside.not().or(above), () => {
         // Air: from the lamps down to the table, denser where the tank breathes out.
@@ -119,7 +119,7 @@ export function createFrame({ renderer, scene, camera, tier, water, lights, cull
 
   // ---- resolve: ambient occlusion + shafts, and depth handed on so water and glass can test against it ----
   const aoPass = ao(tDepth, sample((s) => normalize(tNrm.sample(s).xyz.mul(2).sub(1))), camera);
-  aoPass.resolutionScale = 0.5; aoPass.radius.value = 0.55; aoPass.thickness.value = 0.6; aoPass.distanceExponent.value = 1.4; aoPass.scale.value = 1.1;
+  aoPass.resolutionScale = 0.5; aoPass.radius.value = 0.55; aoPass.thickness.value = 0.6; aoPass.distanceExponent.value = 1.4; aoPass.scale.value = 1.5;
   const blurVol = Fn(() => {
     const t = vec2(1).div(vec2(tVol.size(0))).toVar(), s = vec3(0).toVar();
     // Beams stop at the leaf in front of them: samples from another depth count less.
@@ -136,7 +136,7 @@ export function createFrame({ renderer, scene, camera, tier, water, lights, cull
     const a = mix(float(1), aoPass.getTextureNode().sample(screenUV).r, ui.ao);
     // Bright, directly lit texels keep most of their light: AO is meant for the ambient part.
     const l = luminance(c.rgb);
-    const k = mix(a, 1, smoothstep(0.6, 3, l).mul(0.5)).toVar();
+    const k = mix(a, 1, smoothstep(0.6, 3, l).mul(0.3)).toVar();
     // Contact shadows: a short walk from the surface up towards the lamp. Whatever stands close in the way darkens it, so
     // small things sit on what they touch even where they are too small for the shadow maps.
     const z0 = tDepth.sample(screenUV).level(0).x.toVar();
@@ -207,14 +207,19 @@ export function createFrame({ renderer, scene, camera, tier, water, lights, cull
     const hsum = H(p12.x, p0.y).mul(wa).add(H(p0.x, p12.y).mul(wb)).add(H(p12.x, p12.y).mul(wc)).add(H(p3.x, p12.y).mul(wd)).add(H(p12.x, p3.y).mul(we)).div(wa.add(wb).add(wc).add(wd).add(we)).max(0);
     const h = toY(squash(hsum)).toVar();
     const off = h.sub(m1), u = off.div(sd.max(1e-5)).abs(), mx = max(u.x, max(u.y, u.z));
-    h.assign(select(mx.greaterThan(1), m1.add(off.div(mx)), h));
+    // A tip of grass thinner than a pixel is hit by few of the jittered samples. Where nothing moves, its history is trusted
+    // even when the present samples miss it, or it would flicker.
+    const still = smoothstep(1.2, 0.25, length(v.mul(uSize))).mul(0.82).toVar();
+    // Not next to something that moves: its rim would stay behind.
+    for (const [x, y] of [[4, 0], [-4, 0], [0, 4], [0, -4], [3, 3], [-3, 3], [3, -3], [-3, -3]]) still.mulAssign(smoothstep(1.4, 0.4, length(tVel.sample(screenUV.add(vec2(x, y).mul(px))).level(0).xy.mul(uSize))));
+    h.assign(select(mx.greaterThan(1), mix(m1.add(off.div(mx)), h, still), h));
     // Ground that was hidden a moment ago: the history there still shows whatever stood in front of it.
       const eyeZ = (z) => near.mul(far).div(far.sub(far.sub(near).mul(z)));
       const bare = smoothstep(0.02, 0.05, eyeZ(best.z).sub(tHist.sample(huv).level(0).w).div(eyeZ(best.z))).toVar();
       h.assign(mix(h, m1, bare));
       const speed = length(v.mul(uSize)).mul(0.5);
     const inb = huv.greaterThan(0).all().and(huv.lessThan(1).all()).and(uReset.lessThan(0.5));
-    const a = select(inb, mix(float(0.10), float(0.24), saturate(speed.div(24))).mul(near1.mul(0.92).add(0.08)), 1);
+    const a = select(inb, mix(float(0.075), float(0.24), saturate(speed.div(24))).mul(near1.mul(0.92).add(0.08)), 1);
     cur.assign(select(inb, cur, load(screenUV.sub(uJit.mul(px)))));
     // Eye depth travels in alpha for the lens.
     const dz = tDepth.sample(screenUV).level(0).x;

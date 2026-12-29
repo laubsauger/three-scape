@@ -1,6 +1,6 @@
 // Weathered limestone in the Seiryu/Ryuoh family: plane-cut bodies, stepped bedding, fracture blocks, solution pits.
 import { Vector3 } from 'three/webgpu';
-import { Fn, vec2, vec3, vec4, float, uv, attribute, positionWorld, cameraViewMatrix, normalWorldGeometry, mix, smoothstep, step, abs, length, fract, floor, min, normalize, color, texture, max, dot, dFdx, dFdy, select, pow } from 'three/tsl';
+import { Fn, vec2, vec3, vec4, float, uv, attribute, positionWorld, positionLocal, cameraViewMatrix, normalWorldGeometry, mix, smoothstep, step, abs, length, fract, floor, min, normalize, color, texture, max, dot, dFdx, dFdy, select, pow } from 'three/tsl';
 import { rng, noise3, hash1 } from '../core/noise.js';
 import { tankMaterial } from '../core/material.js';
 import { WATER_Y } from '../config.js';
@@ -194,7 +194,7 @@ export const stone = {};
 
 const RELIEF = 0.17; // depth of the stone tile, world units
 
-function rockMaterial(renderer) {
+function rockMaterial(renderer, digAt) {
   // Bedded, broken stone on 24 cm: ledges of uneven thickness, blocks tilted along joints, open cracks and pits.
   const face = bakeSurface(renderer, 2048, Fn(() => {
     const p = uv(), w = p.add(vec2(fb(p.mul(5), vec2(5), 4), fb(p.mul(5).add(2.5), vec2(5), 4)).sub(0.5).mul(0.11)).toVar();
@@ -303,7 +303,7 @@ function rockMaterial(renderer) {
   const polish = smoothstep(0.42, 0.68, t2.extra.mul(0.55).add(t1.extra.mul(0.45)).add(cav.mul(0.07))).mul(smoothstep(0.3, 0.55, t2.h)).mul(dirt.mul(-0.7).add(1)).toVar();
   const rough = mix(mix(float(0.93), 0.46, polish), 0.34, vein.mul(0.6)).add(gloss.sub(0.5).mul(-0.25));
   const m = tankMaterial({
-    name: 'rock', solid: true, color: c.mul(spark.mul(1.2).add(1)).max(0.004), normal: gN, ao,
+    name: 'rock', solid: true, position: positionLocal.add(vec3(0, digAt(positionLocal.xz).mul(step(b.w, 0.5)), 0)) /* fragments and pebbles lie on the live ground */, color: c.mul(spark.mul(1.2).add(1)).max(0.004), normal: gN, ao,
     roughness: mix(mix(rough, rough.mul(0.8), wet).add(film.mul(0.15)), 0.16, spark).clamp(0.1, 1), specular: mix(mix(float(0.45), 0.8, polish).mul(film.mul(-0.6).add(1)), 1, spark),
     clearcoat: film.mul(pores).mul(0.8), clearcoatRoughness: mix(float(0.1), 0.38, smoothstep(0.25, 0.7, t1.h.add(t2.extra.sub(0.5).mul(0.6)))),
   });
@@ -401,6 +401,6 @@ export function buildRocks(world) {
     }
   }
 
-  const m = rockMaterial(renderer);
+  const m = rockMaterial(renderer, world.digAt);
   placeSplit(world, mergeParts(all), m, 'rocks');
 }

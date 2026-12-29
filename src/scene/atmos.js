@@ -1,11 +1,12 @@
 // Small things that make air and water visible: motes, bubble trains, plant pearling, the seep, and the studio around the tank.
 import { BufferGeometry, Mesh, PlaneGeometry, IcosahedronGeometry, InstancedMesh, BufferAttribute, Vector3, Matrix4, CatmullRomCurve3, NodeMaterial, MeshBasicNodeMaterial, BoxGeometry, DoubleSide, NormalBlending, AdditiveBlending } from 'three/webgpu';
-import { vec2, vec3, vec4, float, attribute, positionLocal, positionGeometry, positionWorld, cameraViewMatrix, cameraPosition, uv, sin, cos, fract, mix, smoothstep, length, normalize, Fn, hash, instanceIndex, floor, dot, max, screenUV, abs, exp } from 'three/tsl';
+import { vec2, vec3, vec4, float, attribute, positionLocal, positionGeometry, positionWorld, cameraViewMatrix, cameraPosition, uv, sin, cos, fract, mix, smoothstep, length, min, normalize, Fn, hash, instanceIndex, floor, dot, max, screenUV, abs, exp } from 'three/tsl';
 import { HALF, TANK, WATER_Y, LAYER } from '../config.js';
 import { U } from '../core/env.js';
 import { outsideMask } from '../core/optics.js';
 import { tankMaterial } from '../core/material.js';
 import { currentAt, sampleVolume } from '../core/medium.js';
+import { touchAt } from '../core/touch.js';
 import { rng } from '../core/noise.js';
 import { buildStudio } from './studio.js';
 
@@ -14,17 +15,20 @@ export function buildAtmos(world) {
   const r = rng(91);
   const I = new Matrix4();
 
-  // ---- Drifting motes: tiny solid flakes, so refraction, light and focus treat them like everything else ----
+  // ---- Dust in very clear water: finer than a hair, seen only close to the eye and best against the light. Passing animals stir it ----
   {
-    const n = Math.round(1500 * world.tier.density), mats = [], seeds = [];
+    const n = Math.round(5200 * world.tier.density), mats = [], seeds = [];
     for (let i = 0; i < n; i++) { mats.push(I); seeds.push([r(), r(), r(), r()]); }
     const s = attribute('iSeed', 'vec4');
     const t = U.time;
     const box = vec3(TANK.w - 0.3, 5.8, TANK.d - 0.3);
     const drift = vec3(t.mul(0.035).mul(s.w.add(0.4)), sin(t.mul(0.09).add(s.w.mul(40))).mul(0.05).sub(t.mul(0.004).mul(s.y)), t.mul(0.012).mul(s.x.sub(0.5)));
     const c = fract(vec3(s.x, s.y, s.z).add(drift.div(box))).sub(vec3(0.5, 0, 0.5)).mul(box).add(vec3(0, 0.6, 0));
-    const p = c.add(currentAt(c, t).mul(0.16)).add(positionGeometry.mul(s.w.pow(4).mul(0.011).add(0.0035)));
-    const m = tankMaterial({ name: 'motes', color: vec3(0.16, 0.14, 0.1), roughness: float(1), translucency: vec3(0.12, 0.11, 0.08), position: p });
+    const q = c.add(currentAt(c, t).mul(0.16)).add(touchAt(c).mul(s.x.mul(0.8).add(0.7)));
+    // Never wider than a thousandth of its distance, and gone a hand's breadth away: specks must not add up to snow.
+    const far = length(cameraPosition.sub(q)), size = min(s.w.pow(3).mul(0.0016).add(0.0011), far.mul(0.0009)).mul(smoothstep(s.y.mul(3).add(3), 2, far));
+    const p = q.add(positionGeometry.mul(size));
+    const m = tankMaterial({ name: 'motes', color: vec3(0.2, 0.18, 0.14), roughness: float(1), translucency: vec3(0.3, 0.27, 0.2), position: p });
     world.place(world.instances(new IcosahedronGeometry(1, 0), m, mats, seeds), 'wet', { mirror: false, shadow: false }).userData.noLod = true;
   }
 
@@ -33,7 +37,7 @@ export function buildAtmos(world) {
     const sources = [];
     for (let i = 0; i < 46; i++) sources.push([9.9 + r() * 0.12, 1.4, -3.6 + r() * 0.12, 0.4 + r() * 0.6, 0.008]);
     let guard = 0;
-    while (sources.length < 46 + 210 * world.tier.density && guard++ < 4000) {
+    while (sources.length < 46 + 60 * world.tier.density && guard++ < 4000) {
       const x = (r() - 0.5) * 23, z = (r() - 0.5) * 8.6;
       if (ground.pathEdge(x, z) < 0.3 || ground.isLand(x, z)) continue;
       const y = ground.bed(x, z) + 0.2 + r() * (z < -2.4 ? 2.4 : 0.5);

@@ -124,17 +124,19 @@ export function swim(M, a, dt) {
     a.kt -= dt;
     if (a.kick > 0) { a.kick -= dt; a.speed += (a.peak - a.speed) * ease(11, dt); ampT = 0.62 + Math.min(0.6, a.peak * 0.16); freqT = clamp(a.peak / 0.62, 2.6, 13); }
     else {
-      a.speed *= Math.exp(-dt / 0.85); ampT = 0.16; freqT = Math.max(0.9, a.speed * 0.8);
+      a.speed *= Math.exp(-dt / (sp.glide || 0.85)); ampT = 0.16; freqT = Math.max(0.9, a.speed * 0.8);
       if (a.kt <= 0 && a.ws > 0.1 && a.speed < a.ws * 0.82) { a.peak = a.ws * (1.2 + a.rand() * 0.4); a.kick = 0.14 + a.rand() * 0.14 + (a.ws < 1 ? 0.06 : 0); a.kt = (a.ws > 2 ? 0.2 : 0.4) + a.rand() * 0.65; }
     }
   } else if (sp.style === 'row') {
-    a.speed += ((a.face !== null || a.hover ? 0 : a.ws) - a.speed) * ease(a.ws > a.speed ? 3.2 : 2, dt);
+    a.speed += ((a.face !== null || a.hover ? 0 : a.ws * (0.7 + 0.6 * Math.max(0, Math.sin(a.pec))) * (0.85 + 0.3 * Math.sin(M.t * 0.7 + a.seed * 60))) - a.speed) * ease(a.ws > a.speed ? 3.2 : 2, dt); // each stroke of the pectorals shoves a little
     const k = clamp((a.speed - 0.7) / 1.6, 0, 1); ampT = 0.1 + k * 0.95; freqT = 0.8 + a.speed / 0.62 * k + 0.4;
   } else {
     a.speed += ((a.hover ? 0 : a.ws) - a.speed) * ease(a.ws > a.speed ? 7 : 4, dt);
     const go = Math.max(a.speed, Math.hypot(a.sx, a.sy, a.sz) / L);
     ampT = 0.05 + clamp(go / 1.8, 0, 1) * 0.85; freqT = 1.2 + go / 0.62;
   }
+  if (a.low && a.esc <= 0) maxTurn = Math.min(maxTurn, 0.35 + a.speed * 1.5); // a fish on the ground turns by swimming, not on the spot
+  if (sp.style === 'burst' && a.esc <= 0) maxTurn *= a.kick > 0 ? 1.25 : 0.72; // the tail beat carries it round, the glide straightens out
   if (a.shimmy) { ampT = 0.75; freqT = 5.5; }
   // Turning: spring towards the wanted heading, limited, so nothing ever snaps.
   const err = wrap(ty - a.yaw), slow = a.speed < 0.5 ? 1.35 : 1;
@@ -184,7 +186,7 @@ export function small(M, a, dt, still) {
   a.bite = Math.max(0, a.bite - dt * 4.5);
   const b = Math.sin(a.breath);
   a.mouth = Math.max(0.1 + b * 0.09, Math.sin(Math.min(1, a.bite) * Math.PI)) + (a.chew ? 0.25 + 0.25 * Math.sin(a.breath * 2.3) : 0); a.gill = 0.45 - b * 0.45 + a.bite * 0.5;
-  const slowK = clamp(1 - a.speed / 0.9, 0, 1), pecT = a.esc > 0 ? 0 : Math.max(slowK, still ? 0.9 : 0) * sp.scull;
+  const slowK = clamp(1 - a.speed / 0.9, 0, 1), pecT = a.esc > 0 ? 0 : a.flut ?? Math.max(slowK, still ? 0.9 : 0) * sp.scull;
   a.pecBeat += (pecT - a.pecBeat) * ease(5, dt);
   a.pec = (a.pec + dt * 6.283 * sp.pecHz * (0.75 + 0.4 * a.pecBeat + a.fear * 0.4)) % 6283.185;
   a.pecOpen += ((a.esc > 0 ? 0 : clamp(0.16 + slowK * 0.42 + Math.abs(a.yr) * 0.12 + (a.brake || 0), 0, 1)) - a.pecOpen) * ease(6, dt);
