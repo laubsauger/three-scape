@@ -86,11 +86,14 @@ export function createRig({ camera, canvas, world, layout, frame, veil }) {
     const a = (deg * Math.PI) / 180, o = s.p.clone().sub(s.t);
     return s.t.clone().add(new Vector3(o.x * Math.cos(a) + o.z * Math.sin(a), o.y, -o.x * Math.sin(a) + o.z * Math.cos(a)).multiplyScalar(dolly));
   };
+  // How the piece begins: low from the right corner, along the trunk, slowly drawing nearer.
+  const OPENING = { name: 'hero', a: new Vector3(14, 3.1, 27), b: new Vector3(7.5, 4.2, 20.5), ta: new Vector3(-1.5, 5.2, 0), tb: new Vector3(-0.4, 4.6, 0), mm: 40, dur: 70 };
+  let begun = false;
   function nextShot() {
     const hot = world.life?.interesting?.();
     const roll = Math.random();
     let s;
-    if (hot && roll < 0.42 && lastShot !== 'animal') {
+    if (!begun) { begun = true; s = { ...OPENING }; } else if (hot && roll < 0.42 && lastShot !== 'animal') {
       const h = new Vector3().copy(hot.position), side = Math.random() < 0.5 ? -1 : 1;
       const p = new Vector3(h.x + side * (1.5 + Math.random() * 4), Math.min(10, Math.max(1.4, h.y + 0.6 + Math.random())), HALF.z + 7 + Math.random() * 5);
       s = { name: 'animal', a: p, b: p.clone().add(new Vector3(-side * 1.6, 0.2, -0.8)), ta: h, tb: h.clone(), follow: hot, mm: 95, dur: 26 + Math.random() * 12 };
@@ -208,7 +211,7 @@ export function createRig({ camera, canvas, world, layout, frame, veil }) {
     setMode(m) {
       if (m === mode) return;
       const was = mode; mode = m; shot = null; cancel();
-      if (m === 'drift') curtain(700, nextShot);
+      if (m === 'drift') { if (begun) curtain(700, nextShot); else nextShot(); }
       else if (m === 'window') { eyeSet = false; look.x = look.y = look.z = 0; paused = true; curtain(700, () => { paused = false; frame.reset(); }); }
       else if (was === 'window') jump(load('hero'));
       api.onMode?.(m);

@@ -39,7 +39,7 @@ export function createFrame({ renderer, scene, camera, tier, water, lights, cull
   const uInvVP = uniform(new Matrix4()), uVP = uniform(new Matrix4()), uNorm = uniform(new Matrix4()), uCam = uniform(new Vector3()), uSize = uniform(new Vector2(1, 1)), uCamWet = uniform(0), uSplit = uniform(0);
   const uFrame = uniform(0), uReset = uniform(1);
   const ui = {
-    focus: uniform(44), aperture: uniform(4), maxBlur: uniform(12), exposure: uniform(1), vignette: uniform(0.35), grain: uniform(0.012), ao: uniform(1), contact: uniform(0.75), headroom: uniform(0), night: uniform(0), dof: uniform(0), balance: uniform(new Color(1, 1, 1)), scale: tier.scale,
+    focus: uniform(44), aperture: uniform(4), maxBlur: uniform(12), exposure: uniform(1), vignette: uniform(0.55), grain: uniform(0.012), ao: uniform(1), contact: uniform(0.75), headroom: uniform(0), night: uniform(0), dof: uniform(0), balance: uniform(new Color(1, 1, 1)), scale: tier.scale,
   };
 
   const tOut = texture(main.textures[0]), tNrm = texture(main.textures[1]), tVel = texture(main.textures[2]), tDepth = texture(main.depthTexture);

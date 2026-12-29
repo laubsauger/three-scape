@@ -19,7 +19,10 @@ html,body{margin:0;height:100%;background:#000;overflow:hidden;color:var(--ink);
 #load{position:fixed;inset:0;overflow:hidden;z-index:3;cursor:none;-webkit-backdrop-filter:blur(26px);backdrop-filter:blur(26px)}
 #load>i{position:absolute;inset:-12%;background:#07090a center/cover no-repeat;filter:blur(3.4vmax) brightness(1.15) saturate(1.15);animation:breathe 14s ease-in-out infinite alternate}
 #load>b{position:absolute;inset:-30%;background:radial-gradient(closest-side,rgba(255,236,200,.16),transparent);animation:sway 19s ease-in-out infinite alternate}
-#load>p{position:absolute;inset:auto 0 12vh;margin:0;padding:0 32px;text-align:center;text-wrap:balance;font:italic clamp(18px,1.8vw,24px)/1.45 var(--serif);color:var(--ink);text-shadow:0 0 40px #000,0 0 12px rgba(0,0,0,.7);opacity:0;transition:opacity 2.4s}
+#load>s{position:absolute;left:50%;bottom:12vh;width:min(240px,46vw);height:1.5px;margin-left:calc(min(240px,46vw)/-2);border-radius:2px;background:rgba(255,244,225,.16);transition:opacity .9s}
+#load>s>s{position:absolute;inset:0;border-radius:2px;background:#fff3dc;box-shadow:0 0 14px 1px rgba(255,226,170,.55);transform:scaleX(0);transform-origin:0 50%;transition:transform 1s linear;will-change:transform}
+#load.clear>s{opacity:0}
+#load>p{position:absolute;inset:auto 0 15vh;margin:0;padding:0 32px;text-align:center;text-wrap:balance;font:italic clamp(18px,1.8vw,24px)/1.45 var(--serif);color:var(--ink);text-shadow:0 0 40px #000,0 0 12px rgba(0,0,0,.7);opacity:0;transition:opacity 2.4s}
 #load>p.on{opacity:.9}
 @keyframes breathe{from{transform:scale(1.02)}to{transform:scale(1.07) translateY(-.8%)}}
 @keyframes sway{from{transform:translate(-14%,-8%) scale(.9)}to{transform:translate(14%,2%) scale(1.1)}}
@@ -50,7 +53,7 @@ html,body{margin:0;height:100%;background:#000;overflow:hidden;color:var(--ink);
         <label class="s" data-label="Brightness"><span class="i" data-icon="level"></span><input id="level" type="range" min="0.3" max="1.6" step="0.02" aria-label="Brightness of the light"></label></div>
       <div class="pair"><label class="s" data-label="Music"><span class="i" data-icon="music"></span><input id="music" type="range" min="0" max="1" step="0.02" aria-label="Music level"></label>
         <label class="s" data-label="Water"><span class="i" data-icon="water"></span><input id="water" type="range" min="0" max="1" step="0.02" aria-label="Water level"></label></div>
-      <div><button class="i" id="feed" data-label="Feed" data-icon="feed" data-key="F"></button><button class="i" id="table" data-label="Table" data-icon="table"></button><button class="i" id="fixture" data-label="Lamps" data-icon="fixture"></button><button class="i" id="dof" data-label="Lens blur" data-icon="dof"></button></div>
+      <div><button class="i" id="feed" data-label="Feed" data-icon="feed" data-key="F"></button><button class="i" id="table" data-label="Table" data-icon="table"></button><button class="i" id="fixture" data-label="Lamps" data-icon="fixture"></button><button class="i" id="dof" data-label="Lens blur" data-icon="dof"></button><button class="i" id="reset" data-label="Back to the start" data-icon="reset"></button></div>
       <div role="radiogroup" aria-label="Picture quality"><button class="i" data-tier="medium" data-label="Light quality" data-icon="medium" role="radio"></button><button class="i" data-tier="high" data-label="High quality" data-icon="high" role="radio"></button><button class="i" data-tier="ultra" data-label="Finest quality" data-icon="ultra" role="radio"></button></div>
     </div>
   </div>
@@ -67,7 +70,7 @@ html,body{margin:0;height:100%;background:#000;overflow:hidden;color:var(--ink);
   </div>
 </div>
 <button id="back">Show the controls</button>
-<div id="load"><i></i><b></b><p role="status"></p>
+<div id="load"><i></i><b></b><s role="progressbar" aria-label="Loading"><s></s></s><p role="status"></p>
 <script>
 { // First paint: the tank as a soft glow, at the visitor's hour, framed like the live view. src/ui/opening.js brings it into focus.
 const load = document.querySelector('#load'), d = new Date(), h = Number(new URLSearchParams(location.search).get('hour') ?? d.getHours() + d.getMinutes() / 60);

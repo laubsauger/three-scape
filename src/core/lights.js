@@ -18,17 +18,17 @@ const kelvin = (k, out = new Color()) => { // approximate black body, linear, no
 // hour, lamp level, lamp K, window level, window K, sky fill, fill K, exposure
 // At night the lamps burn low and warm: a lit tank in a dark room, never moonlit grey.
 const DAY = [
-  [0, 0.17, 2900, 0.025, 9000, 0.12, 6800, 2.7],
-  [5.2, 0.17, 2900, 0.025, 9000, 0.12, 6800, 2.7],
+  [0, 0.19, 3200, 0.03, 9000, 0.15, 6800, 3.1],
+  [5.2, 0.19, 3200, 0.03, 9000, 0.15, 6800, 3.1],
   [6.6, 0.14, 3300, 0.42, 3900, 0.42, 9500, 2.2],
-  [8.5, 0.45, 4300, 0.55, 4100, 0.45, 6300, 1.9],
-  [11, 1, 4900, 0.18, 5400, 1, 5600, 1.65],
-  [15, 1, 4900, 0.2, 5200, 1, 5600, 1.65],
+  [8.5, 0.45, 4000, 0.55, 3900, 0.35, 6300, 1.9],
+  [11, 1, 4300, 0.14, 5200, 0.55, 5600, 1.62],
+  [15, 1, 4200, 0.18, 4900, 0.55, 5600, 1.62],
   [17.5, 0.5, 3500, 0.5, 3300, 0.42, 5000, 1.8],
   [19.3, 0.14, 2900, 0.42, 2800, 0.2, 5800, 2.3],
-  [21, 0.17, 2900, 0.04, 9000, 0.13, 6800, 2.6],
-  [22.2, 0.17, 2900, 0.025, 9000, 0.12, 6800, 2.7],
-  [24, 0.17, 2900, 0.025, 9000, 0.12, 6800, 2.7],
+  [21, 0.17, 2900, 0.04, 9000, 0.13, 6800, 3.0],
+  [22.2, 0.19, 3200, 0.03, 9000, 0.15, 6800, 3.1],
+  [24, 0.19, 3200, 0.03, 9000, 0.15, 6800, 3.1],
 ];
 
 export function createLights(renderer, tier) {
@@ -88,7 +88,7 @@ export function createLights(renderer, tier) {
     /** The eye adapts to the colour of the light, but only in part: evening stays warm, moonlight cool. */
     balance,
     /** 1 under moonlight, 0 by day: colour vision fades with the light. */
-    get night() { return Math.min(1, Math.max(0, (row(hour)[7] - 3) / 3)); },
+    get night() { return Math.min(1, Math.max(0, (row(hour)[7] - 3.2) / 3)); },
     group, lamps, win,
     /** Taste: warmth -1 (cool) .. 1 (warm), level as a factor on the lamps and the fill. */
     get warmth() { return warmth; }, set warmth(v) { warmth = v; lastEnv = -99; this.setHour(hour); },

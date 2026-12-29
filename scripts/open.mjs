@@ -16,7 +16,7 @@ while ((Date.now() - t0) / 1000 < limit) {
   await p.waitForTimeout(400);
   const st = await p.evaluate(() => JSON.stringify({ step: document.querySelector('#step')?.textContent, load: document.querySelector('#load')?.className ?? 'gone', ready: !!window.__dio?.ready, fps: window.__dio?.ready ? Math.round(__dio.stats().fps / 5) * 5 : 0 })).catch((e) => 'busy');
   if (st !== was) { console.log(s(), st); was = st; }
-  if (shot < 8 && (Date.now() - t0) / 1000 > [1, 3, 6, 9, 12, 15, 18, 21][shot]) await p.screenshot({ path: `shots/live/${name}${shot++}.png`, timeout: 60000 }).catch(() => {});
+  if (shot < 8 && (Date.now() - t0) / 1000 > [1, 4, 8, 11, 14, 17, 20, 23][shot]) await p.screenshot({ path: `shots/live/${name}${shot++}.png`, timeout: 60000 }).catch(() => {});
   if (st.includes('"gone"')) { await p.waitForTimeout(1500); await p.screenshot({ path: `shots/live/${name}-end.png` }); console.log(s(), 'CLEAR'); break; }
 }
 await b.close();

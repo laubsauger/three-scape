@@ -60,7 +60,14 @@ scene.environmentIntensity = 0.35;
 
 const water = createWater(renderer, tier);
 scene.add(water.mesh(env));
-const world = await buildWorld({ renderer, scene, layout, tier, lights, water, env }, () => {});
+// How the time to the first picture is shared out, in seconds on a current laptop. The line of light follows this plan,
+// and its pace follows how fast this computer has really been so far.
+const PLAN = [['hardscape', 4.2], ['aquatic', 1.4], ['emersed', 1.4], ['life', 1], ['atmos', 0.6], ['light', 1.6], ['frames', 2.4], ['shaders', 8]], whole = PLAN.reduce((a, x) => a + x[1], 0), began = performance.now();
+function stage(name) {
+  const i = PLAN.findIndex((x) => x[0] === name), done = PLAN.slice(0, i).reduce((a, x) => a + x[1], 0), pace = done ? Math.min(6, Math.max(0.3, (performance.now() - began) / 1000 / done)) : 1;
+  opening.progress((done + PLAN[i][1] * 0.96) / whole, PLAN[i][1] * pace);
+}
+const world = await buildWorld({ renderer, scene, layout, tier, lights, water, env }, (n) => stage(n));
 const frame = createFrame({ renderer, scene, camera, tier, water, lights, culler: world.culler });
 water.uni.mirror.value = frame.targets.mirror.texture;
 scene.add(createGlass({ env, fresnel: water.fresnel, mirrorTex: water.uni.mirror }));
@@ -97,12 +104,13 @@ rig.onCut = () => { if (U.time.value > 3600) rewind(); };
 
 // Only from here on: textures baked while the world was built are drawn once, and must not miss their pipeline.
 const pipelines = compileInBackground(renderer.backend.device);
-let last = performance.now(), ms = 16, n = 0, still = 0;
+let last = performance.now(), ms = 16, n = 0, still = 0, asked = false;
+stage('frames');
 renderer.setAnimationLoop((now) => {
   const raw = now - last, dt = Math.min(0.05, Math.max(0, raw / 1000)); last = now;
   if (raw < 400) ms += (raw - ms) * 0.05;
   // The first frames ask for every pipeline. Then wait for them, and only then show the tank.
-  if (still === 0 && n >= 8) { if (pipelines.waiting) return; still = n; frame.reset(); }
+  if (still === 0 && n >= 8) { if (!asked) { asked = true; stage('shaders'); } if (pipelines.waiting) return; opening.progress(1, 0.5); if (!shotMode && !q.has('still')) rig.setMode('drift'); still = n; frame.reset(); }
   U.time.value += dt; U.dt.value = dt;
   if (!manual) { ui.update(dt, now); rig.update(dt); } else rig.settle(dt);
   water.update(dt);
@@ -113,7 +121,7 @@ renderer.setAnimationLoop((now) => {
   if (!shotMode && n > 160) pace(dt);
   if (devicePixelRatio !== ratio) resize();
   if (U.time.value > 10800) rig.blink(rewind);
-  if (still && n === still + 6) { window.__dio.ready = true; opening.done(shotMode); if (!shotMode && !q.has('still')) rig.setMode('drift'); }
+  if (still && n === still + 6) { window.__dio.ready = true; opening.done(shotMode); }
 });
 if (shotMode) document.body.classList.add('bare');
 window.__dio = {

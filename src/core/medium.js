@@ -78,7 +78,7 @@ export const ambientAt = Fn(([p, n]) => {
 export const inscatter = Fn(([p, len]) => {
   const d = depthBelow(p);
   const src = U.fogColor.mul(U.skyColor.add(U.keyColor.mul(0.1))).mul(transmit(d.mul(0.8)));
-  return src.mul(float(1).sub(exp(len.mul(U.scatter).mul(1.5).negate())));
+  return src.mul(float(1).sub(exp(len.mul(U.scatter).negate())));
 }).setLayout({ name: 'inscatter', type: 'vec3', inputs: [{ name: 'p', type: 'vec3' }, { name: 'len', type: 'float' }] });
 /** Applies the water between the eye and this fragment. */
 export const throughWater = Fn(([rgb]) => {

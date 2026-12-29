@@ -6,7 +6,7 @@ import { icon } from './icons.js';
 
 const $ = (s) => document.querySelector(s), all = (s) => document.querySelectorAll(s), cls = document.body.classList;
 const VIEWS = ['hero', 'crossing', 'inside', 'split', 'high', 'macro', 'left'];
-const DEFAULTS = { sound: false, music: 0.8, water: 0.8, warmth: 0, level: 1, table: false, fixture: false, dof: false };
+const DEFAULTS = { sound: false, music: 0.8, water: 0.8, warmth: 0, level: 1, table: true, fixture: true, dof: false };
 const SOUND = false; // silent until there are recordings worth hearing
 // Storage may be closed (private windows); then choices last for this visit.
 const load = (k) => { try { return JSON.parse(localStorage.getItem(k)) ?? {}; } catch { return {}; } }, store = (where, k, v) => { try { window[where].setItem(k, v); } catch { /* see above */ } }, recall = (where, k) => { try { return window[where].getItem(k); } catch { return null; } };
@@ -58,6 +58,14 @@ export function createUI({ rig, world, lights, camera, canvas, sound, tierName, 
   }
   for (const k in SWITCHES) $(`#${k}`).addEventListener('click', () => { set[k] = !set[k]; SWITCHES[k][1](set[k]); keep(); paint(); });
   const apply = () => { for (const [k, [has, put]] of Object.entries({ ...SLIDERS, ...SWITCHES })) if (has()) put(set[k]); };
+  // Everything back to how a first visitor finds it: light, setting, clock, quality, drifting camera.
+  $('#reset').addEventListener('click', () => {
+    for (const k in DEFAULTS) set[k] = DEFAULTS[k];
+    for (const k in SLIDERS) { const el = $(`#${k}`); el.value = set[k]; el.dispatchEvent(new Event('input')); }
+    keep(); apply(); setLink('clock');
+    let tier = null; try { tier = localStorage.dioTier; localStorage.removeItem('dioTier'); } catch { /* private mode */ }
+    if (tier) { $('#veil').classList.add('on'); setTimeout(() => location.reload(), 900); } else { rig.setMode('drift'); paint(); }
+  });
   $('#sound').hidden = !SOUND;
   all('[data-tier]').forEach((b) => {
     b.setAttribute('aria-checked', b.dataset.tier === tierName);
