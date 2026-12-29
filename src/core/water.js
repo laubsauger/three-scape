@@ -8,9 +8,9 @@ import {
   Loop, max, min, abs, exp, sin, cos, normalize, length, dot, mix, select, smoothstep, step, refract, reflect, dFdx, dFdy, cross,
   positionWorld, positionLocal, cameraPosition, screenUV, If, bool, pmremTexture, clamp, positionGeometry, fract, floor, hash,
 } from 'three/tsl';
-import { TANK, HALF, WATER_Y, IOR, LAYER } from '../config.js';
+import { TANK, HALF, WATER_Y, IOR, LAYER, FILTER } from '../config.js';
 import { U } from './env.js';
-import { setCausticTexture, transmit, inscatter, sampleVolume } from './medium.js';
+import { setCausticTexture, transmit, inscatter, jetAt } from './medium.js';
 import { path, vApparent, refractedClip, waterEntry, portLine } from './optics.js';
 
 const MAX_DROPS = 12;
@@ -66,11 +66,13 @@ export function createWater(renderer, tier) {
     const dz = at(state, x, y.add(1)).x.sub(at(state, x, y.sub(1)).x).div(2 * cx);
     const p = vec2(float(x).add(0.5).mul(cx).sub(HALF.x), float(y).add(0.5).mul(cx).sub(HALF.z)).toVar();
     const h = state.element(i).x.toVar(), g = vec2(dx, dz).toVar();
+    // The jet of the filter ruffles the water in front of it. Far away the surface is nearly at rest.
+    const lively = uAmp.mul(jetAt(p).mul(0.75).add(0.5)).toVar();
     for (const [kx, kz, w, a] of WAVES) {
       const warp = sin(p.y.mul(0.9).add(uT.mul(0.3)).add(w)).mul(1.1).add(sin(p.x.mul(0.63).sub(uT.mul(0.21)).add(w * 2)).mul(1.3));
       const ph = p.x.mul(kx).add(p.y.mul(kz)).add(uT.mul(w)).add(warp);
-      h.addAssign(sin(ph).mul(a).mul(uAmp));
-      g.addAssign(vec2(kx, kz).mul(cos(ph)).mul(a).mul(uAmp));
+      h.addAssign(sin(ph).mul(a).mul(lively));
+      g.addAssign(vec2(kx, kz).mul(cos(ph)).mul(a).mul(lively));
     }
     textureStore(tex, uvec2(x, y), vec4(h, g, 1)).toWriteOnly();
   })().compute(NX * NZ);
@@ -163,16 +165,19 @@ export function createWater(renderer, tier) {
       const k = float(1.1).div(dist.max(2));
       const off = vec2(N.x, N.z.negate().mul(select(below, -1, 1))).mul(k).toVar();
       const seen = uni.opaque.sample(screenUV.add(off.mul(select(below, 1, 0.55))).clamp(0.001, 0.999)).level(0).rgb;
-      const mirrored = uni.mirror.sample(screenUV.add(off.mul(select(path.split.greaterThan(0.5), 0.22, 1)).mul(vec2(1, 1.6))).clamp(0.001, 0.999)).level(0);
+      // Waves squeeze and stretch the reflection. Where many of its texels fall into one pixel, average across them.
+      const muv = screenUV.add(off.mul(select(path.split.greaterThan(0.5), 0.22, 1)).mul(vec2(1, 1.6))).toVar();
+      const mx = dFdx(muv).clamp(-0.02, 0.02).toVar(), my = dFdy(muv).clamp(-0.02, 0.02).toVar(), mirrored = vec4(0).toVar();
+      for (const [x, y] of [[0, 0], [-0.38, 0.14], [0.38, -0.14], [0.14, 0.38], [-0.14, -0.38], [0.6, 0.6], [-0.6, -0.6], [0.6, -0.6], [-0.6, 0.6]]) mirrored.addAssign(uni.mirror.sample(muv.add(mx.mul(x)).add(my.mul(y)).clamp(0.001, 0.999)).level(0).div(9));
       const R = reflect(V, Nf).toVar();
       const envR = envNode(R, float(0.04));
       // Edge-on through a pane, the thin strip of surface repeats what lies just under it, broken by glints of the lamps.
       const under1 = uni.opaque.sample(screenUV.add(vec2(off.x, abs(off.y).add(0.014))).clamp(0.001, 0.999)).level(0).rgb;
       const glint = smoothstep(0.035, 0.11, N.x.add(N.z.mul(0.6))).mul(U.keyColor).mul(0.11);
-      const fill = select(through, under1.mul(0.75).add(glint), U.fogColor.mul(U.skyColor).mul(0.35)).toVar();
-      const under = mix(select(through, envNode(refract(V, Nf, IOR), float(0.1)).mul(0.5), seen), mix(fill, mirrored.rgb, mirrored.a), F);
+      const fill = select(through, under1.mul(0.75).add(glint), U.fogColor.mul(U.skyColor.add(U.keyColor.mul(0.04))).mul(0.2)).toVar();
+      const under = mix(select(through, envNode(refract(V, Nf, IOR), float(0.3)).mul(0.5), seen), mix(fill, mirrored.rgb.div(mirrored.a.max(1e-3)), mirrored.a), F);
       const isSplit = path.split.greaterThan(0.5);
-      const aboveR = mix(envR.mul(select(isSplit, 0.3, 1)), mirrored.rgb, mirrored.a);
+      const aboveR = mix(envR.mul(select(isSplit, 0.3, 1)), mirrored.rgb.div(mirrored.a.max(1e-3)), mirrored.a);
       const over = seen.mul(float(1).sub(F)).add(aboveR.mul(F));
       const c = select(below, under.mul(transmit(vApparent.w.mul(select(through, 1, 0)))).add(inscatter(positionWorld, vApparent.w.mul(select(through, 1, 0)))), over);
       return vec4(c, 1);
@@ -197,7 +202,7 @@ export function createWater(renderer, tier) {
       t += dt; uT.value = t;
       // The filter return keeps the back right corner gently alive.
       src += dt;
-      if (src > 0.16) { src = 0; this.ripple(HALF.x - 1.1 + Math.random() * 0.5, -HALF.z + 0.9 + Math.random() * 0.4, 0.34, 0.009 * (Math.random() < 0.5 ? -1 : 1)); }
+      if (src > 0.16) { src = 0; const s = Math.random() ** 2 * 5; this.ripple(FILTER.x + FILTER.dx * s + (Math.random() - 0.5) * (0.5 + s * 0.3), FILTER.z + FILTER.dz * s + (Math.random() - 0.5) * (0.5 + s * 0.3), 0.3 + s * 0.05, 0.012 / (1 + s * 0.4) * (Math.random() < 0.5 ? -1 : 1)); }
       acc = Math.min(acc + dt, 1 / 30);
       let first = true;
       while (acc >= 1 / 120) {

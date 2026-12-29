@@ -3,7 +3,9 @@
 # The check runs on an exported copy of exactly what is staged, so work going on in the folder cannot slip in or break it.
 set -e
 cd "$(dirname "$0")/.."
-git add -A
+push() { c=$(git commit-tree "$1" -p HEAD -m "$2" -m "Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>"); git update-ref refs/heads/main "$c"; git push origin main 2>&1 | tail -1; }
+if [ "$2" = go ]; then push "$3" "$1"; exit; fi
+git add ${PATHS:--A} # PATHS="src/core src/main.js" leaves unfinished work in other folders out
 t=$(mktemp -d); git checkout-index -a --prefix="$t/"; ln -s "$PWD/node_modules" "$t/node_modules"
 tree=$(git write-tree)
 (cd "$t" && npx vite build 2>&1 | tail -1)
@@ -13,6 +15,4 @@ trap 'kill $srv 2>/dev/null' EXIT
 sleep 1
 node scripts/shot.mjs --url http://localhost:5313/three-scape/ --views hero,inside --hour 13 --out shots/ship --timeout 150 | grep -v NonIndexed | tee "$t/log"
 grep -q "errors/warnings: 0" "$t/log" || { echo "NOT SHIPPED"; exit 1; }
-c=$(git commit-tree "$tree" -p HEAD -m "$1" -m "Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>")
-git update-ref refs/heads/main "$c"
-git push origin main 2>&1 | tail -1
+echo "Checked. Look at shots/ship first, then: scripts/ship.sh \"message\" go $tree"

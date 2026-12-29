@@ -1,7 +1,7 @@
 // The water as a participating medium, plus every light term that depends on where a point sits in the tank.
 import { Vector3, Texture, Data3DTexture, RGBAFormat, HalfFloatType, LinearFilter, ClampToEdgeWrapping, DataUtils } from 'three/webgpu';
 import { Fn, If, min, vec2, vec3, float, texture, texture3D, positionWorld, smoothstep, max, mix, exp, select, normalWorld, step, sin, cos } from 'three/tsl';
-import { TANK, HALF, WATER_Y, LAMPS } from '../config.js';
+import { TANK, HALF, WATER_Y, LAMPS, FILTER } from '../config.js';
 import { U } from './env.js';
 import { vApparent, waterEntry } from './optics.js';
 
@@ -36,7 +36,7 @@ export const causticAt = Fn(([p, l]) => {
   const far = causticTexture.sample(vec2(s.x, s.y.mul(0.5).add(0.5))).level(0).rgb;
   const c = mix(vec3(1), mix(near, far, smoothstep(0.35, 0.95, k)), smoothstep(0.0, 0.3, k));
   return mix(vec3(1), c, U.caustic.mul(inMap)).max(0.12);
-});
+}).setLayout({ name: 'causticAt', type: 'vec3', inputs: [{ name: 'p', type: 'vec3' }, { name: 'l', type: 'vec3' }] });
 
 export const lampPos = LAMPS.x.map((x) => new Vector3(x, LAMPS.y, LAMPS.z));
 const inFootprint = (p) => p.x.abs().lessThan(HALF.x + 0.02).and(p.z.abs().lessThan(HALF.z + 0.02));
@@ -58,7 +58,7 @@ export const lampAt = LAMPS.x.map((_, i) => Fn(([p]) => {
     });
   });
   return out.mul(spread).mul(breath).mul(LAMPS.power[i]);
-}));
+}).setLayout({ name: `lampAt${i}`, type: 'vec3', inputs: [{ name: 'p', type: 'vec3' }] }));
 export const windowAt = Fn(([p]) => select(inFootprint(p), transmit(depthBelow(p).mul(1.7).add(select(p.y.lessThan(WATER_Y), float(HALF.x).sub(p.x).max(0).mul(0.5), 0))), vec3(1)));
 
 /** Diffuse light arriving at a surface point with world normal n. */
@@ -72,14 +72,14 @@ export const ambientAt = Fn(([p, n]) => {
   // Taken a little way out along the normal, so a face picks up the colour of what it looks at.
   const lamp = U.keyColor.mul(sampleLampBounce(p.add(n.mul(0.4)))).mul(U.gi).mul(0.6 / Math.PI);
   return sky.add(bounce).add(lamp).add(inScatter).add(U.roomColor.mul(float(1).sub(up.mul(0.4))));
-});
+}).setLayout({ name: 'ambientAt', type: 'vec3', inputs: [{ name: 'p', type: 'vec3' }, { name: 'n', type: 'vec3' }] });
 
 /** Light scattered towards the eye along a stretch of water, without the shafts (those come from the volumetric pass). */
 export const inscatter = Fn(([p, len]) => {
   const d = depthBelow(p);
   const src = U.fogColor.mul(U.skyColor.add(U.keyColor.mul(0.1))).mul(transmit(d.mul(0.8)));
   return src.mul(float(1).sub(exp(len.mul(U.scatter).mul(1.5).negate())));
-});
+}).setLayout({ name: 'inscatter', type: 'vec3', inputs: [{ name: 'p', type: 'vec3' }, { name: 'len', type: 'float' }] });
 /** Applies the water between the eye and this fragment. */
 export const throughWater = Fn(([rgb]) => {
   const len = select(positionWorld.y.lessThan(WATER_Y + 0.004), vApparent.w, 0);
@@ -87,15 +87,24 @@ export const throughWater = Fn(([rgb]) => {
 });
 
 // ---- Current ----
-/** Slow, wandering water velocity at p; roughly -1..1 before U.flow. The same field moves plants, motes and fish. */
+/** Strength of the filter's jet at the surface, 1 in front of the pipe: it widens and tires along its way. */
+export const jetAt = Fn(([xz]) => {
+  const q = xz.sub(vec2(FILTER.x, FILTER.z)).toVar(), s = q.x.mul(FILTER.dx).add(q.y.mul(FILTER.dz)).toVar(), w = q.x.mul(-FILTER.dz).add(q.y.mul(FILTER.dx)), r = s.max(0).mul(0.22).add(0.7);
+  return exp(w.mul(w).div(r.mul(r)).negate()).mul(smoothstep(-0.8, 0.3, s)).div(s.max(0).mul(0.11).add(1));
+});
+/**
+ * Slow water velocity at p; roughly -1..1 before U.flow. The same field moves plants, motes and fish.
+ * The filter drives it: a jet under the surface from the back right corner to the left, a return along the bed, eddies on top.
+ */
 export const currentAt = Fn(([p, t]) => {
   const a = p.x.mul(0.33).sub(t.mul(0.55)).add(p.z.mul(0.21));
   const b = p.z.mul(0.47).add(t.mul(0.37)).add(p.y.mul(0.31));
   const c = p.x.mul(0.81).add(p.y.mul(0.4)).sub(t.mul(1.13));
+  const jet = jetAt(p.xz).mul(smoothstep(3.2, 6, p.y)).toVar();
   const gust = sin(t.mul(0.11).add(p.x.mul(0.12))).mul(0.35).add(0.8);
   return vec3(
-    sin(a).mul(0.6).add(sin(c).mul(0.25)).add(0.3),
+    sin(a).mul(0.4).add(sin(c).mul(0.22)).add(mix(float(0.6), -0.55, smoothstep(1.5, 5.5, p.y))).sub(jet.mul(1.1)),
     cos(b.add(a)).mul(0.12),
-    cos(b).mul(0.5).add(sin(c.mul(1.3).add(1)).mul(0.22)),
+    cos(b).mul(0.4).add(jet.mul(0.35)).add(sin(c.mul(1.3).add(1)).mul(0.22)),
   ).mul(gust).mul(U.flow);
-});
+}).setLayout({ name: 'currentAt', type: 'vec3', inputs: [{ name: 'p', type: 'vec3' }, { name: 't', type: 'float' }] });

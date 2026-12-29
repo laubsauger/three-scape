@@ -36,10 +36,10 @@ export function createFrame({ renderer, scene, camera, tier, water, lights, cull
   const comp = new RenderTarget(1, 1, { ...opts, depthTexture: depthTex() });
   const hist = [0, 1].map(() => new RenderTarget(1, 1, { ...opts, depthBuffer: false }));
 
-  const uInvVP = uniform(new Matrix4()), uCam = uniform(new Vector3()), uSize = uniform(new Vector2(1, 1)), uCamWet = uniform(0), uSplit = uniform(0);
+  const uInvVP = uniform(new Matrix4()), uVP = uniform(new Matrix4()), uNorm = uniform(new Matrix4()), uCam = uniform(new Vector3()), uSize = uniform(new Vector2(1, 1)), uCamWet = uniform(0), uSplit = uniform(0);
   const uFrame = uniform(0), uReset = uniform(1);
   const ui = {
-    focus: uniform(44), aperture: uniform(4), maxBlur: uniform(12), exposure: uniform(1), vignette: uniform(0.35), grain: uniform(0.012), ao: uniform(0.75), headroom: uniform(0), night: uniform(0), dof: uniform(0), balance: uniform(new Color(1, 1, 1)), scale: tier.scale,
+    focus: uniform(44), aperture: uniform(4), maxBlur: uniform(12), exposure: uniform(1), vignette: uniform(0.35), grain: uniform(0.012), ao: uniform(1), contact: uniform(0.75), headroom: uniform(0), night: uniform(0), dof: uniform(0), balance: uniform(new Color(1, 1, 1)), scale: tier.scale,
   };
 
   const tOut = texture(main.textures[0]), tNrm = texture(main.textures[1]), tVel = texture(main.textures[2]), tDepth = texture(main.depthTexture);
@@ -59,7 +59,7 @@ export function createFrame({ renderer, scene, camera, tier, water, lights, cull
     const shadowTex = lights.lamps.map((l) => texture(l.shadow.map.depthTexture));
     const lampLight = (i, p) => {
       const c = uShadowM[i].mul(vec4(p, 1)).toVar(), s = c.xyz.div(c.w).toVar(), r = s.xy.sub(0.5).length();
-      const lit = shadowTex[i].sample(vec2(s.x, s.y.oneMinus())).compare(s.z.sub(0.0004));
+      const lit = shadowTex[i].sample(vec2(s.x, s.y.oneMinus())).compare(s.z.sub(0.0003));
       return lampAt[i](p).mul(lit).mul(smoothstep(0.5, 0.36, r)).mul(step(0, c.w));
     };
     // Mostly forward scattering: beams glow when you look towards a lamp.
@@ -136,7 +136,24 @@ export function createFrame({ renderer, scene, camera, tier, water, lights, cull
     const a = mix(float(1), aoPass.getTextureNode().sample(screenUV).r, ui.ao);
     // Bright, directly lit texels keep most of their light: AO is meant for the ambient part.
     const l = luminance(c.rgb);
-    const k = mix(a, 1, smoothstep(0.4, 2.2, l).mul(0.7));
+    const k = mix(a, 1, smoothstep(0.6, 3, l).mul(0.5)).toVar();
+    // Contact shadows: a short walk from the surface up towards the lamp. Whatever stands close in the way darkens it, so
+    // small things sit on what they touch even where they are too small for the shadow maps.
+    const z0 = tDepth.sample(screenUV).level(0).x.toVar();
+    If(z0.lessThan(0.99999), () => {
+      const P = worldAt(screenUV, z0).toVar(), nw = uNorm.mul(vec4(tNrm.sample(screenUV).xyz.mul(2).sub(1), 0)).xyz.normalize().toVar();
+      const L = vec3(0, 1, 0).add(normalize(uCam.sub(P)).mul(0.12)).normalize();
+      const eye = (z) => near.mul(far).div(far.sub(far.sub(near).mul(z)));
+      const away = length(uCam.sub(P)).toVar(), reach = clamp(away.mul(0.022), 0.12, 0.7).toVar();
+      const j = fract(interleavedGradientNoise(screenCoordinate.xy).add(uFrame.mul(0.61803))), hit = float(0).toVar(), Q = P.add(nw.mul(away.mul(0.0011))).toVar();
+      Loop(9, ({ i }) => {
+        const t = float(i).add(j).div(9).toVar();
+        const c = uVP.mul(vec4(Q.add(L.mul(t.mul(t).mul(reach))), 1)).toVar(), s = c.xy.div(c.w).mul(vec2(0.5, -0.5)).add(0.5);
+        const gap = c.w.sub(eye(tDepth.sample(s).level(0).x)).toVar();
+        hit.assign(max(hit, step(away.mul(0.0008), gap).mul(smoothstep(reach.mul(1.3), reach.mul(0.5), gap)).mul(t.oneMinus())));
+      });
+      k.mulAssign(hit.mul(ui.contact).mul(smoothstep(-0.35, 0.25, nw.y)).oneMinus());
+    });
     // The void is not quite empty: a dim halo stays behind the tank from every side, so dark leaves keep an outline.
     const ray = normalize(worldAt(screenUV, 0.5).sub(uCam));
     const axis = normalize(vec3(0, 5, 0).sub(uCam));
@@ -213,8 +230,21 @@ export function createFrame({ renderer, scene, camera, tier, water, lights, cull
       // Mild sharpening puts back what the temporal filter took.
       const px = vec2(1).div(uSize);
       const c0 = lensTex.sample(screenUV).rgb.toVar();
+      // While things move, the history is too short to smooth the steps of the small picture. Blend along the edges instead.
+      const go = smoothstep(0.4, 2.5, length(tVel.sample(screenUV).level(0).xy.mul(uSize))).toVar();
+      If(go.greaterThan(0), () => {
+        const q1 = vec2(0.6).div(uIn), Y = (x, y) => { const v = luminance(lensTex.sample(screenUV.add(q1.mul(vec2(x, y)))).rgb); return v.div(v.add(0.3)); };
+        const a = Y(-1, -1).toVar(), b = Y(1, -1).toVar(), c = Y(-1, 1).toVar(), d = Y(1, 1).toVar(), m = luminance(c0).div(luminance(c0).add(0.3));
+        const dir = vec2(c.add(d).sub(a.add(b)), a.add(c).sub(b.add(d))).toVar();
+        const lo = min(m, min(min(a, b), min(c, d))), hi = max(m, max(max(a, b), max(c, d)));
+        dir.assign(dir.div(min(abs(dir.x), abs(dir.y)).add(a.add(b).add(c).add(d).mul(0.03)).add(0.004)).clamp(-5, 5).mul(vec2(1).div(uIn)));
+        const A = lensTex.sample(screenUV.add(dir.mul(-1 / 6))).rgb.add(lensTex.sample(screenUV.add(dir.mul(1 / 6))).rgb).mul(0.5);
+        const B = A.mul(0.5).add(lensTex.sample(screenUV.sub(dir.mul(0.5))).rgb.add(lensTex.sample(screenUV.add(dir.mul(0.5))).rgb).mul(0.25)).toVar();
+        const lb = luminance(B).div(luminance(B).add(0.3));
+        c0.assign(mix(c0, select(lb.lessThan(lo).or(lb.greaterThan(hi)), A, B), go));
+      });
       const nb = lensTex.sample(screenUV.add(vec2(px.x, 0))).rgb.add(lensTex.sample(screenUV.sub(vec2(px.x, 0))).rgb).add(lensTex.sample(screenUV.add(vec2(0, px.y))).rgb).add(lensTex.sample(screenUV.sub(vec2(0, px.y))).rgb).mul(0.25);
-      const c = c0.add(c0.sub(nb).mul(0.35)).max(min(c0, nb).mul(0.6)).toVar();
+      const c = c0.add(c0.sub(nb).mul(mix(float(0.35), 0.12, go))).max(min(c0, nb).mul(0.6)).toVar();
       c.r.assign(mix(c.r, lensTex.sample(screenUV.add(ca)).r, 0.6)); c.b.assign(mix(c.b, lensTex.sample(screenUV.sub(ca)).b, 0.6));
       If(uSplit.greaterThan(0.5), () => {
         const line = portLine(uCam, normalize(worldAt(screenUV, 0.5).sub(uCam))).toVar();
@@ -281,6 +311,7 @@ export function createFrame({ renderer, scene, camera, tier, water, lights, cull
       camera.projectionMatrix.premultiply(jm.makeTranslation((-2 * (j[0] - 0.5)) / w, (2 * (j[1] - 0.5)) / h, 0));
       camera.projectionMatrixInverse.copy(camera.projectionMatrix).invert();
       uInvVP.value.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse).invert();
+      uVP.value.copy(uInvVP.value).invert(); uNorm.value.copy(camera.matrixWorld);
       uCam.value.copy(camera.position); uFrame.value = frame % 64; near.value = camera.near; far.value = camera.far;
       const paths = opticalPaths(camera.position);
       uCamWet.value = paths.camWet ? 1 : 0; uSplit.value = paths.split ? 1 : 0;

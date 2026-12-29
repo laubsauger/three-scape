@@ -17,3 +17,5 @@ export const TIERS = {
 export const LAMPS = { x: [-7.4, 0, 7.4], y: 17.2, z: -0.3, size: { w: 4.6, h: 0.7, d: 2.6 }, power: [0.8, 1.15, 1] };
 /** Top of the table the tank stands on. */
 export const TABLE_Y = -0.42;
+/** Outflow of the filter: where the glass pipe ends and which way it blows (dx, dz of length 1). */
+export const FILTER = { x: 10.2, y: 6, z: -3.4, dx: -0.96, dz: 0.28 };

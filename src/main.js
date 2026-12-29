@@ -36,7 +36,6 @@ const renderer = new WebGPURenderer({
   requiredLimits: { maxSampledTexturesPerShaderStage: Math.min(32, lim.maxSampledTexturesPerShaderStage), maxStorageBufferBindingSize: lim.maxStorageBufferBindingSize, maxBufferSize: lim.maxBufferSize },
 });
 await renderer.init();
-const pipelines = compileInBackground(renderer.backend.device);
 // A lost graphics device cannot be revived in place. Start over, but give up when it keeps happening.
 renderer.onDeviceLost = (info) => {
   console.error('graphics device lost', info?.message);
@@ -96,6 +95,8 @@ function pace(dt) {
 const rewind = () => { U.time.value = 0; water.rewind(); frame.reset(); };
 rig.onCut = () => { if (U.time.value > 3600) rewind(); };
 
+// Only from here on: textures baked while the world was built are drawn once, and must not miss their pipeline.
+const pipelines = compileInBackground(renderer.backend.device);
 let last = performance.now(), ms = 16, n = 0, still = 0;
 renderer.setAnimationLoop((now) => {
   const raw = now - last, dt = Math.min(0.05, Math.max(0, raw / 1000)); last = now;

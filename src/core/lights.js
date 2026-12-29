@@ -39,9 +39,9 @@ export function createLights(renderer, tier) {
     l.position.copy(p); l.target.position.set(p.x * 0.96, 0, p.z);
     l.castShadow = true;
     l.shadow.mapSize.set(tier.shadow, tier.shadow);
-    Object.assign(l.shadow.camera, { near: 1.2, far: 30 });
+    Object.assign(l.shadow.camera, { near: 4.6, far: 21 });
     l.shadow.camera.layers.set(LAYER.SHADOW);
-    l.shadow.bias = -0.0004; l.shadow.normalBias = 0.02; l.shadow.radius = 1.7;
+    l.shadow.bias = -0.0002; l.shadow.normalBias = 0.012; l.shadow.radius = 1.7;
     l.shadow.autoUpdate = false;
     l.colorNode = Object.assign(() => U.keyColor.mul(lampAt[i](positionWorld)), { getCacheKey: () => i + 1 });
     group.add(l, l.target);
@@ -68,7 +68,10 @@ export function createLights(renderer, tier) {
   rm.colorNode = U.roomColor.mul(smoothstep(-1, 1, up).mul(1.2).add(0.25));
   room.add(new Mesh(new SphereGeometry(60, 32, 16), rm));
   const lm = new MeshBasicNodeMaterial(); lm.colorNode = U.keyColor.mul(3.2);
-  for (const x of LAMPS.x) { const m = new Mesh(new BoxGeometry(4.2, 0.1, 2.2), lm); m.position.set(x, LAMPS.y - 5, LAMPS.z); room.add(m); }
+  // Behind each lamp its light washes over the dark ceiling, so reflections fade out instead of ending at an edge.
+  const wash = new MeshBasicNodeMaterial({ side: BackSide, transparent: true, depthWrite: false }); wash.colorNode = U.keyColor; wash.opacityNode = smoothstep(0.5, 0, length(uv().sub(0.5))).pow(2).mul(0.16);
+  { const m = new Mesh(new PlaneGeometry(58, 34).rotateX(-Math.PI / 2), wash); m.position.set(0, LAMPS.y + 1, LAMPS.z); room.add(m); }
+  for (const x of LAMPS.x) { const m = new Mesh(new BoxGeometry(5.2, 0.1, 0.9), lm); m.position.set(x, LAMPS.y - 5, LAMPS.z); room.add(m); }
   const wm = new MeshBasicNodeMaterial(); wm.colorNode = U.winColor.mul(0.9).add(U.skyColor.mul(0.05));
   for (const [dx, dy] of [[-1, 0.5], [1, 0.5], [-1, -0.5], [1, -0.5]]) {
     const m = new Mesh(new BoxGeometry(0.2, 8.4, 6.4), wm); m.position.set(33, 9 + dy * 9, 6 + dx * 3.5); room.add(m);

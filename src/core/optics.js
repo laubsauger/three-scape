@@ -57,7 +57,7 @@ export const apparent = Fn(([Pin, C]) => {
     out.assign(vec4(C.add(a.div(l).mul(l.add(s))), s));
   });
   return out;
-});
+}).setLayout({ name: 'apparent', type: 'vec4', inputs: [{ name: 'Pin', type: 'vec3' }, { name: 'C', type: 'vec3' }] });
 
 export const vApparent = varying(apparent(positionWorld, cameraPosition), 'vApparent');
 export const refractedClip = cameraProjectionMatrix.mul(cameraViewMatrix).mul(vec4(vApparent.xyz, 1));
@@ -82,7 +82,7 @@ export const waterEntry = Fn(([C, dir]) => {
   const t0 = min(a, b);
   const t1 = max(a, b);
   return vec4(t0, min(t1.x, min(t1.y, t1.z)));
-});
+}).setLayout({ name: 'waterEntry', type: 'vec4', inputs: [{ name: 'C', type: 'vec3' }, { name: 'dir', type: 'vec3' }] });
 
 /** With the lens half under water: is this line of sight below the waterline drawn across the port glass? */
 export const PORT = 0.34;
@@ -90,7 +90,7 @@ export const portLine = Fn(([C, dir]) => {
   const p = C.add(dir.mul(PORT)).toVar();
   const wave = p.x.mul(5).add(p.z.mul(3)).add(U.time.mul(1.9)).sin().mul(0.012).add(p.x.mul(11).sub(p.z.mul(7)).add(U.time.mul(2.7)).sin().mul(0.005));
   return p.y.sub(WATER_Y).sub(wave);
-});
+}).setLayout({ name: 'portLine', type: 'float', inputs: [{ name: 'C', type: 'vec3' }, { name: 'dir', type: 'vec3' }] });
 
 // Keeps a fragment only on the pixels whose line of sight really takes the optical path being rendered.
 export const pathMask = Fn(() => {
