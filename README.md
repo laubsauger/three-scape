@@ -32,7 +32,7 @@ Put it on full screen, touch it once for the piano, and leave it running. It fol
 | **On leaves, wood and glass** | 52 shrimp, 6 otocinclus and 6 snails, grazing on algae |
 | **On land** | 2 poison frogs, and now and then a glasswing butterfly |
 
-Nobody follows a fixed path. Each animal gets hungry, tired, curious or scared, and decides what to do about it. The corydoras really move the sand, so a place they like becomes a hollow.
+Nobody follows a fixed path. Each animal gets hungry, tired, curious or scared, and decides what to do about it. The corydoras really move the sand, so a place they like becomes a hollow, and it is still there on your next visit.
 
 <p align="center">
   <img src="docs/media/cory.jpg" width="100%" alt="Three spotted corydoras with their noses in the sand, under the trunk.">
@@ -53,7 +53,7 @@ Nobody follows a fixed path. Each animal gets hungry, tired, curious or scared, 
   </tr>
 </table>
 
-The lamps warm up in the evening, and at night there is only a little moonlight. If you don't want to wait, drag the time yourself or let a whole day pass in 24 minutes.
+The lamps warm up in the evening, and at night there is only a little moonlight. If you don't want to wait, drag the time yourself, let a whole day pass in 24 minutes, or pick a light and keep it: warm evening, daylight, plant light or moonlight.
 
 ## Things to try
 
