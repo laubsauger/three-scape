@@ -50,6 +50,24 @@ What the owner asked for, in their order of weight. Tick only after it is on the
 
 - [ ] Sound: the two chosen recordings, streamed when needed, off until turned on, water muffled below the surface; artists named while loading, full credits with links in the menu and in a credits file
 
+## Wishes from the night of 29 December
+- [ ] Corydoras graze calmly most of the time, glide and wriggle, each in its own rhythm, close to their group
+- [ ] Whole bodies touch: shrimp and snails against fish, tails included; a slow touch makes a shrimp step aside, a fast one makes it dart
+- [ ] Food is hunted while it sinks; leftovers are found later
+- [ ] The male cichlid holds a territory and defends the cave, shoos corydoras, does not bump into wood; large flowing fins
+- [ ] Snail foot softly lit from behind, with waves of muscle; leaves dip under weight
+- [ ] Sand: structure from afar, one material on top and at the glass, warmth on the cut face; dug gravel stays gravelly
+- [ ] Caustics soft and fine, never like a low resolution; later one pattern per lamp
+- [ ] Moss keeps its structure at a distance; cave entrance open to the eye and dark inside
+- [ ] Moonlit night, slow dusk and dawn
+- [ ] Light moods: warm evening, daylight, plant LED, moonlight, with a fine slider
+- [ ] Gentle introduction to warmth, brightness, camera height and full screen
+- [ ] Quality levels that say what they do; phones; a friendly page without WebGPU
+- [ ] The tank keeps its history between visits, with a reset that asks once
+- [ ] Several tanks to choose from, the last one opens next time
+- [ ] Rings where a hand touches the water
+- [ ] A plain page for each tank: idea, animals, plants, light, and pictures that can be made again
+
 ## Later
 - [ ] Time tracker and optional cleaning: in the browser only, prompts off until wanted, algae film wiped with slow strokes, automatic cleaning as a choice
 - [ ] Different scapes to switch between, each with its own fish, in warmer and colder moods

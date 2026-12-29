@@ -16,19 +16,21 @@ const kelvin = (k, out = new Color()) => { // approximate black body, linear, no
   return out.multiplyScalar(1 / l);
 };
 // hour, lamp level, lamp K, window level, window K, sky fill, fill K, exposure
-// At night the lamps burn low and warm: a lit tank in a dark room, never moonlit grey.
+// At night the lamps go down to a faint, cool moonlight, as the lamps of real tanks do. In between lie sunset and the blue hour.
 const DAY = [
-  [0, 0.19, 3200, 0.02, 3300, 0.15, 5200, 3.1],
-  [5.2, 0.19, 3200, 0.02, 3300, 0.15, 5200, 3.1],
-  [6.6, 0.14, 3300, 0.42, 3900, 0.42, 9500, 2.2],
+  [0, 0.1, 19000, 0, 8000, 0.14, 16000, 4],
+  [4.8, 0.1, 19000, 0, 8000, 0.14, 16000, 4],
+  [5.8, 0.09, 10000, 0.08, 7500, 0.17, 13000, 3.3],
+  [6.8, 0.12, 4600, 0.36, 4200, 0.34, 9500, 2.2],
   [8.5, 0.45, 4000, 0.55, 3900, 0.35, 6300, 1.9],
   [11, 1, 4300, 0.14, 5200, 0.55, 5600, 1.62],
   [15, 1, 4200, 0.18, 4900, 0.55, 5600, 1.62],
   [17.5, 0.5, 3500, 0.5, 3300, 0.42, 5000, 1.8],
   [19.3, 0.14, 2900, 0.42, 2800, 0.2, 5800, 2.3],
-  [21, 0.19, 3100, 0.03, 3300, 0.15, 5200, 2.9],
-  [22.2, 0.19, 3200, 0.02, 3300, 0.15, 5200, 3.1],
-  [24, 0.19, 3200, 0.02, 3300, 0.15, 5200, 3.1],
+  [20.4, 0.12, 3400, 0.14, 3800, 0.17, 8000, 2.6],
+  [21.6, 0.1, 8500, 0.03, 7000, 0.15, 13000, 3.6],
+  [22.6, 0.1, 19000, 0, 8000, 0.14, 16000, 4],
+  [24, 0.1, 19000, 0, 8000, 0.14, 16000, 4],
 ];
 
 export function createLights(renderer, tier) {
@@ -98,12 +100,13 @@ export function createLights(renderer, tier) {
   const tint = (k) => 1e6 / Math.max(60, 1e6 / k + (warmth > 0 ? 170 : 75) * warmth);
 
   const row = (h) => { let i = 0; while (h > DAY[i + 1][0]) i++; const a = DAY[i], b = DAY[i + 1], t = (h - a[0]) / (b[0] - a[0]), s = t * t * (3 - 2 * t); return a.map((v, k) => (k === 2 || k === 4 || k === 6 ? 1 / (1 / v + (1 / b[k] - 1 / v) * s) : v + (b[k] - v) * s)); };
+  const dark = (r) => { const t = Math.min(1, Math.max(0, (0.32 - r[1] - r[3]) / 0.2)); return t * t * (3 - 2 * t); };
   const c = new Color(), balance = new Color();
   return {
     /** The eye adapts to the colour of the light, but only in part: evening stays warm, moonlight cool. */
     balance,
-    /** 1 when only the low lamps burn, 0 by day. */
-    get night() { const r = row(hour); return Math.min(1, Math.max(0, (0.32 - r[1] - r[3]) / 0.08)); },
+    /** 1 in moonlight, 0 by day. */
+    get night() { return dark(row(hour)); },
     group, lamps, win,
     /** Taste: warmth -1 (cool) .. 1 (warm), level as a factor on the lamps and the fill. */
     get warmth() { return warmth; }, set warmth(v) { warmth = v; lastEnv = -99; this.setHour(hour); },
@@ -119,19 +122,21 @@ export function createLights(renderer, tier) {
     get daylight() { return Math.min(1, Math.max(0, (row(hour)[1] - 0.06) / 0.5)); },
     setHour(h) {
       hour = ((h % 24) + 24) % 24;
-      const r = row(hour);
+      const r = row(hour), moon = dark(r);
+      U.moon.value = moon;
+      U.halo.value = 1 + 1.5 * moon; // dark wood and leaves still stand out against the room
       U.keyColor.value.copy(kelvin(tint(r[2]), c)).multiplyScalar(level * r[1] * 17);
       U.winColor.value.copy(kelvin(r[4], c)).multiplyScalar(r[3] * 9);
       U.skyColor.value.copy(kelvin(tint(r[6]), c)).multiplyScalar(level * r[5] * 0.45);
       exposure = r[7];
-      const k = kelvin(tint(r[2]), c); balance.setRGB(k.r ** -0.38, k.g ** -0.38, Math.max(k.b, 0.05) ** -0.3);
+      const k = kelvin(tint(r[2]), c); const w = 1 - 0.7 * moon; balance.setRGB(k.r ** (-0.38 * w), k.g ** (-0.38 * w), Math.max(k.b, 0.05) ** (-0.3 * w));
       balance.multiplyScalar(1 / (0.2126 * balance.r * k.r + 0.7152 * balance.g * k.g + 0.0722 * balance.b * k.b));
       // The eye has adapted to the lamps, so the dark room is judged by the same balance and stays neutral, never blue.
       U.roomColor.value.setRGB(0.017 / balance.r, 0.021 / balance.g, 0.02 / balance.b).multiplyScalar(0.12 + 0.88 * r[5]);
       // Bright enough to see the back by, always well below the lamps of the tank.
-      U.fillColor.value.copy(kelvin(tint(3800), c)).multiplyScalar(level * (0.25 + 0.95 * Math.min(1, r[1])));
+      U.fillColor.value.copy(kelvin(tint(3800 + 5000 * moon), c)).multiplyScalar(level * (0.25 - 0.17 * moon + 0.95 * Math.min(1, r[1])));
       // The lamps of the room burn brighter towards evening. Both are set against the exposure, so the room stays equally dim at any hour.
-      uGlow.value.copy(kelvin(2600, c)).multiplyScalar((1.1 - 0.6 * Math.min(1, r[1] + r[3])) * 0.8 / exposure);
+      uGlow.value.copy(kelvin(2600, c)).multiplyScalar((1.1 - 0.6 * Math.min(1, r[1] + r[3])) * 0.8 * (1 - 0.8 * moon) / exposure);
       uDay.value.copy(kelvin(r[4], c)).multiplyScalar(r[3] * 3 / exposure);
       U.keyDir.value.set(-0.05, -1, -0.12).normalize();
       const e = Math.sin(Math.PI * Math.min(1, Math.max(0, (hour - 5.5) / 14.5)));

@@ -302,7 +302,7 @@ export function createFrame({ renderer, scene, camera, tier, water, lights, cull
       const t = agxToneMapping(c.mul(ui.balance), ui.exposure).toVar();
       // Gentle contrast and saturation: AgX alone is flat.
       const l = luminance(t);
-      t.assign(mix(vec3(l).mul(mix(vec3(1), vec3(1.04, 1, 0.94), ui.night)), t, mix(float(1.22), 1.12, ui.night)));
+      t.assign(mix(vec3(l).mul(mix(vec3(1), vec3(0.9, 1, 1.14), ui.night)), t, mix(float(1.22), 0.65, ui.night)));
       t.assign(mix(t, t.mul(t).mul(float(3).sub(t.mul(2))), 0.42).max(0));
       // Shadows a breath cooler, lights a breath warmer: the depth of a graded film, too little to notice as colour.
       t.mulAssign(mix(vec3(0.965, 1.0, 1.03), vec3(1.025, 1.0, 0.96), smoothstep(0.08, 0.6, l)));
