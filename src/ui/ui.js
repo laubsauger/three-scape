@@ -3,16 +3,18 @@
 import { WATER_Y, HALF } from '../config.js';
 import { Vector3, Raycaster, Vector2 } from 'three/webgpu';
 import { icon } from './icons.js';
+import { createGauge } from './gauge.js';
+import { SOUND, MUSIC, WATER } from './credits.js';
 
 const $ = (s) => document.querySelector(s), all = (s) => document.querySelectorAll(s), cls = document.body.classList;
 const VIEWS = ['hero', 'crossing', 'inside', 'split', 'high', 'macro', 'left'];
-const DEFAULTS = { sound: false, music: 0.8, water: 0.8, warmth: 0, level: 1, table: true, fixture: true, dof: false };
-const SOUND = false; // silent until there are recordings worth hearing
+const DEFAULTS = { sound: false, heard: false, music: 0.8, water: 0, warmth: 0, level: 1, table: true, fixture: true, dof: false, stats: false };
 // Storage may be closed (private windows); then choices last for this visit.
 const load = (k) => { try { return JSON.parse(localStorage.getItem(k)) ?? {}; } catch { return {}; } }, store = (where, k, v) => { try { window[where].setItem(k, v); } catch { /* see above */ } }, recall = (where, k) => { try { return window[where].getItem(k); } catch { return null; } };
 
 export function createUI({ rig, world, lights, camera, canvas, sound, tierName, frame }) {
-  const set = { ...DEFAULTS, ...load('dioLook') }, keep = () => store('localStorage', 'dioLook', JSON.stringify(set));
+  const saved = load('dioLook'); if (!('heard' in saved)) delete saved.water; // from before there were recordings, when water was on by default
+  const set = { ...DEFAULTS, ...saved }, keep = () => store('localStorage', 'dioLook', JSON.stringify(set));
   const eye = () => frame ?? window.__dio?.frame, coarse = matchMedia('(pointer: coarse)');
   let link = recall('localStorage', 'dioLink') === 'lapse' ? 'lapse' : 'clock', hour = nowHour(), hideAt = performance.now() + 5000, feeding = 0, saidAt = 0, applied = false, byKey = false, tracked = false, wentFull = false, hidden = !!recall('sessionStorage', 'dioHidden');
   function nowHour() { const d = new Date(); return d.getHours() + d.getMinutes() / 60 + d.getSeconds() / 3600; }
@@ -43,9 +45,11 @@ export function createUI({ rig, world, lights, camera, canvas, sound, tierName, 
   // ---- light, setting, sound: [is it there yet, how to set it] ----
   const SLIDERS = {
     warmth: [() => 'warmth' in lights, (v) => { lights.warmth = v; }], level: [() => 'level' in lights, (v) => { lights.level = v; }],
-    music: [() => SOUND, (v) => sound.level('music', v / DEFAULTS.music)], water: [() => SOUND, (v) => sound.level('water', v / DEFAULTS.water)],
+    music: [() => SOUND, (v) => sound.level('music', v / DEFAULTS.music)], water: [() => SOUND, (v) => sound.level('water', v)],
   };
+  const gauge = createGauge($('#gauge'));
   const SWITCHES = {
+    stats: [() => true, (v) => gauge.show(v)],
     table: [() => world.studio?.set, (v) => world.studio.set('table', v)], fixture: [() => world.studio?.set, (v) => world.studio.set('fixture', v)],
     dof: [() => eye()?.ui?.dof, (v) => { eye().ui.dof.value = v ? 1 : 0; }],
   };
@@ -53,20 +57,31 @@ export function createUI({ rig, world, lights, camera, canvas, sound, tierName, 
     const el = $(`#${k}`), fill = () => el.style.setProperty('--v', `${((el.value - el.min) / (el.max - el.min)) * 100}%`);
     el.value = set[k]; fill();
     const change = (v) => { set[k] = v; el.value = v; fill(); if (SLIDERS[k][0]()) SLIDERS[k][1](v); keep(); };
-    el.addEventListener('input', () => change(+el.value));
+    el.addEventListener('input', (e) => { change(+el.value); if (e.isTrusted && +el.value && !sound.on && (k === 'music' || k === 'water')) toSound(true); }); // whoever turns it up wants to hear it
     el.closest('label').addEventListener('dblclick', () => change(DEFAULTS[k])); // twice: back to how it was hung
   }
   for (const k in SWITCHES) $(`#${k}`).addEventListener('click', () => { set[k] = !set[k]; SWITCHES[k][1](set[k]); keep(); paint(); });
   const apply = () => { for (const [k, [has, put]] of Object.entries({ ...SLIDERS, ...SWITCHES })) if (has()) put(set[k]); };
   // Everything back to how a first visitor finds it: light, setting, clock, quality, drifting camera.
   $('#reset').addEventListener('click', () => {
-    for (const k in DEFAULTS) set[k] = DEFAULTS[k];
+    for (const k in DEFAULTS) if (k !== 'sound' && k !== 'heard') set[k] = DEFAULTS[k];
     for (const k in SLIDERS) { const el = $(`#${k}`); el.value = set[k]; el.dispatchEvent(new Event('input')); }
     keep(); apply(); setLink('clock');
     let tier = null; try { tier = localStorage.dioTier; localStorage.removeItem('dioTier'); } catch { /* private mode */ }
     if (tier) { $('#veil').classList.add('on'); setTimeout(() => location.reload(), 900); } else { rig.restart(); paint(); }
   });
   $('#sound').hidden = !SOUND;
+  // Who made what is heard, with the links the licence asks for.
+  const credits = $('#credits'), sheet = $('#names'); credits.hidden = !SOUND;
+  if (SOUND) {
+    const link = (href, text) => Object.assign(document.createElement('a'), { href, textContent: text, target: '_blank', rel: 'noopener' });
+    for (const [what, x] of [['Music', MUSIC], ['Water', WATER]]) {
+      const p = document.createElement('p'), small = document.createElement('small');
+      p.append(`${what}: `, link(x.source, x.title), ` by ${x.by}`); small.append(link(x.licence.url, x.licence.name), `. ${x.note}`); p.append(small); sheet.firstElementChild.append(p);
+    }
+    credits.addEventListener('click', () => sheet.showModal());
+    sheet.addEventListener('click', (e) => { if (!e.target.closest('a')) sheet.close(); });
+  }
   all('[data-tier]').forEach((b) => {
     b.setAttribute('aria-checked', b.dataset.tier === tierName);
     b.addEventListener('click', () => { if (b.dataset.tier === tierName) return; store('localStorage', 'dioTier', b.dataset.tier); $('#veil').classList.add('on'); setTimeout(() => location.reload(), 900); }); // needs a fresh start: dim first
@@ -79,7 +94,7 @@ export function createUI({ rig, world, lights, camera, canvas, sound, tierName, 
     press('#drift', rig.mode === 'drift'); press('#window', windowed); press('#feed', feeding); press('#sound', sound.on);
     if (!windowed) tracked = false;
     $('#track').hidden = !(windowed && rig.track); press('#track', tracked);
-    face($('#sound'), sound.on ? 'sound' : 'mute', 'Sound');
+    face($('#sound'), sound.on ? 'sound' : 'mute', 'Music'); cls.toggle('unheard', SOUND && !set.heard);
     face($('#full'), isFull ? 'shrink' : 'full', isFull ? 'Leave full screen' : 'Full screen'); $('#full').hidden = !document.fullscreenEnabled;
     face($('#more'), isOpen ? 'close' : 'more', isOpen ? 'Back to the tank' : 'Adjust'); $('#more').setAttribute('aria-expanded', isOpen);
     for (const k in SWITCHES) { $(`#${k}`).hidden = !SWITCHES[k][0](); press(`#${k}`, set[k]); }
@@ -109,7 +124,7 @@ export function createUI({ rig, world, lights, camera, canvas, sound, tierName, 
   all('[data-link]').forEach((b) => b.addEventListener('click', () => setLink(b.dataset.link)));
   all('[data-view]').forEach((b) => b.addEventListener('click', () => rig.view(b.dataset.view)));
   $('#drift').addEventListener('click', () => rig.setMode(rig.mode === 'drift' ? 'still' : 'drift'));
-  const toSound = (on) => { set.sound = on; keep(); sound.set(on); paint(); };
+  const toSound = (on) => { set.sound = on; set.heard = true; keep(); sound.set(on); paint(); };
   // Judge by what the button showed when it was pressed: the press itself may already have woken the sound.
   let shown = null; for (const t of ['pointerdown', 'keydown']) $('#sound').addEventListener(t, () => { shown = sound.on; });
   $('#sound').addEventListener('click', () => { toSound(!(shown ?? sound.on)); shown = null; });
@@ -156,7 +171,7 @@ export function createUI({ rig, world, lights, camera, canvas, sound, tierName, 
 
   // ---- a hand on the water ----
   const ray = new Raycaster(), hit = new Vector3();
-  const dropAt = (x, z) => { world.life?.feed?.(x, z, 'flakes'); sound.food(); };
+  const dropAt = (x, z) => { world.life?.feed?.(x, z, 'flakes'); };
   rig.onTap = (e) => {
     const b = canvas.getBoundingClientRect(); // the picture may hang smaller than the screen
     ray.setFromCamera(new Vector2(((e.clientX - b.left) / b.width) * 2 - 1, 1 - ((e.clientY - b.top) / b.height) * 2), camera);
@@ -171,7 +186,7 @@ export function createUI({ rig, world, lights, camera, canvas, sound, tierName, 
   };
 
   addEventListener('keydown', (e) => {
-    if (e.metaKey || e.ctrlKey || e.altKey || cls.contains('opening')) return;
+    if (e.metaKey || e.ctrlKey || e.altKey || cls.contains('opening') || sheet.open) return;
     byKey = true;
     const k = e.key.toLowerCase(), onButton = e.target.closest?.('button');
     if (k >= '1' && k <= '7') rig.view(VIEWS[k - 1]);
@@ -179,6 +194,7 @@ export function createUI({ rig, world, lights, camera, canvas, sound, tierName, 
     else if (k === 'f') dropAt(5.5 + Math.random() * 2 - 1, 1.8 + Math.random() - 0.5);
     else if (e.repeat) return;
     else if (k === 'm' && SOUND) toSound(!sound.on);
+    else if (k === 'i') $('#stats').click();
     else if (k === 'c') setLink('clock');
     else if (k === 'g') toWindow();
     else if (k === 'o' && !hidden) open(!cls.contains('open'));
@@ -200,19 +216,20 @@ export function createUI({ rig, world, lights, camera, canvas, sound, tierName, 
     say, get hour() { return hour; },
     setHour(h) { setLink('hand'); setHour(h); },
     update(dt, now) {
+      gauge.update(now);
       if (!applied) { applied = true; apply(); paint(); }
       if (cls.contains('opening')) wake(); // the icons show themselves once when the glass has cleared
       if (link === 'clock') { // glide to real time, then keep up with it
         const d = ((nowHour() - hour + 36) % 24) - 12; hour = (hour + d * Math.min(1, dt * 1.5) + 24) % 24;
       } else if (link === 'lapse') hour = (hour + dt / 60) % 24; // a day in 24 minutes
       if (Math.abs(hour - lights.hour) > 0.002) lights.setHour(hour);
-      sound.update(hour, camera, now); stirred();
+      sound.update(camera, now); stirred();
       const m = Math.floor(hour * 60 + 0.5) % 1440, text = `${String(Math.floor(m / 60)).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`;
       if (cls.contains('open')) { knob.style.left = `${(hour / 24) * 100}%`; $('#now').style.left = `${(nowHour() / 24) * 100}%`; }
       if (label.textContent !== text) { label.textContent = text; strip.setAttribute('aria-valuenow', hour.toFixed(2)); strip.setAttribute('aria-valuetext', text); }
       if (Math.abs(hour - glow) > 0.1) { glow = hour; document.documentElement.style.setProperty('--glow', `color-mix(in srgb, ${lights.swatch(hour)} 55%, #fff)`); }
       const ev = world.life?.events;
-      if (ev?.length) { const last = ev[ev.length - 1], id = last.id ?? last.t ?? ev.length; if (id !== seen) { seen = id; if (/calling/.test(last.text)) sound.toad(); if (!hidden && !cls.contains('idle')) say(last.text ?? String(last)); } }
+      if (ev?.length) { const last = ev[ev.length - 1], id = last.id ?? last.t ?? ev.length; if (id !== seen) { seen = id; if (!hidden && !cls.contains('idle')) say(last.text ?? String(last)); } }
       if (saidAt && now - saidAt > 6000) { $('#caption').classList.remove('on'); saidAt = 0; }
       if (feeding && now > feeding) feed(false);
       if (now > hideAt) { if (cls.contains('open')) { if (!byKey) open(false); } else cls.add('idle'); }

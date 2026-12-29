@@ -29,7 +29,7 @@ await cleared(p); await p.waitForTimeout(6500);
 ok('starts by itself, drifting', (await cam(p)).mode === 'drift');
 const now = new Date(), diff = Math.abs((await cam(p)).h - now.getHours() - now.getMinutes() / 60); ok('follows the clock', Math.min(diff, 24 - diff) < 0.1, (await cam(p)).h);
 ok('untouched it stays silent', await p.evaluate(() => !window.__ear));
-ok('at rest there is only the tank', await has(p, 'idle') && !await seen(p, '#quiet') && !await seen(p, '#panel') && !await seen(p, '#caption'));
+ok('at rest there is only the tank', await has(p, 'idle') && !await seen(p, '#full') && !await seen(p, '#panel') && !await seen(p, '#caption'));
 await p.screenshot({ path: 'shots/ui/rest.png' });
 await nudge(p); await p.waitForTimeout(1200);
 ok('a movement brings the small controls, and only those', await seen(p, '#full') && await seen(p, '#hide') && !await seen(p, '#panel'));
@@ -37,10 +37,12 @@ ok('a movement brings the small controls, and only those', await seen(p, '#full'
 // Sound: wakes with the first touch, comes in slowly, goes quickly.
 await p.mouse.down(); await p.mouse.move(900, 430, { steps: 8 }); await p.mouse.up();
 await p.waitForTimeout(500); ok('dragging takes over the camera', (await cam(p)).mode === 'still');
-let l; const loudOn = await p.evaluate(() => !document.querySelector('#sound').hidden); // sound is switched off until there are real recordings
+let l; const loudOn = await p.evaluate(() => !document.querySelector('#sound').hidden); // sound is switched off in src/ui/credits.js
 if (loudOn) {
 await p.waitForTimeout(6000); l = await loud(p);
-ok('the first touch wakes the sound', l > -60 && l < -12, `${l} dB`);
+ok('nobody is surprised by music', l < -90, `${l} dB`);
+ok('its icon stays to be found, also at rest', await seen(p, '#sound'));
+await nudge(p); await p.locator('#sound').click(); await p.waitForTimeout(7000); l = await loud(p); ok('one touch brings the music', l > -60 && l < -12, `${l} dB`);
 await p.keyboard.press('m'); await p.waitForTimeout(1300); l = await loud(p); ok('M mutes', l < -90, `${l} dB`); ok('and that is remembered', (await stored(p)).sound === false);
 await nudge(p); await p.locator('#sound').click(); await p.waitForTimeout(5000); l = await loud(p); ok('the icon brings it back', l > -60, `${l} dB`);
 }
@@ -59,6 +61,14 @@ await p.locator('[data-link=clock]').click(); await p.waitForTimeout(6000); cons
 for (const [k, get] of [['warmth', () => __dio.lights.warmth], ['level', () => __dio.lights.level]]) if (await p.locator(`#${k}`).isVisible()) { const x = await p.evaluate(get); await p.locator(`#${k}`).focus(); for (let i = 0; i < 6; i++) await p.keyboard.press('ArrowRight'); const y = await p.evaluate(get); ok(`${k} reaches the lamps and is remembered`, y > x && Math.abs((await stored(p))[k] - y) < 1e-6, `${x} > ${y}`); } else ok(`${k} is offered`, false);
 if (await p.locator('#dof').isVisible()) { const x = await p.evaluate(() => __dio.frame.ui.dof.value); await p.locator('#dof').click(); ok('lens blur switches', await p.evaluate(() => __dio.frame.ui.dof.value) !== x); await p.locator('#dof').click(); }
 if (await p.locator('#table').isVisible()) { await p.locator('#table').click(); ok('the table choice is remembered', (await stored(p)).table === false); await p.locator('#table').click(); }
+
+// Statistics: silent until asked for, and then they must agree with what the engine does.
+ok('statistics are off by default', !await seen(p, '#gauge'));
+await p.keyboard.press('i'); await p.waitForTimeout(2500);
+{ const g = await p.evaluate(() => ({ t: document.querySelector('#gauge').innerText, s: __dio.stats() })), n = (g.t.match(/(\d+) per second, lowest (\d+)/) ?? []).slice(1).map(Number);
+  ok('I shows them: frames now and lowest, drawn size, screen, quality', n.length === 2 && n[1] <= n[0] && n[0] > 0 && g.t.includes(g.s.screen.join(' × ')) && /\d+ × \d+/.test(g.t) && g.s.drawn[0] < g.s.screen[0], g.t.replace(/\s+/g, ' ')); }
+ok('the entry in the settings shows it too, and it is remembered', await p.evaluate(() => document.querySelector('#stats').getAttribute('aria-pressed') === 'true') && (await stored(p)).stats === true);
+await p.keyboard.press('i'); ok('I again takes them away', !await seen(p, '#gauge'));
 
 // Reset: everything a visitor can change goes back, and the opening shot starts again.
 await p.locator('#warmth').focus(); await p.keyboard.press('End'); await p.locator('#dof').click(); await p.locator('#fixture').click();

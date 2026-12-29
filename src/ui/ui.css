@@ -27,7 +27,14 @@ button.i::after,.s::after{content:attr(data-label);position:absolute;z-index:2;t
 #quiet .i{opacity:.86}#quiet .i:nth-last-child(-n+2)::after{left:auto;right:10px;transform:none}
 #quiet svg{filter:drop-shadow(0 0 3px rgba(0,0,0,.8))}
 .idle:not(.open) #quiet{opacity:0;pointer-events:none}
-.bare #quiet,.opening #quiet,.opening #panel,.opening #caption{opacity:0;visibility:hidden;pointer-events:none}
+/* Until the music has been switched on or off once, its icon stays to be found. */
+.unheard.idle:not(.open) #quiet{opacity:1}.unheard.idle:not(.open) #quiet .i:not(#sound),.unheard.idle:not(.open) #quiet::before{opacity:0}.unheard.idle:not(.open) #sound{pointer-events:auto;opacity:.7}
+.unheard .i{transition:opacity .9s}
+.unheard.bare #quiet,.bare #quiet,.opening #quiet,.opening #panel,.opening #caption{opacity:0;visibility:hidden;pointer-events:none}
+
+/* Statistics: four lines of small print in the corner of the picture, for whoever asks. */
+#gauge{position:fixed;z-index:1;left:calc(20px + var(--l));top:calc(18px + env(safe-area-inset-top,0px));margin:0;display:grid;grid-template-columns:auto auto;justify-content:start;gap:3px 14px;font:12px/1.4 var(--sans);font-variant-numeric:tabular-nums;color:var(--ink);text-shadow:0 0 8px #000,0 0 3px #000,0 0 1px #000;pointer-events:none}
+#gauge dt{color:var(--dim)}#gauge dd{margin:0}.open #gauge{left:calc(var(--px) + 16px);top:calc(var(--py) + 14px + env(safe-area-inset-top,0px))}.bare #gauge,.opening #gauge{display:none}
 
 /* Opening the rest draws the picture back like a print in its margin. Everything sits on that margin, never on the tank. */
 #panel{position:fixed;inset:0;pointer-events:none;opacity:0;visibility:hidden;transition:opacity .35s,visibility 0s .35s}
@@ -67,3 +74,8 @@ body:not(.bare) #back{display:none}
 @media(max-height:520px) and (min-aspect-ratio:1/1){#views .gap{display:none}#views .i{height:calc(var(--ph)/5)}#foot{padding-top:2px}#time{height:36px}#row{margin-top:0;gap:0 12px}#hour{font-size:26px;width:78px}#quiet{right:calc(8px + var(--r));bottom:calc(4px + var(--b))}#quiet .i::after{top:auto;bottom:44px}}
 @media(prefers-reduced-motion:reduce){#view,#panel,.open #panel,#quiet,.i::before,#caption{transition-duration:.01s;transition-delay:0s}}
 @media(prefers-contrast:more){.i,#quiet .i{opacity:1}:root{--dim:#d5cfc4}}
+
+/* Credits: a few lines of print on the dark, gone with a click anywhere. */
+#names{max-width:min(560px,86vw);padding:0;border:0;background:none;color:var(--ink);text-align:center;font:italic 21px/1.45 var(--serif)}#names::backdrop{background:rgba(4,6,6,.86)}
+#names p{margin:0 0 34px}#names small{display:block;margin-top:8px;font:13px/1.6 var(--sans);color:var(--dim)}#names a{color:inherit;text-decoration-thickness:1px;text-underline-offset:3px;text-decoration-color:var(--dim)}
+#names button{border:0;background:none;color:var(--dim);font:500 12px var(--sans);padding:12px 18px;cursor:pointer}#names button:hover{color:var(--ink)}

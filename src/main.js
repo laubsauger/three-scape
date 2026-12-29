@@ -139,6 +139,8 @@ renderer.setAnimationLoop((now) => {
 if (shotMode) document.body.classList.add('bare');
 window.__dio = {
   scene,
-  ready: false, setView, setHour: (h) => lights.setHour(h), U, camera, renderer, world, water, lights, frame, rig, ui,
-  stats: () => ({ fps: +(1000 / ms).toFixed(1), calls: renderer.info.render.drawCalls, tris: renderer.info.render.triangles, scale }),
+  ready: false, setView, setHour: (h) => lights.setHour(h), U, camera, renderer, world, water, lights, frame, rig, ui, sound,
+  stats: () => ({ fps: +(1000 / ms).toFixed(1), calls: renderer.info.render.drawCalls, tris: renderer.info.render.triangles, scale,
+    // Drawn is what the graphics chip really works out; the filter builds the picture up from it. The governor is testing a smaller one, holding one, or idle.
+    drawn: [canvas.width, canvas.height].map((x) => Math.round(x * frame.ui.scale)), screen: [innerWidth, innerHeight].map((x) => Math.round(x * devicePixelRatio)), governor: trial ? 'trying' : scale < 0.999 ? 'lowered' : 'idle', tier: tierName }),
 };

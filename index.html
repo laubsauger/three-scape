@@ -27,7 +27,7 @@ html,body{margin:0;height:100%;background:#000;overflow:hidden;color:var(--ink);
 #load s>s{width:100%;height:100%;margin:0;background:#fff3dc;box-shadow:0 0 14px 1px rgba(255,226,170,.55);transform:scaleX(0);transform-origin:0 50%;transition:transform 1s cubic-bezier(.2,.6,.3,1);will-change:transform}
 #load small{font:500 12px var(--sans);letter-spacing:.06em;font-variant-numeric:tabular-nums;opacity:.75}
 #load s>s{animation:begin 2.5s cubic-bezier(.2,.6,.3,1) backwards}@keyframes begin{from{transform:scaleX(0)}to{transform:scaleX(.05)}}
-#reset{align-self:center;padding:8px 14px;border:1px solid var(--line);border-radius:99px;background:none;color:var(--dim);font:500 12px var(--sans);white-space:nowrap;cursor:pointer;transition:color .3s,border-color .3s}#reset:hover,#reset:focus-visible{color:var(--ink);border-color:var(--dim)}
+#reset,#credits{align-self:center;padding:8px 14px;border:1px solid var(--line);border-radius:99px;background:none;color:var(--dim);font:500 12px var(--sans);white-space:nowrap;cursor:pointer;transition:color .3s,border-color .3s}#reset:hover,#reset:focus-visible,#credits:hover,#credits:focus-visible{color:var(--ink);border-color:var(--dim)}
 #load.failed s,#load.failed small,#load.failed ul{visibility:hidden}
 /* First visit only: how to move, one hint after the other. */
 #load ul{display:none;justify-content:center;gap:clamp(14px,3.4vw,52px);margin:34px 0 0;padding:0 20px;list-style:none;font:500 12.5px/1.4 var(--sans)}
@@ -53,9 +53,10 @@ html,body{margin:0;height:100%;background:#000;overflow:hidden;color:var(--ink);
 <canvas id="view" tabindex="0" aria-label="A living planted aquarium"></canvas>
 <div id="veil"></div>
 <div id="caption" role="status"></div>
+<dl id="gauge" hidden></dl>
 <div id="quiet" role="toolbar" aria-label="Quick controls">
   <button class="i" id="track" data-label="Follow my head" data-icon="track" hidden></button>
-  <button class="i" id="sound" data-label="Sound" data-icon="mute" data-key="M"></button>
+  <button class="i" id="sound" data-label="Music" data-icon="mute" data-key="M"></button>
   <button class="i" id="full" data-label="Full screen" data-icon="full" data-key="Enter"></button>
   <button class="i" id="hide" data-label="Hide everything" data-icon="hide" data-key="H"></button>
   <button class="i" id="more" data-label="Adjust" data-icon="more" data-key="O" aria-controls="panel"></button>
@@ -72,7 +73,8 @@ html,body{margin:0;height:100%;background:#000;overflow:hidden;color:var(--ink);
         <label class="s" data-label="Water"><span class="i" data-icon="water"></span><input id="water" type="range" min="0" max="1" step="0.02" aria-label="Water level"></label></div>
       <div><button class="i" id="feed" data-label="Feed" data-icon="feed" data-key="F"></button><button class="i" id="table" data-label="Table" data-icon="table"></button><button class="i" id="fixture" data-label="Lamps" data-icon="fixture"></button><button class="i" id="dof" data-label="Lens blur" data-icon="dof"></button></div>
       <div role="radiogroup" aria-label="Picture quality"><button class="i" data-tier="medium" data-label="Light quality" data-icon="medium" role="radio"></button><button class="i" data-tier="high" data-label="High quality" data-icon="high" role="radio"></button><button class="i" data-tier="ultra" data-label="Finest quality" data-icon="ultra" role="radio"></button></div>
-      <button id="reset">Reset to default</button>
+      <button class="i" id="stats" data-label="Statistics" data-icon="stats" data-key="I"></button>
+      <button id="reset">Reset to default</button><button id="credits" hidden>Credits</button>
     </div>
   </div>
   <div id="views">
@@ -87,6 +89,7 @@ html,body{margin:0;height:100%;background:#000;overflow:hidden;color:var(--ink);
     <button class="i" data-view="left" data-label="From the side" data-key="7"></button>
   </div>
 </div>
+<dialog id="names" aria-label="Credits"><div></div><button aria-label="Close">Close</button></dialog>
 <button id="back">Show the controls</button>
 <div id="load"><i><u></u></i><b></b><div><p role="status">Welcome. The tank is being filled for you.</p><s role="progressbar" aria-label="Loading" aria-valuemin="0" aria-valuemax="100"><s></s></s><small aria-hidden="true">0 %</small><ul><li><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3.2"/><path d="M5.5 8.5L2 12l3.5 3.5M18.5 8.5L22 12l-3.5 3.5"/></svg><span>Drag to look around</span></li><li><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="7" y="3" width="10" height="18" rx="5"/><path d="M12 7v3.5"/></svg><span><b class="m">Scroll</b><b class="t">Pinch</b> to come closer</span></li><li><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="1.5"/><circle cx="12" cy="12" r="5"/><circle cx="12" cy="12" r="9" opacity=".5"/></svg><span>Tap the glass, the fish will notice</span></li><li><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 11.5L12 5l8 6.5M6.5 10v9h11v-9"/></svg><span>Double tap to come back here</span></li></ul></div>
 <script>
