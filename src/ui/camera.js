@@ -50,6 +50,7 @@ export function createRig({ camera, canvas, world, layout, frame, veil }) {
     if (!inTank(pos) || pos.y > WATER_Y) return null;
     let best = 0.035, pick = null;
     for (const a of world.life?.agents ?? []) {
+      if (chase && a !== chase.a) continue; // the one that was asked for, not its bigger neighbour
       v.set(a.x, a.y, a.z); const d = v.distanceTo(pos); v.project(camera);
       if (v.z > 1 || Math.abs(v.x) > 0.6 || Math.abs(v.y) > 0.8 || d < (chase?.a === a ? 0.5 : 1.3)) continue;
       const size = (a.len / d) * (1 - 0.6 * Math.hypot(v.x, v.y)) * (a === star?.a ? 1.6 : 1);
@@ -66,7 +67,7 @@ export function createRig({ camera, canvas, world, layout, frame, veil }) {
     probing = true;
     (s ? frame.probe(s.u, s.v) : frame.probe()).then((all) => {
       // Animals come with a negative depth. One that only swims through the middle does not pull the focus; the one being watched does.
-      const aim = s?.d ?? ((shot?.follow || chase) && pos.distanceTo(tgt) * 0.88), calm = aim ? [] : all.filter((z) => z > 0);
+      const aim = s?.d ?? ((shot?.follow || chase) && pos.distanceTo(tgt) * (inTank(pos) ? 1 : 0.88)), calm = aim ? [] : all.filter((z) => z > 0);
       const d = calm.length > all.length * 0.1 ? calm : all.map(Math.abs).sort((a, b) => a - b), near = d[Math.floor(d.length * 0.3)];
       const f = aim ? d.reduce((a, b) => (Math.abs(b - aim) < Math.abs(a - aim) ? b : a), near) : near;
       // Nothing but the void in the middle: keep what we had.

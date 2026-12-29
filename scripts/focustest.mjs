@@ -1,5 +1,5 @@
 // The lens must always hold something sharp. Animals carry a negative depth in the picture, and once sent the focus behind the camera.
-// node scripts/focustest.mjs [--tanks bank,tea] : needs the dev server.
+// node scripts/focustest.mjs [--tanks bank,tea] [--follow] : needs the dev server.
 import { chromium } from 'playwright-core';
 const at = process.argv.indexOf('--tanks'), tanks = (at > 0 ? process.argv[at + 1] : 'bank').split(','); let bad = 0;
 const b = await chromium.launch({ channel: 'chrome', headless: true, args: ['--enable-unsafe-webgpu', '--use-angle=metal', '--ignore-gpu-blocklist'] });
@@ -19,7 +19,7 @@ for (const tank of tanks) {
     return { name, lo: Math.min(...focus, 99), hi: Math.max(...focus, 0), lost: blur.filter((x) => x > 1.5).length, n: blur.length, worst: Math.max(0, ...blur) };
   }, [name, seconds, animal]);
   const say = (r) => { if (!r.n) { console.log('--  ', tank, r.name.padEnd(16), 'hidden behind something, not measured'); return; } const ok = r.lo > 0.2 && !r.lost; if (!ok) bad++; console.log(ok ? 'ok  ' : 'FAIL', tank, r.name.padEnd(16), `focus ${r.lo.toFixed(1)} to ${r.hi.toFixed(1)}, blurred ${r.lost} of ${r.n}, worst ${r.worst.toFixed(1)} px`); };
-  for (const view of ['hero', 'home', 'left', 'macro', 'inside']) { await p.evaluate((v) => __dio.rig.view(v, true), view); say(await watch(view, 6)); if (view === 'inside') await p.screenshot({ path: `shots/focus-${tank}-${process.env.TAG ?? 'now'}.png` }); }
+  if (!process.argv.includes('--follow')) for (const view of ['hero', 'home', 'left', 'macro', 'inside']) { await p.evaluate((v) => __dio.rig.view(v, true), view); say(await watch(view, 6)); if (view === 'inside') await p.screenshot({ path: `shots/focus-${tank}-${process.env.TAG ?? 'now'}.png` }); }
   const kinds = await p.evaluate(() => [...new Set(__dio.world.life.agents.map((a) => a.species))]);
   for (const from of ['hero', 'inside']) for (const kind of kinds.slice(0, 3)) {
     await p.evaluate(([from, kind]) => { const { rig, world } = __dio; rig.view(from, true); const a = world.life.agents.find((a) => a.species === kind); rig.follow(a, (o) => { o.set(a.x, a.y, a.z); return true; }); }, [from, kind]); say(await watch(`${kind}, ${from}`, 5, true));
