@@ -9,6 +9,7 @@ import { U } from '../core/env.js';
 import { tankMaterial, path } from '../core/material.js';
 import { DYING, FILM, dusty, living, natural, shaded, through as lit } from './natural.js';
 import { bake } from '../core/bake.js';
+import { skin } from './skin.js';
 import { currentAt } from '../core/medium.js';
 import { touchAt } from '../core/touch.js';
 import { hash1, hash2 } from '../core/noise.js';
@@ -92,26 +93,6 @@ export const calm = (x) => smoothstep(0.75, 0.25, fwidth(x));
 const line = (x, w) => { const f = fwidth(x).max(1e-5); return smoothstep(f.mul(0.7).add(w), w * 0.25, abs(x)).mul(float(w).div(f).min(1)); };
 /** Lines at every half repeat of x. */
 const lines = (x, w) => { const f = fwidth(x).max(1e-5); return mix(float(w), smoothstep(f.mul(0.7).add(w), w * 0.25, abs(fract(x).sub(0.5))), calm(x)); };
-
-/** What a leaf looks like from a hand's breadth away: r cells domed between the finest veins, g the net of small veins, b mottling, a patches of wet. The mipmaps take each of them away in time. */
-let skin = null;
-export const prepareSkin = (renderer) => { skin = bake(renderer, 1024, Fn(() => {
-  const cells = (per, seed, id) => {
-    const p = uv().mul(per), i = floor(p).toVar(), f = fract(p).toVar(), best = vec2(9, 9).toVar();
-    Loop({ start: int(-1), end: int(1), condition: '<=', name: `y${id}` }, ({ [`y${id}`]: y }) => {
-      Loop({ start: int(-1), end: int(1), condition: '<=', name: `x${id}` }, ({ [`x${id}`]: x }) => {
-        const o = vec2(float(x), float(y)), d = o.add(hash2(i.add(o).add(per).mod(per).add(seed)).mul(0.8).add(0.1)).sub(f).length().toVar();
-        best.assign(d.lessThan(best.x).select(vec2(d, best.x), vec2(best.x, best.y.min(d))));
-      });
-    });
-    return best.y.sub(best.x);
-  };
-  const noise = (per, seed) => {
-    const p = uv().mul(per), i = floor(p), f = fract(p), s = f.mul(f).mul(f.mul(-2).add(3)), h = (x, y) => hash1(i.add(vec2(x, y)).mod(per).add(seed));
-    return mix(mix(h(0, 0), h(1, 0), s.x), mix(h(0, 1), h(1, 1), s.x), s.y);
-  };
-  return vec4(smoothstep(0, 0.45, cells(24, 2.3, 'a')), smoothstep(0.1, 0.02, cells(7, 5.7, 'b')), noise(4, 1.3).mul(0.5).add(noise(9, 4.1).mul(0.32)).add(noise(21, 7.7).mul(0.18)), noise(3, 11.9).mul(0.6).add(noise(8, 17.3).mul(0.4)));
-})(), { name: 'leaf skin' }); };
 
 /**
  * size: [half width, length] of a usual leaf. With it the leaf gets the baked skin, a smooth outline, and:
