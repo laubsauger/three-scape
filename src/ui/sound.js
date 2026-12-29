@@ -24,7 +24,10 @@ export function deck(list, apart) {
 export function createSound() {
   let ctx = null, master = null, lids = null, on = false, sleep = 0, last = 0, under = false;
   let playing = null, heard = null, wait = 0, early = null, left = 0, waves = [], dry = 0;
-  const opener = MUSIC.openers[Math.floor(Math.random() * MUSIC.openers.length)], nextPiece = deck(MUSIC.files.filter((x) => !MUSIC.busy.includes(x)), 14), nextWave = deck(WATER.files, 2), levels = { music: 1, water: 0 }, bus = {};
+  // Another tank means a fresh page. The piece goes on there where it was, or the quiet does.
+  let kept = null; try { kept = JSON.parse(sessionStorage.dioMusic ?? 'null'); delete sessionStorage.dioMusic; if (!kept || Date.now() - kept.at > 60000 || (kept.file && !MUSIC.files.includes(kept.file))) kept = null; } catch { /* storage is off: it begins anew */ }
+  if (kept) { wait = kept.wait; left = kept.left; }
+  const opener = kept?.file ?? MUSIC.openers[Math.floor(Math.random() * MUSIC.openers.length)], nextPiece = deck(MUSIC.files.filter((x) => !MUSIC.busy.includes(x)), 14), nextWave = deck(WATER.files, 2), levels = { music: 1, water: 0 }, bus = {};
   const gainOf = (k) => levels[k] ** 2 * (k === 'water' ? WATER_LEVEL : MUSIC_LEVEL);
   const G = (v, to) => { const g = ctx.createGain(); g.gain.value = v; g.connect(to); return g; };
   const ramp = (p, v, tau) => p.setTargetAtTime(v, ctx.currentTime, tau);
@@ -56,7 +59,9 @@ export function createSound() {
       playing.end(); playing = null; wait = between(left > 0 ? BREATH : REST);
     } else if ((wait -= 0.5) <= 0) {
       if (left <= 0) left = GROUP[Math.floor(Math.random() * GROUP.length)];
-      const first = !heard; heard = first ? opener : nextPiece(); playing = player(heard, bus.music, first ? IN : 0.02); early = null; play(playing);
+      const first = !heard; heard = first ? opener : nextPiece(); playing = player(heard, bus.music, first ? IN : 0.02); early = null;
+      if (first && kept?.file) { const { el } = playing, go = () => { el.currentTime = Math.min(kept.t, el.duration - 1); }; if (el.readyState) go(); else el.addEventListener('loadedmetadata', go, { once: true }); }
+      play(playing);
     }
   }
   function water() {
@@ -91,6 +96,10 @@ export function createSound() {
     get state() { return { piece: heard, music: !!playing && !playing.el.paused, wait, left, water: waves.map((w) => [w.file, w.el.paused, +w.el.currentTime.toFixed(1)]), under }; },
     /** Lets the browser fetch the beginning of the first piece, so that a touch is answered at once. */
     prepare() { if (!ctx && !early) { early = new Audio(); early.preload = 'auto'; early.src = url(opener); } },
+    /** True when music was playing in the tank the visitor comes from. */
+    carried: !!kept,
+    /** Before the page changes: remember the place and fade out. */
+    carry() { if (!on || ctx?.state !== 'running') return; try { sessionStorage.dioMusic = JSON.stringify({ file: playing?.file, t: playing?.el.currentTime, wait: playing ? 0 : wait, left, at: Date.now() }); } catch { /* as above */ } ramp(master.gain, 0, 0.25); },
     skip() { wait = 0; }, players: () => [playing, ...waves].filter(Boolean).map((p) => p.el),
     set(v) { on = v; settle(); return on; },
     level(k, v) { levels[k] = v; if (ctx) ramp(bus[k].gain, gainOf(k), 0.15); },

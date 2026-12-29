@@ -2,7 +2,7 @@
 import { TANKS, TANK } from '../scapes/index.js';
 import './tanks.css';
 
-export function createTanks() {
+export function createTanks(sound) {
   const q = new URLSearchParams(location.search), all = q.has('tanks') || !TANKS[TANK].ready, list = Object.entries(TANKS).filter(([, t]) => t.ready || all); // ?tanks shows the unfinished ones too
   const button = document.querySelector('#tank'), cls = document.body.classList; if (list.length < 2) return;
   button.hidden = false; button.setAttribute('aria-expanded', false);
@@ -17,7 +17,7 @@ export function createTanks() {
     if (id === TANK) return show(false);
     let kept = false; try { localStorage.dioTank = id; kept = true; } catch { /* private window: carry it in the address */ }
     const to = new URL(location.href); to.searchParams.delete('tank'); if (!kept || !TANKS[id].ready) to.searchParams.set('tank', id);
-    show(false); document.querySelector('#veil').classList.add('on'); setTimeout(() => (to.href === location.href ? location.reload() : location.assign(to)), 900); // needs a fresh start: dim first
+    show(false); sound.carry(); document.querySelector('#veil').classList.add('on'); setTimeout(() => (to.href === location.href ? location.reload() : location.assign(to)), 900); // needs a fresh start: dim first
   };
   for (const [id, t] of list) {
     const b = document.createElement('button'), frame = document.createElement('span'), im = Object.assign(document.createElement('img'), { alt: '', draggable: false }), name = Object.assign(document.createElement('span'), { textContent: t.name }), mood = Object.assign(document.createElement('small'), { textContent: t.mood });

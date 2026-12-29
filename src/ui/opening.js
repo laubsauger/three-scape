@@ -17,7 +17,11 @@ export function createOpening(sound) {
   // Browsers want a touch before they play anything. A small drawing below the line asks for it, unless the music was switched off on an earlier visit.
   load.querySelector('cite').prepend(maker());
   const wants = SOUND && look.sound && !location.search.includes('shot');
-  if (wants) { load.classList.add('ask'); sound.level('music', look.volume); }
+  if (wants) {
+    const ask = () => load.classList.add('ask'); sound.level('music', look.volume);
+    if (!sound.carried) ask(); // from one tank to the next the music goes on by itself, where the browser allows it
+    else { sound.set(true); setTimeout(() => { if (!sound.awake) { sound.set(false); ask(); } }, 700); }
+  }
   // A touch sends rings over the picture and brings the music. Whoever does nothing gets in just the same.
   const touch = (e) => {
     if (!deliberate(e)) return;
