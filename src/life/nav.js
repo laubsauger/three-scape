@@ -267,6 +267,8 @@ export function createNav(world) {
       out[0] = f(x + e, y, z) - f(x - e, y, z); out[1] = f(x, y + e, z) - f(x, y - e, z); out[2] = f(x, y, z + e) - f(x, y, z - e);
       const l = Math.hypot(out[0], out[1], out[2]) || 1; out[0] /= l; out[1] /= l; out[2] /= l; return out;
     },
+    /** Every place on the graph within r cells of a point. */
+    around(x, y, z, r, f) { near(taken, x, y, z, (i) => { const n = nodes[i]; if (n.island > 60) f(n); }, Math.ceil(r / G)); },
     nearest(x, y, z, ok = () => true, R = 3) { let b = null, d = 1e9; near(taken, x, y, z, (i) => { const n = nodes[i]; if (n.island <= 60 || !ok(n)) return; const l = (n.x - x) ** 2 + (n.y - y) ** 2 + (n.z - z) ** 2; if (l < d) { d = l; b = n; } }, R); return b; },
     /** Random open-water point with room around it. */
     open(rand, y0, y1, room = 0.5, maxLeaf = 0.25) {

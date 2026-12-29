@@ -143,7 +143,8 @@ export function createSand(at) {
           const e = c + REL[m], step = off[c] - off[e], size = Math.abs(step); if (size < 0.0004) continue;
           const a = step > 0 ? c : e, b = step > 0 ? e : c, k = kind[a], worn = (wear[a] + wear[b]) / 2, share = old[e] ? 0.5 : 1; // a gives, b takes; where both are on the round, each does half
           const t = Math.min((size * (BLUR[k] * (1 - worn) ** 3 + DRIFT[k]) + Math.max(0, size - LEAN * NEAR[m][3]) * CREEP) * share, off[a] - lo[a], hi[b] - off[b]); if (t <= 1e-9) continue;
-          off[a] -= t; off[b] += t; if (size > room[a * 8 + (a === c ? m : m ^ 1)] + 2 * STILL) wake(a); // blurred too steep: it slides live = true; for (const q of [c, e]) if (!isDirty[q]) { isDirty[q] = 1; dirty[nDirty++] = q; }
+          off[a] -= t; off[b] += t; if (size > room[a * 8 + (a === c ? m : m ^ 1)] + 2 * STILL) wake(a); // blurred too steep: it slides
+          live = true; for (const q of [c, e]) if (!isDirty[q]) { isDirty[q] = 1; dirty[nDirty++] = q; }
           if (!old[e]) { old[e] = 1; aged[nOld++] = e; }
         }
         if (!live) { old[c] = 0; aged[sweep] = aged[--nOld]; }

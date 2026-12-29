@@ -5,7 +5,9 @@ import { Vector3, Raycaster, Vector2 } from 'three/webgpu';
 import { icon } from './icons.js';
 import { createGauge, LEVEL } from './gauge.js';
 import { createNames, apparent } from './names.js';
-import { DEFAULTS, look, keep, store, recall, TOUCHES, deliberate } from './look.js';
+import { DEFAULTS, MOODS, look, keep, store, recall, TOUCHES, deliberate } from './look.js';
+import { createHints } from './hints.js';
+import { createHistory } from './history.js';
 import { SOUND, MUSIC, WATER, maker } from './credits.js';
 
 const $ = (s) => document.querySelector(s), all = (s) => document.querySelectorAll(s), cls = document.body.classList;
@@ -14,7 +16,8 @@ const VIEWS = ['hero', 'crossing', 'inside', 'split', 'high', 'macro', 'left'];
 export function createUI({ rig, world, lights, camera, canvas, sound, tierName, auto, frame }) {
   const set = look;
   const eye = () => frame ?? window.__dio?.frame, coarse = matchMedia('(pointer: coarse)');
-  let link = recall('localStorage', 'dioLink') === 'lapse' ? 'lapse' : 'clock', hour = nowHour(), hideAt = performance.now() + 5000, feeding = 0, saidAt = 0, applied = false, byKey = false, tracked = false, wentFull = false, hidden = !!recall('sessionStorage', 'dioHidden');
+  if (!Object.hasOwn(MOODS, set.mood ?? '')) set.mood = null;
+  let link = set.mood ? 'mood' : recall('localStorage', 'dioLink') === 'lapse' ? 'lapse' : 'clock', hour = MOODS[set.mood] ?? nowHour(), plant = 0, hideAt = performance.now() + 5000, feeding = 0, saidAt = 0, applied = false, byKey = false, tracked = false, wentFull = false, hidden = !!recall('sessionStorage', 'dioHidden');
   function nowHour() { const d = new Date(); return d.getHours() + d.getMinutes() / 60 + d.getSeconds() / 3600; }
 
   for (const b of all('.i')) {
@@ -38,7 +41,8 @@ export function createUI({ rig, world, lights, camera, canvas, sound, tierName, 
     if (d || to != null) { e.preventDefault(); setLink('hand'); setHour(to ?? hour + d); wake(); }
   });
   // An hour set by hand lasts until the clock is touched or the page comes back: the clock is where the piece lives.
-  function setLink(l) { link = l; store('localStorage', 'dioLink', l === 'lapse' ? 'lapse' : 'clock'); paint(); }
+  // A mood is chosen like a lamp: it stays, also for the next visit, until the clock, the strip or its own sign ends it.
+  function setLink(l, mood = null) { link = l; if (set.mood !== mood) { set.mood = mood; keep(); } store('localStorage', 'dioLink', l === 'lapse' ? 'lapse' : 'clock'); paint(); }
 
   // ---- light, setting, sound: [is it there yet, how to set it] ----
   const SLIDERS = {
@@ -108,7 +112,7 @@ export function createUI({ rig, world, lights, camera, canvas, sound, tierName, 
   const press = (id, on) => $(id).setAttribute('aria-pressed', !!on);
   function paint() {
     const windowed = rig.mode === 'window', isFull = !!document.fullscreenElement, isOpen = cls.contains('open');
-    all('[data-link]').forEach((b) => b.setAttribute('aria-pressed', b.dataset.link === link)); cls.toggle('clocked', link === 'clock'); cls.toggle('feeding', !!feeding);
+    all('[data-link]').forEach((b) => b.setAttribute('aria-pressed', b.dataset.link === link)); all('[data-mood]').forEach((b) => b.setAttribute('aria-pressed', b.dataset.mood === set.mood)); cls.toggle('clocked', link === 'clock'); cls.toggle('feeding', !!feeding);
     press('#drift', rig.mode === 'drift'); press('#window', windowed); press('#feed', feeding); press('#sound', sound.on);
     if (!windowed) tracked = false;
     $('#track').hidden = !(windowed && rig.track); press('#track', tracked);
@@ -132,8 +136,9 @@ export function createUI({ rig, world, lights, camera, canvas, sound, tierName, 
       return;
     }
     // The controls wrap by the width they get, and that depends on the picture: a few rounds settle it.
-    const top = Math.max(8, Math.min(36, H * 0.035)), low = H > 520 ? 26 : 4; let k = 0.8, side = 0;
+    const top = Math.max(8, Math.min(36, H * 0.035)), low = H > 520 ? 26 : 50; /* on a phone the icons have a strip of their own */ let k = 0.8, side = 0;
     for (let i = 0; i < 4; i++) { side = (W - W * k) / 2; put(side, top, W * k, H * k); const cols = H * k > 9 * 36 + 18 ? 1 : 2; k = Math.max(0.42, Math.min((H - top - foot.offsetHeight - low) / H, 1 - (2 * (cols * 48 + 32)) / W)); }
+    const over = top + H * k + foot.offsetHeight + low - H; if (H <= 520 && over > 1) row.maxHeight = `${$('#row').offsetHeight - over}px`;
     side = (W - W * k) / 2; put(side, top, W * k, H * k);
     canvas.style.clipPath = ''; canvas.style.transform = `translate(${side}px,${top}px) scale(${k})`; s.setProperty('--cap', `${H - top - H * k + 18}px`);
   }
@@ -142,6 +147,7 @@ export function createUI({ rig, world, lights, camera, canvas, sound, tierName, 
 
   // ---- buttons ----
   all('[data-link]').forEach((b) => b.addEventListener('click', () => setLink(b.dataset.link)));
+  all('[data-mood]').forEach((b) => b.addEventListener('click', () => { const m = b.dataset.mood; if (set.mood === m) setLink('clock'); else setLink('mood', m); }));
   all('[data-view]').forEach((b) => b.addEventListener('click', () => rig.view(b.dataset.view)));
   $('#drift').addEventListener('click', () => rig.setMode(rig.mode === 'drift' ? 'still' : 'drift'));
   const toSound = (on) => { if (on && set.volume < 0.02) { $('#volume').value = DEFAULTS.volume; $('#volume').dispatchEvent(new Event('input')); } set.sound = on; set.heard = true; keep(); sound.set(on); paint(); };
@@ -233,19 +239,29 @@ export function createUI({ rig, world, lights, camera, canvas, sound, tierName, 
   for (const t of ['pointerdown', 'focusin', 'input']) addEventListener(t, wake);
   paint();
 
+  const hints = createHints({ $, cls, rig, hold: (t) => { hideAt = Math.max(hideAt, t); } });
+  $('#rise').innerHTML = icon(coarse.matches ? 'rise' : 'keys');
+  // The camera goes by the place of a key, so the sign shows what is printed there. Browsers that cannot tell get the arrow alone.
+  if (!coarse.matches) navigator.keyboard?.getLayoutMap?.().then((m) => { const t = [m.get('KeyE'), m.get('KeyQ')]; if (t.every(Boolean)) $('#rise svg').insertAdjacentHTML('beforeend', '<text x="4" y="9.5"></text><text x="4" y="19.5"></text>'); $('#rise').querySelectorAll('text').forEach((e, i) => { e.textContent = t[i].toUpperCase(); }); }).catch(() => {});
+  // The ground keeps its paths from visit to visit. Laying it afresh cannot be undone, so the button asks once, in its own place.
+  const history = createHistory(world), afresh = $('#afresh'), plain = afresh.textContent; let sure = 0;
+  const calm = () => { clearTimeout(sure); sure = 0; afresh.textContent = plain; }; afresh.hidden = !history.has;
+  afresh.addEventListener('click', () => { if (!sure) { afresh.textContent = 'Smooth out every trace?'; sure = setTimeout(calm, 6000); } else { calm(); rig.blink(() => history.clear()); } });
+  afresh.addEventListener('blur', calm);
   let glow = -9, asked = false;
   return {
-    say, get hour() { return hour; },
+    say, hints, history, get hour() { return hour; },
     setHour(h) { setLink('hand'); setHour(h); },
     update(dt, now) {
-      gauge.update(now); explain(now); names.update(now);
+      gauge.update(now); explain(now); names.update(now); hints.update(now);
       if (!applied) { applied = true; apply(); paint(); }
       if (cls.contains('opening')) wake(); else if (!asked) { asked = true; if (sound.on) needle(); } // the icons show themselves once when the glass has cleared, and the volume with them
-      if (link === 'clock') { // glide to real time, then keep up with it
-        const d = ((nowHour() - hour + 36) % 24) - 12; hour = (hour + d * Math.min(1, dt * 1.5) + 24) % 24;
+      if (link === 'clock' || link === 'mood') { // glide to real time, then keep up with it; or to the hour of the mood
+        const d = (((MOODS[set.mood] ?? nowHour()) - hour + 36) % 24) - 12; hour = (hour + d * Math.min(1, dt * 1.5) + 24) % 24;
       } else if (link === 'lapse') hour = (hour + dt / 60) % 24; // a day in 24 minutes
       if (Math.abs(hour - lights.hour) > 0.002) lights.setHour(hour);
-      sound.update(camera, now);
+      const led = set.mood === 'plant' ? 1 : 0; if (plant !== led) lights.plant = plant = plant < led ? Math.min(led, plant + dt / 3) : Math.max(led, plant - dt / 3);
+      history.update(now); sound.update(camera, now);
       const m = Math.floor(hour * 60 + 0.5) % 1440, text = `${String(Math.floor(m / 60)).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`;
       if (cls.contains('open')) { knob.style.left = `${(hour / 24) * 100}%`; $('#now').style.left = `${(nowHour() / 24) * 100}%`; }
       if (label.textContent !== text) { label.textContent = text; strip.setAttribute('aria-valuenow', hour.toFixed(2)); strip.setAttribute('aria-valuetext', text); }

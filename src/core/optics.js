@@ -5,7 +5,7 @@
 import { Vector3, Vector4 } from 'three/webgpu';
 import {
   Fn, vec3, vec4, float, uniform, positionWorld, cameraPosition, cameraProjectionMatrix, cameraViewMatrix, varying,
-  Loop, If, renderGroup, bool, select, normalize, length, dot, max, min, abs, step,
+  Loop, Break, If, renderGroup, bool, select, normalize, length, dot, max, min, abs, step,
 } from 'three/tsl';
 import { HALF, WATER_Y, IOR } from '../config.js';
 import { U } from './env.js';
@@ -41,7 +41,9 @@ export const interfacePoint = Fn(([P, C]) => {
     const b = r.mul(r).add(hP.mul(hP)).sqrt();
     const f = path.nCam.mul(x).div(a).sub(path.nObj.mul(r).div(b));
     const df = path.nCam.mul(hC).mul(hC).div(a.mul(a).mul(a)).add(path.nObj.mul(hP).mul(hP).div(b.mul(b).mul(b)));
-    x.assign(x.sub(f.div(max(df, 1e-6))).clamp(0, D));
+    const go = f.div(max(df, 1e-6)).toVar();
+    x.assign(x.sub(go).clamp(0, D));
+    If(abs(go).lessThan(a.mul(3e-4)), () => { Break(); }); // the next step would move nothing by more than a hundredth of a pixel
   });
   return C.add(lat.div(D).mul(x)).sub(n.mul(hC));
 });

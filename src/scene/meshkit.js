@@ -185,7 +185,8 @@ export const march = (P2, E, depth, steps, fade0, heightAt, flat = 0.22) => Fn((
  * Bakes a wrapped surface once. node gives (height 0..1, tone, extra, extra2); w and h are the tile's size and relief its depth, in world units.
  * a: tone, extra, openness (how much of the sky a point sees), height.  b: normal across and up the tile, extra2.
  */
-export function bakeSurface(renderer, size, node, { w, h, relief, name }) {
+/** fine: a second, finer height that travels in the last channel of b. */
+export function bakeSurface(renderer, size, node, { w, h, relief, name, fine = 1 }) {
   const raw = texture(bake(renderer, size, node, { half: true, name: `${name}-raw` })), [sx, sy] = Array.isArray(size) ? size : [size, size];
   const at = (x, y) => raw.sample(uv().add(vec2(x / w, y / h))).level(0), c = at(0, 0); // x, y in world units
   const e = (1.5 * w) / sx, f = (1.5 * h) / sy;
@@ -193,7 +194,7 @@ export function bakeSurface(renderer, size, node, { w, h, relief, name }) {
   let shut = float(0);
   for (const r of [0.012, 0.03, 0.07]) for (let i = 0; i < 6; i++) { const q = i * 1.0472 + r * 40; shut = shut.add(at(Math.cos(q) * r, Math.sin(q) * r).x.sub(c.x).max(0).mul(relief / r).min(2)); }
   const a = bake(renderer, size, vec4(c.y, c.z, shut.mul(-1.7 / 18 * 2).exp(), c.x), { name: `${name}-a` });
-  const b = bake(renderer, size, vec4(n.x.mul(0.5).add(0.5), n.y.mul(0.5).add(0.5), c.w, 1), { name: `${name}-b` });
+  const b = bake(renderer, size, vec4(n.x.mul(0.5).add(0.5), n.y.mul(0.5).add(0.5), c.w, fine), { name: `${name}-b` });
   raw.value.renderTarget?.dispose();
   return { a: texture(a), b: texture(b) };
 }

@@ -169,6 +169,16 @@ const FURROW = 0.075; // depth of the bark tile, world units
 function woodMaterial(renderer, feet) {
   // u runs across the grain, v along it: 9.5 by 21 cm. Long furrows that braid and part, plates between them split across,
   // fibre on the plates, drying checks, and lichen discs for the dry side.
+  // What the hand feels: short broken fibres, pits, flakes and hairline cracks along and across, 0.02 to 0.1 units wide and hardly longer.
+  const fine = Fn(() => {
+    const p = uv(), w = p.add(vec2(fb(p.mul(vec2(6, 13)), vec2(6, 13), 3).sub(0.5).mul(0.065), fb(p.mul(vec2(7, 15)).add(2.3), vec2(7, 15), 3).sub(0.5).mul(0.05))).toVar();
+    const flake = cellular(w.mul(vec2(12, 15)).add(0.6), vec2(12, 15)).toVar(), pit = cellular(w.mul(vec2(25, 41)).add(0.2), vec2(25, 41)).toVar(), dot2 = cellular(w.mul(vec2(47, 90)), vec2(47, 90)).toVar();
+    const strand = (u, v, o) => ridge(tnoise(w.mul(vec2(u, v)).add(o), vec2(u, v)));
+    const split = max(checks(p, 15, 11, 0.8, 0.07, 0.55), max(checks(p.add(0.41).fract(), 31, 23, 0.8, 0.09, 0.4).mul(0.7), checks(p.yx.add(0.17).fract(), 29, 8, 0.55, 0.06, 0.35).mul(0.8)));
+    return float(0.6).add(flake.z.sub(0.5).mul(0.26)).sub(smoothstep(0.09, 0.02, flake.y.sub(flake.x)).mul(step(0.35, flake.z)).mul(0.3))
+      .sub(strand(28, 19, 0.3).pow(3).mul(0.26)).sub(strand(61, 37, 0.8).pow(3).mul(0.2)).add(tnoise(w.mul(vec2(120, 60)), vec2(120, 60)).sub(0.5).mul(0.16))
+      .sub(smoothstep(0.34, 0.12, pit.x).mul(step(0.74, pit.z)).mul(0.42)).sub(smoothstep(0.36, 0.15, dot2.x).mul(step(0.7, dot2.z)).mul(0.26)).sub(split.mul(0.34)).clamp(0, 1);
+  })();
   const bark = bakeSurface(renderer, [1024, 2048], Fn(() => {
     const p = uv(), w = p.add(vec2(fb(p.mul(vec2(3, 5)), vec2(3, 5), 2).sub(0.5).mul(0.2), fb(p.mul(vec2(5, 5)).add(3.1), vec2(5, 5), 2).sub(0.5).mul(0.06))).toVar();
     const patch = smoothstep(0.36, 0.6, fb(p.mul(vec2(3, 4)).add(1.7), vec2(3, 4), 3)).toVar();
@@ -184,7 +194,7 @@ function woodMaterial(renderer, feet) {
     const L = cellular(p.mul(vec2(6, 13)).add(warp.mul(0.3)), vec2(6, 13)).toVar(), R = L.z.mul(0.3).add(0.08);
     const disc = smoothstep(R, R.sub(0.07), L.x).mul(step(0.6, L.z)).mul(smoothstep(0, 0.7, L.x.div(R)).mul(0.25).add(0.75));
     return vec4(h, fb(w.mul(vec2(9, 8)), vec2(9, 8), 6, 0.62), disc, max(chk, max(g1.mul(0.85), snap.mul(0.6))));
-  })(), { w: 0.95, h: 2.1, relief: FURROW, name: 'bark' });
+  })(), { w: 0.95, h: 2.1, relief: FURROW, name: 'bark', fine });
   const a = attribute('aW', 'vec4'), t = attribute('aT', 'vec4');
   const N = normalize(normalWorldGeometry), Tn = normalize(t.xyz.sub(N.mul(dot(t.xyz, N)))), Un = cross(Tn, N);
   const px = max(length(dFdx(positionWorld)), length(dFdy(positionWorld))), stout = smoothstep(0.03, 0.45, t.w).toVar(); // twigs carry little relief
@@ -192,6 +202,10 @@ function woodMaterial(renderer, feet) {
   const hit = march(aF, vec3(eT, eN.max(0)), stout.mul(FURROW / kB ** 0.5 * (1 - (SC.soft ?? 0) * 0.7)), mix(float(8), 18, smoothstep(0.005, 0.0015, px)), smoothstep(0.011, 0.004, px).mul(stout).mul(path.mirrorOn.oneMinus()), (p) => bark.a.sample(p).grad(gx, gy).w, 0.34).toVar();
   const P = aF.add(hit.xy).toVar(), k2 = vec2(3, 2);
   const s1 = bark.a.sample(P).grad(gx, gy).toVar(), n1 = bark.b.sample(P).grad(gx, gy).toVar(), s2 = bark.a.sample(P.mul(k2).add(0.4)).grad(gx.mul(k2), gy.mul(k2)).toVar(), n2 = bark.b.sample(P.mul(k2).add(0.4)).grad(gx.mul(k2), gy.mul(k2)).toVar();
+  // The slope of the fine relief, taken over about a pixel, so it stays crisp from afar and does not sparkle.
+  const reach = px.mul(0.8).clamp(0.0025, 0.03).toVar(), crisp = (o) => bark.b.sample(P.add(o)).grad(gx.mul(0.6), gy.mul(0.6)).w, f0 = crisp(vec2(0)).toVar(), fineAt = crisp;
+  const away = smoothstep(0.008, 0.028, px).toVar(); // from afar the coarsest of it has to carry the picture
+  const slope = vec2(f0.sub(fineAt(vec2(reach.div(0.95), 0))), f0.sub(fineAt(vec2(0, reach.div(2.1))))).mul(natural).mul(stout.mul(0.6).add(0.4)).mul(away.mul(0.03).add(0.021)).div(reach).clamp(-1.3, 1.3).toVar(), low = f0.oneMinus().sub(0.42).mul(away.mul(1.3).add(1)).clamp(-0.6, 0.7).toVar(); // low: down in a pit or crack
   // Slow, isotropic patches for stains and films, and a fuzz-sized texture, borrowed from the stone tiles.
   const pw = positionWorld, iso = vec2(pw.x.add(pw.z.mul(0.7)), pw.y.sub(pw.z.mul(0.5)));
   const blot = stone.face.sample(iso.mul(0.085)).toVar(), blot2 = stone.face.sample(iso.mul(0.27).add(0.4)).toVar(), fuzz = stone.face.sample(iso.mul(0.9).add(0.2)).wxy.toVar(); // no tile of its own: samplers are short
@@ -211,7 +225,7 @@ function woodMaterial(renderer, feet) {
   const keep = cover.oneMinus();
   const nT = n1.xy.sub(0.5).mul(2 * (1 - (SC.soft ?? 0) * 0.6)).mul(stout.mul(0.8).add(0.2)).mul(grain.mul(natural.mul(0.25).add(1))).add(n2.xy.sub(0.5).mul(0.9)).mul(keep.mul(0.6).add(0.4));
   const fz = fuzz.yx.sub(0.5).mul(cover).mul(1.6);
-  const normal = normalize(N.add(Un.mul(nT.x.sub(fz.x))).add(Tn.mul(nT.y.sub(fz.y))));
+  const normal = normalize(N.add(Un.mul(nT.x.sub(fz.x).add(slope.x))).add(Tn.mul(nT.y.sub(fz.y).add(slope.y))));
 
   // Wet umber heartwood below; silver-tan and bleached above, warmer where the weather has not reached.
   let below = mix(color(0x2e2219), color(0x5c4836), fibre.mul(mix(0.65, 0.3, natural)).add(smoothstep(0.3, 0.7, tone).mul(0.35)));
@@ -245,7 +259,8 @@ function woodMaterial(renderer, feet) {
   // light volume tells where that is.
   const v = sampleVolume(pw.add(N.mul(0.25))).toVar(), green = smoothstep(1.03, 1.3, v.g.div(v.r.add(1e-4))).mul(wet).toVar();
   const film2 = smoothstep(0.25, 0.75, smoothstep(-0.2, 0.9, up).mul(0.55).add(h.oneMinus().sub(0.35).mul(0.5)).add(green.mul(0.35)).add(tone.sub(0.5).mul(1.1)).add(fuzz.x.sub(0.5).mul(0.3))).mul(mix(0.7, 0.25, dry)).mul(natural).toVar();
-  c = mix(c, FILM.mul(fuzz.x.mul(0.6).add(0.3)).mul(fibre.mul(0.35).add(0.65)), film2); // thin: the fibre still shows through
+  c = mix(c, FILM.mul(fuzz.x.mul(0.6).add(0.3)).mul(fibre.mul(0.35).add(0.65)), film2.mul(low.mul(natural).mul(1.5).add(0.85)).clamp(0, 0.85)); // thin: it lies in the pits and is worn off the raised fibres
+  c = c.mul(low.mul(natural).mul(away.mul(-0.35).sub(0.4)).add(1));
   // Where moss and roots grip the bark it is dark and frayed.
   c = c.mul(smoothstep(0.42, 0.62, green.mul(0.45).add(smoothstep(0.55, 0.1, v.a).mul(0.35)).add(fuzz.x.sub(0.5).mul(0.55))).mul(natural).mul(-0.5).add(1));
 
@@ -256,7 +271,7 @@ function woodMaterial(renderer, feet) {
   // Splash line.
   const rim = y.add(rag.mul(0.6));
   c = mix(c, c.mul(0.22).add(vec3(0.004, 0.0035, 0.002)), smoothstep(-0.16, 0.03, rim).mul(smoothstep(0.62, 0.22, rim)).mul(0.9));
-  const ao = smoothstep(-1.4, 0.3, cav).mul(0.72).add(0.28).mul(open.mul(0.45).add(0.55));
+  const ao = smoothstep(-1.4, 0.3, cav).mul(0.72).add(0.28).mul(open.mul(0.45).add(0.55)).mul(low.max(0).mul(natural).mul(-0.8).add(1).max(0.45));
   // Half a pixel fatter at any distance: invisible on a trunk, but the finest twigs stay lines instead of rows of dots.
   const halfPixel = cameraPosition.sub(positionLocal).length().div(cameraProjectionMatrix.element(1).y.mul(screenSize.y)).min(0.03);
   // Capillary water: whole at the waterline, torn into patches higher up, and it leaves cracks and moss open.
@@ -268,7 +283,7 @@ function woodMaterial(renderer, feet) {
   if (SC.tall) c = c.mul(smoothstep(20, 13, pw.y).mul(0.985).add(0.015)); // trunks that go on into the dark above the tank
   const m = tankMaterial({
     name: 'wood', solid: true, position: positionLocal.add(normalLocal.mul(halfPixel.mul(1.1))), color: c.max(0.003), normal, ao,
-    roughness: mix(mix(mix(float(0.9).sub(fibre.mul(0.24)), 0.56, slick), 0.42, soak), 0.92, foot.w), specular: mix(mix(mix(float(0.3), 0.36, slick), 0.45, dry), 0.8, soak),
+    roughness: mix(mix(mix(float(0.9).sub(fibre.mul(0.24)), 0.56, slick), 0.42, soak).add(low.mul(natural).mul(0.55)).clamp(0.25, 1), 0.92, foot.w), specular: mix(mix(mix(float(0.3), 0.36, slick), 0.45, dry), 0.8, soak),
     clearcoat: soak.mul(smoothstep(0.3, 0.55, h)).mul(1 - (SC.soft ?? 0) * 0.85), clearcoatRoughness: float(0.14).add(h.oneMinus().mul(0.2)),
   });
   m.clearcoatNormalNode = normalize(cameraViewMatrix.transformDirection(normalize(mix(N, normal, 0.5))));
