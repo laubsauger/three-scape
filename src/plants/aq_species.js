@@ -119,8 +119,8 @@ export function makeSpill(seed, { runners = 3, drop = 0.24, wide = 0.2, roots = 
   for (let i = 0; i < straps; i++) flat([(r() - 0.5) * wide, 0.06], (r() < 0.5 ? -1 : 1) * (1.25 + r() * 0.6), 0.28 + r() * 0.25, 0.05, { age: 0.35 + r() * 0.4, ao: [0.9, 1], shape: SHAPE.lance(0.45, 0.8), round: false, ny: 7, bend: (r() - 0.5) * 0.8 });
   return f;
 }
-/** A creeping Monte Carlo runner with upright shoots. */
-export function makeMonteCarlo(seed) {
+/** A creeping Monte Carlo runner with upright shoots. run: number of nodes of a long one that sets out along +x over bare sand. */
+export function makeMonteCarlo(seed, run = 0) {
   const f = new Foliage(), r = rng(seed), leaf = (at, D, R, top, ao, y) => {
     const L = lerp(0.05, 0.03, top) * (0.75 + r() * 0.5), ny = r() < 0.5 ? 4 : 3;
     f.blade({ at, dir: outward(D, R, lerp(1.35, 0.6, top)), up: D, L, W: L * 0.86, shape: SHAPE.round, round: true, ny, nx: r() < 0.45 ? 2 : 1, far: ao > 0.6 ? (ny > 3 ? [0, 1, 3, 4] : -1) : 0, fold: 0.4, curl: 0.35 * (r() - 0.2), twist: (r() - 0.5) * 0.6,
@@ -129,15 +129,16 @@ export function makeMonteCarlo(seed) {
   const shoot = (at, dir, n, depth) => {
     let p = at, T = V.norm(dir), yaw = r() * 3; const pts = [p];
     for (let i = 0; i < n; i++) {
-      T = V.norm(V.add(T, [(r() - 0.5) * 0.5, depth ? 0.25 : (r() - 0.45) * 0.3, (r() - 0.5) * 0.5]));
-      p = V.add(p, T, 0.042 * (0.8 + r() * 0.5)); if (p[1] < 0.004) p[1] = 0.004; pts.push(p);
+      T = V.norm(V.add(T, [(r() - 0.5) * 0.5, depth ? 0.25 : run ? -T[1] : (r() - 0.45) * 0.3, (r() - 0.5) * (run && !depth ? 0.75 : 0.5)]));
+      p = V.add(p, T, (run && !depth ? 0.062 : 0.042) * (0.8 + r() * 0.5)); if (p[1] < 0.004) p[1] = 0.004; pts.push(p);
       const X = V.perp(T), Z = V.cross(T, X), top = i === n - 1 ? 1 : 0, y = clamp(p[1]);
       for (const s of [0, Math.PI]) { const a = yaw + s; leaf(p, T, V.add([X[0] * Math.cos(a), X[1] * Math.cos(a), X[2] * Math.cos(a)], Z, Math.sin(a)), top, clamp(0.35 + y * 7), y); }
       yaw += 1.57 + (r() - 0.5) * 0.4;
-      if (!depth && r() < 0.6) shoot(p, [(r() - 0.5) * 0.9, 1, (r() - 0.5) * 0.9], 1 + Math.floor(r() * 3), 1);
+      if (!depth && r() < (run ? 0.45 * (1 - i / n) : 0.6)) shoot(p, [(r() - 0.5) * 0.9, 1, (r() - 0.5) * 0.9], 1 + Math.floor(r() * 3), 1);
     }
     f.tube({ pts, r0: 0.004, r1: 0.003, sides: 3, ao: [0.4, 0.8], age: 0.5, far: 0 });
   };
+  if (run) { shoot([0, 0.008, 0], [1, 0, 0], run, 0); return f; }
   const a = r() * 6.28; shoot([Math.cos(a) * -0.08, 0.01, Math.sin(a) * -0.08], [Math.cos(a), 0.12, Math.sin(a)], 4, 0);
   return f;
 }
@@ -297,10 +298,10 @@ export function makeBolbitis(seed) {
   return f;
 }
 /** Sprig of water moss: many triangular fronds of about 1 cm, overlapping like shingles; the material combs them into leaflets. hang: they trail down (+y). near: drawn close to the camera only. */
-export function makeMoss(seed, { fronds = 17, R = 0.085, L = 0.095, W = 0.034, hang = false, near = false } = {}) {
+export function makeMoss(seed, { fronds = 17, R = 0.085, L = 0.1, W = 0.041, hang = false, near = false } = {}) {
   const f = new Foliage(), r = rng(seed), shape = (t) => Math.min(1, 0.45 + t * 2.4) * (1 - t) ** 0.8;
   for (let i = 0; i < fronds; i++) {
-    const q = Math.sqrt((i + 0.5) / fronds), a = i * GA + r() * 0.8, el = hang ? 1.1 + r() * 0.4 : 1.2 - q * 0.8 + (r() - 0.5) * 0.4, yaw = a + (r() - 0.5) * 1.4, k = 0.6 + r() * 0.7;
+    const q = Math.sqrt((i + 0.5) / fronds), a = i * GA + r() * 0.8, el = hang ? 1.1 + r() * 0.4 : 0.9 - q * 0.7 + (r() - 0.5) * 0.4, yaw = a + (r() - 0.5) * 1.4, k = 0.6 + r() * 0.7;
     f.blade({ at: [Math.cos(a) * q * R, hang ? r() * 0.12 : 0.008 - q * q * 0.01, Math.sin(a) * q * R], dir: V.polar(yaw, el), up: V.polar(yaw, el + 1.57), L: L * k, W: W * (0.75 + k * 0.3), shape, nx: i % 6 ? 1 : 2, ts: [0, 0.45, 1], far: !near && i % 5 < 2 ? [0, 1, 2] : 0, fold: i % 6 ? 0 : -0.3,
       curl: hang ? (r() - 0.5) * 0.8 : 0.2 + r() * 0.7 * Math.max(0.2, el), bend: (r() - 0.5) * 0.8, twist: (r() - 0.5) * 0.8, age: 0.3 + (1 - q) * 0.25 + r() * 0.35, rnd: r(), ao: [0.12, 1], flex: [0, hang ? 0.045 : 0.014] });
   }
@@ -309,32 +310,46 @@ export function makeMoss(seed, { fronds = 17, R = 0.085, L = 0.095, W = 0.034, h
 }
 
 // ---------------------------------------------------------------- floaters
-export function makeSalvinia(seed) {
+/**
+ * A root that hangs in the water: it wanders, forks, thins out and carries fine hairs. Flex grows with depth, so it trails in the current.
+ * hit(p): null in open water, else where p lies on the stone; the root then holds on and creeps a little further.
+ */
+function waterRoot(f, r, at, L, r0, hit, depth = 0, f0 = 0.05) {
+  const n = Math.max(3, Math.round(L / 0.12)), h = L / n, pts = [at]; let T = V.norm([(r() - 0.5) * 1.1, -1, (r() - 0.5) * 1.1]), a = r() * 6.28, first = 0;
+  for (let i = 1; i <= n && (!first || i < first + 5); i++) {
+    a += (r() - 0.5) * 1.7; T = V.norm(V.add(V.add(T, [Math.cos(a), 0, Math.sin(a)], 0.44), [0, -1, 0], 0.28));
+    let p = V.add(pts[i - 1], T, h); const q = hit?.(p);
+    if (q) { first ||= i; p = q; T = V.norm(V.add(p, pts[i - 1], -1)); }
+    pts.push(p);
+  }
+  const m = pts.length - 1, fl = pts.map((p, i) => (f0 + 0.06 * Math.max(0, at[1] - p[1]) ** 1.4) * (first ? 1 - Math.min(1, i / first) ** 3 : 1)), rnd = r(), age = 0.35 + r() * 0.65;
+  if (m < 3) return;
+  f.tube({ pts, r0, r1: r0 * 0.35, flex: fl, age, rnd, ao: [0.7, 1], root: true, far: !depth && r() < 0.55 ? 1 : 0 });
+  for (let i = 1; i < m; i++) if (depth < 2 && r() < (depth ? 0.12 : 0.24)) waterRoot(f, r, pts[i], L * (1 - i / n) * (0.3 + r() * 0.6), r0 * 0.6, hit, depth + 1, fl[i]);
+  for (let k = 0; k < L * 11; k++) {
+    const q = r() ** 0.7 * m, i = Math.min(m - 1, Math.floor(q)), y = r() * 6.28;
+    f.scrap(V.mix(pts[i], pts[i + 1], q - i), V.norm([Math.cos(y), -0.5 + r() * 0.6, Math.sin(y)]), [0, 1, 0], 0.012 + r() * r() * 0.045, 0.0016, { age: 0, rnd: r() * 0.9, ao: 0.9, flex: fl[i] + (fl[i + 1] - fl[i]) * (q - i), far: false });
+  }
+}
+export function makeSalvinia(seed, hit) {
   const f = new Foliage(), r = rng(seed), n = 4 + Math.floor(r() * 3); let p = [0, 0, 0], a = r() * 6.28;
   for (let i = 0; i < n; i++) {
     const D = V.polar(a, 0), S = [-D[2], 0, D[0]], k = lerp(1, 0.5, i / (n - 1)) * (0.85 + r() * 0.3), age = i / (n - 1);
     for (const s of [-1, 1]) f.blade({ at: V.add(p, [0, 0.012, 0]), dir: V.norm([S[0] * s + D[0] * 0.45, 0.16 + r() * 0.2, S[2] * s + D[2] * 0.45]), up: [0, 1, 0],
       L: 0.135 * k * (0.85 + r() * 0.3), W: 0.12 * k, shape: (t) => Math.min(1, SHAPE.round(t) * 1.12), round: true, nx: 4, ny: 6, fold: 0.3, curl: 0.55, cord: 0.1, age: 0.4 + age * 0.6, rnd: r(), ao: [0.75, 1], flex: [0.05, 0.05] });
-    for (let j = 0; j < 7; j++) { // hanging, hairy submerged leaf
-      const y = r() * 6.28, L = (0.16 + r() * 0.3) * k;
-      f.blade({ at: p, dir: [Math.cos(y) * 0.25, -1, Math.sin(y) * 0.25], up: V.polar(y + 1.5), L, W: 0.007, nx: 1, ny: 4, shape: (t) => 1 - t * 0.7, curl: (r() - 0.5) * 0.8, twist: 2, age: 0, rnd: r(), ao: [0.7, 0.9], flex: [0.05, 0.05 + L * 0.2] });
-    }
+    for (let j = 0; j < 2; j++) waterRoot(f, r, V.add(p, D, (r() - 0.5) * 0.1), r() < 0.14 ? 0.5 + r() * 0.9 : 0.14 + r() * r() * 0.42, 0.0036, hit); // hanging, hairy
     p = V.add(p, D, 0.125 * k); a += (r() - 0.5) * 0.5;
   }
   return f;
 }
-export function makeFrogbit(seed) {
+export function makeFrogbit(seed, hit) {
   const f = new Foliage(), r = rng(seed), n = 5 + Math.floor(r() * 3);
   for (let i = 0; i < n; i++) {
     const yaw = i * GA, y = i / n, k = lerp(1, 0.5, y), pl = 0.24 * k * (0.7 + r() * 0.5), d = V.polar(yaw, 0.1), e = V.add([0, -0.01, 0], d, pl); e[1] = 0.022 + y * 0.03;
     f.tube({ pts: [[0, -0.015, 0], V.add([0, -0.005, 0], d, pl * 0.5), e], r0: 0.012, r1: 0.009, flex: [0.05, 0.05, 0.05], age: y });
     f.blade({ at: V.add(e, d, -0.03), dir: d, up: [0, 1, 0], L: 0.3 * k, W: 0.29 * k, shape: (t) => Math.min(1, SHAPE.round(t) * 1.08), round: true, nx: 6, ny: 7, fold: 0.05, camber: 0.14, curl: 0.12, cord: 0.16, age: 0.4 + y * 0.6, rnd: r(), ao: [0.9, 1], flex: [0.05, 0.05] });
   }
-  for (let j = 0; j < 9; j++) {
-    const y = r() * 6.28, L = 0.5 + r() * 1.1, dir = V.norm([Math.cos(y) * 0.18, -1, Math.sin(y) * 0.18]);
-    f.blade({ at: [0, -0.01, 0], dir, up: V.polar(y), L, W: 0.011, nx: 1, ny: 9, shape: (t) => 1 - t * 0.5, curl: (r() - 0.5) * 0.5, bend: (r() - 0.5) * 0.4, age: 0, rnd: r(), ao: [0.7, 1], flex: [0.05, 0.05 + 0.12 * L] });
-    for (let k = 0; k < 26; k++) { const t = 0.1 + r() * 0.88, a = r() * 6.28; f.scrap(V.add([0, -0.01, 0], dir, L * t), [Math.cos(a), -0.35, Math.sin(a)], [0, 1, 0], 0.035 + r() * 0.03, 0.0035, { age: 0, rnd: r(), ao: 0.9, flex: 0.05 + 0.12 * L * t * t }); }
-  }
+  for (let j = 0; j < 7; j++) { const y = r() * 6.28; waterRoot(f, r, [Math.cos(y) * 0.05 * r(), -0.01, Math.sin(y) * 0.05 * r()], 0.2 + 1.8 * r() ** 1.9, 0.0055, hit); }
   return f;
 }
 
@@ -405,20 +420,22 @@ export const MAT = {
     const turn = (v, a, m) => vec2(v.x.mul(Math.cos(a)).sub(v.y.mul(Math.sin(a))), v.x.mul(Math.sin(a)).add(v.y.mul(Math.cos(a)))).mul(m), o = flat(p).toVar(), dx = flat(dFdx(p)).toVar(), dy = flat(dFdy(p)).toVar();
     const layer = (a, m, by) => tile.sample(turn(o, a, m).add(by)).grad(turn(dx, a, m), turn(dy, a, m)), fa = layer(0.4, 2, roam).toVar(), fb = layer(2.1, 1.37, roam.yx.mul(-1.3)).toVar();
     const top = select(fa.x.greaterThan(fb.x), fa, fb).toVar(), grain = mx_noise_float(p.mul(130)).mul(0.5).add(mx_noise_float(p.mul(48)).mul(0.3)).add(0.5), far = smoothstep(0.4, 1, varying(halfPixel(p)).mul(2).div(shortAt));
-    const f = vec3(mix(top.x, grain, mix(float(0.3), 0.45, film)), top.yz).toVar(); // on slanted ridges the fronds stretch into threads, which the grain breaks up
+    const f = vec3(mix(top.x, grain, mix(float(0.3), 0.8, film)), top.yz).toVar(); // on slanted ridges the fronds stretch into threads, which the grain breaks up
     const n2 = noiseIf(film.greaterThan(0), p.mul(18)), lit = mix(smoothstep(0.3, 0.85, f.x), float(0.42), far.mul(0.8));
     const frond = mix(color(0x345420), color(0x5c7f30), f.z.mul(f.z).mul(0.6).add(a.y.mul(0.35))).mul(f.y.mul(0.6).add(0.75));
     // Film: closed and green, darker towards the edge, where it thins out pixel by pixel (the temporal filter melts that into a soft rim).
     const cover = a.x.add(n2.mul(0.16)).add(f.x.sub(0.55).mul(0.22)), edge = smoothstep(0.45, 0.72, cover), grit = mix(fract(interleavedGradientNoise(screenCoordinate.xy).add(U.frame.mul(0.61803))), 0.35, smoothstep(0.004, 0.009, varying(halfPixel(p)).mul(2))); // from afar a firm edge
     // Around the green a soft dark seam: the shade under the overhanging sprigs, which is too small for the shadow maps.
-    const seam = smoothstep(0.1, 0.42, cover).mul(0.42);
-    const moss = mix(vec3(0.006, 0.012, 0.003), frond, lit.mul(mix(a.w.mul(far.mul(0.55).add(0.45)), far.mul(0.2).add(0.24), film))), c = living(moss.mul(mix(float(1), edge.mul(edge), film)), 0.2);
-    const m = tankMaterial({ name: 'moss body', color: c, translucency: c.mul(0.35), ao: mix(a.w.mul(0.7).add(0.3), smoothstep(1.05, 0.5, a.x).mul(0.4).add(0.6), film).mul(lit.mul(0.5).add(0.5)), roughness: float(0.75), specular: float(0.1), normal: bumpNormal(f.x.mul(mix(float(0.008), edge.mul(0.011), film))),
-      mask: film.lessThan(0.5).or(max(edge, seam).greaterThan(grit)) });
+    const seam = smoothstep(0.1, 0.42, cover).mul(0.2);
+    // Never a closed skin: a tint in patches, through which the bark shows.
+    const tint = edge.mul(smoothstep(-0.35, 0.5, n2).mul(0.42).add(0.1)).mul(grain.mul(0.9).add(0.55));
+    const moss = mix(vec3(0.006, 0.012, 0.003), frond, lit.mul(mix(a.w.mul(far.mul(0.7).add(0.3)), far.mul(0.2).add(0.24), film))), c = living(moss.mul(mix(far.mul(0.5).add(0.5), edge.mul(edge), film)), 0.2); // near by, the sprigs carry the light and this is the felt under them
+    const m = tankMaterial({ name: 'moss body', color: c, translucency: c.mul(0.35), ao: mix(a.w.mul(0.7).add(0.3), smoothstep(1.05, 0.5, a.x).mul(0.4).add(0.6), film).mul(lit.mul(0.5).add(0.5)), roughness: float(0.75), specular: float(0.1), normal: bumpNormal(f.x.mul(mix(float(0.008), edge.mul(0.003), film))),
+      mask: film.lessThan(0.5).or(max(tint, seam).greaterThan(grit)) });
     m.shortAt = shortAt;
     return m;
   },
   moss: () => leafMaterial({ ...MOTION.moss, name: 'moss', wide: 1.5, old: 0x18260f, mid: 0x345420, young: 0x5c7f30, back: 0x3f5e26, veinAmount: 0, trans: 0.3, rough: 0.7, damage: 0, vary: 0.45, comb: 2.3, algae: 0, edge: 0, depth: 0.8 }),
-  salvinia: (surf) => leafMaterial({ ...MOTION.salvinia, name: 'salvinia', old: 0x5a4a2a, mid: 0x315a22, young: 0x4a7430, back: 0x5f7440, stem: 0x7a7a40, veins: 8, slope: 0.3, veinAmount: 0.25, blister: 0.006, trans: 0.2, rough: 0.6, dryGloss: 0.7, damage: 0.05, surf: surf, drift: 0.1 }),
-  frogbit: (surf) => leafMaterial({ ...MOTION.frogbit, name: 'frogbit', old: 0xb9b592, mid: 0x2b4f1c, young: 0x3d6526, back: 0x6f8a50, stem: 0x5a7236, veins: 5, slope: 0.6, veinAmount: 0.3, blister: 0.0025, trans: 0.16, rough: 0.35, damage: 0.03, surf: surf, drift: 0.07, edge: 0 }),
+  salvinia: (surf) => leafMaterial({ ...MOTION.salvinia, name: 'salvinia', old: 0x9c8b6a, mid: 0x315a22, young: 0x4a7430, back: 0x5f7440, stem: 0x7a7a40, veins: 8, slope: 0.3, veinAmount: 0.25, blister: 0.006, trans: 0.2, rough: 0.6, dryGloss: 0.7, damage: 0.05, surf: surf, drift: 0.1 }),
+  frogbit: (surf) => leafMaterial({ ...MOTION.frogbit, name: 'frogbit', old: 0xa5946f, mid: 0x2b4f1c, young: 0x3d6526, back: 0x6f8a50, stem: 0x5a7236, veins: 5, slope: 0.6, veinAmount: 0.3, blister: 0.0025, trans: 0.16, rough: 0.35, damage: 0.03, surf: surf, drift: 0.07, edge: 0 }),
 };

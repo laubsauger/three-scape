@@ -11,6 +11,7 @@ import { ao } from 'three/addons/tsl/display/GTAONode.js';
 import { bloom } from 'three/addons/tsl/display/BloomNode.js';
 import { haltonSequence } from 'three/addons/math/Halton.js';
 import { TANK, HALF, IOR, WATER_Y, LAYER, LAMPS, TABLE_Y } from '../config.js';
+import { restStill } from './cull.js';
 import { lensBlur } from './lens.js';
 import { U } from './env.js';
 import { opticalPaths, setPath, waterEntry, velocityNode, portLine, path } from './optics.js';
@@ -340,7 +341,9 @@ export function createFrame({ renderer, scene, camera, tier, water, lights, cull
     mirror.setSize(Math.round(w * tier.mirror), Math.round(h * tier.mirror));
     vol.setSize(w >> 1, h >> 1);
     uIn.value.set(w, h);
+    still.renew();
   }
+  const still = restStill(renderer);
   const pace = tier.name === 'ultra' ? 2 : 3;
   const skip = { shadow: false, mirror: false, main: false, vol: false, resolve: false, surface: false, taa: false, lens: false };
   const layerOnly = (...l) => { camera.layers.disableAll(); l.forEach((x) => camera.layers.enable(x)); };
@@ -353,7 +356,7 @@ export function createFrame({ renderer, scene, camera, tier, water, lights, cull
       for (let i = 3; i < px.length; i += 4) d.push(DataUtils.fromHalfFloat(px[i]));
       return d.sort((a, b) => a - b);
     },
-    tune: { slip: uSlip, go: uGo, c: uC, k: uK, s: uS, beam: uBeam, thin: uThin, wide: uWide, hold: uHold, still: uStill, soft: uSoft, low: uLow, high: uHigh }, ui, targets: { main, mirror, vol, comp }, skip, reset() { uReset.value = 1; },
+    tune: { slip: uSlip, go: uGo, c: uC, k: uK, s: uS, beam: uBeam, thin: uThin, wide: uWide, hold: uHold, still: uStill, soft: uSoft, low: uLow, high: uHigh }, ui, targets: { main, mirror, vol, comp }, skip, still, reset() { uReset.value = 1; },
     /** Animals that spend their day on the ground; each darkens what lies right below it. */
     ground: [],
     render() {

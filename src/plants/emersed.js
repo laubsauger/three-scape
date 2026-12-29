@@ -610,8 +610,8 @@ export async function buildEmersed(world) {
     put([spleen[1]], smallFern, [[9.75, -2.9, 0.7], [10.9, -2.7, 0.5], [11.4, -3.7, 0.6]].map(([x, z, s]) => item(isl(x, z), s, { up: 0.6 })), { dew: 10 });
     // A creeper that starts in the islet's moss and runs down into the water.
     const drip = [];
-    for (const [x, z, dx] of [[10.2, -2.9, -0.6], [10.7, -2.7, 0.1], [9.8, -3.0, -1], [11.1, -2.8, 0.5]]) {
-      const path = creep(isl(x, z), [dx, -0.4, 1], 14, 0.12, { climb: -0.7, turn: 0.3, ok: (o) => o.p[0] > 8 });
+    for (const [x, z, dx] of [[10.2, -2.9, -0.6], [10.7, -2.7, 0.1], [9.8, -3.0, -1], [11.1, -2.8, 0.5], [10.4, -2.8, -0.2], [9.5, -3.1, -0.7]]) {
+      const path = creep(isl(x, z), [dx, -0.4, 1], 14 + (drip.length % 3) * 5, 0.12, { climb: -0.7, turn: 0.3, ok: (o) => o.p[0] > 8 });
       const e = path[path.length - 1]; for (let k = 1; k < 7; k++) path.push({ p: add(e.p, [dx * 0.05 * k, -0.075 * k, 0.05 * k]), n: [0, 0.5, 0.86], t: 0 });
       runner(wetStems, path, 0.008, 0.02, { age: 0.6 });
       path.forEach((o, k) => { if (k) drip.push(item({ p: add(o.p, o.n, 0.03 + Math.max(0, o.t)), n: norm(add(o.n, UP, 0.5)) }, 0.6 + r() * 0.45, { up: 0, face: [Math.cos(k * 2.5), 0, Math.sin(k * 2.5) + 0.4] })); });

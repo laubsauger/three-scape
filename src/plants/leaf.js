@@ -307,10 +307,13 @@ const swell = (gone, wide, fine) => {
 // give: how much of an animal's push the plant takes there.  tip: flutter amplitude.  drag: how much a broad blade catches the flow and turns about its stalk.
 // The current is sampled a little late higher up, so bends climb long plants as travelling waves; long blades trail behind further and beat slower.
 const LAG = 0.42;
+// A slow swell runs through each group with the current: down on the bed (whip: grass) to the right, higher up to the left. About six seconds, uneven from place to place.
+const SWELL = { beat: 1.05, x: 0.8, z: 0.35, much: 0.75, grass: 1.3 };
 /** How far a leaf yields to a touch: 0 at the foot, `soft` where it is much looser than `half`. */
 export const giveOf = (f, soft, half) => (soft * f) / (f + half);
 export const swayAt = ({ t, p, f, ph, along, size, shelter, give, tip, drag = 0, whip = 0, drift = 0, last = false }) => {
-  const beat = t.mul(size.add(0.2).max(0.31).sqrt().reciprocal().mul(0.6)), c = currentAt(p, t.sub(p.y.mul(LAG)).sub(size.min(2).mul(along).mul(0.5))).mul(shelter);
+  const beat = t.mul(size.add(0.2).max(0.31).sqrt().reciprocal().mul(0.6)), late = t.sub(p.y.mul(LAG)).sub(size.min(2).mul(along).mul(0.5)), run = late.mul(SWELL.beat).add(p.x.mul(SWELL.x).add(p.z.mul(SWELL.z)).mul(whip ? -1 : 1)).add(sin(p.x.mul(1.9).sub(p.z.mul(1.3))).mul(0.7));
+  const c = currentAt(p, late).add(vec3(sin(run), 0, cos(run.mul(0.83)).mul(0.5)).mul(U.flow.mul(whip ? SWELL.grass : SWELL.much))).mul(shelter);
   let d = c.mul(f).mul(along.mul(drag).add(1));
   d = d.add(vec3(sin(beat.mul(1.7).add(ph)), sin(beat.mul(2.3).add(ph.mul(1.7))), cos(beat.mul(1.9).add(ph))).mul(tip).mul(shelter));
   if (whip) { const w = along.mul(8.5).sub(t.mul(1.5)).add(ph); d = d.add(vec3(sin(w).mul(0.6), 0, cos(w.mul(0.83))).mul(along.mul(along)).mul(shelter).mul(whip)); }
@@ -338,8 +341,9 @@ export function perchAt(perch, u, t, out) {
   }
   f = flex[0] + (flex[4] - flex[0]) * u * u;
   const beat = (t * 0.6) / Math.sqrt(Math.max(0.31, size + 0.2)), g = f * (1 + u * drag), flutter = u * u * tip * shelter;
-  current(x, y, z, t - y * LAG - Math.min(size, 2) * u * 0.5, U.flow.value, _c);
-  const cx = _c[0] * shelter, cy = _c[1] * shelter, cz = _c[2] * shelter;
+  const late = t - y * LAG - Math.min(size, 2) * u * 0.5, run = late * SWELL.beat + x * SWELL.x + z * SWELL.z + Math.sin(x * 1.9 - z * 1.3) * 0.7, much = SWELL.much * U.flow.value;
+  current(x, y, z, late, U.flow.value, _c);
+  const cx = (_c[0] + Math.sin(run) * much) * shelter, cy = _c[1] * shelter, cz = (_c[2] + Math.cos(run * 0.83) * 0.5 * much) * shelter;
   const dx = cx * g + Math.sin(beat * 1.7 + ph) * flutter, dz = cz * g + Math.cos(beat * 1.9 + ph) * flutter;
   out.x = x + dx; out.y = y + cy * g + Math.sin(beat * 2.3 + ph * 1.7) * flutter - (dx * dx + dz * dz) * 0.45; out.z = z + dz;
   [out.x, out.y, out.z] = pressedAt([out.x, out.y, out.z], perch.room);
@@ -441,7 +445,7 @@ export function leafMaterial(o) {
   }
   c = c.mul(rim.mul(edge).add(1));
   c = mix(c, hex(o.stem ?? o.mid), stem.mul(0.9));
-  c = mix(c, mix(vec3(0.05, 0.028, 0.012), vec3(0.18, 0.13, 0.07), age), smoothstep(1.4, 1.6, auxN.w)); // roots: pale when young, then brown
+  c = mix(c, mix(vec3(0.05, 0.028, 0.012), surf ? vec3(0.33, 0.26, 0.17) : vec3(0.18, 0.13, 0.07), age), smoothstep(1.4, 1.6, auxN.w)); // roots: pale when young, then brown
   const cav = lfN.z, open = smoothstep(0.35, 0.95, cav);
   c = c.mul(cav.mul(depth).add(1 - depth)).mul(open.mul(t.mul(0.4).add(0.08)).mul(stem.oneMinus()).add(1.15)); // dark inside, bright tips
   let teeth = null;
@@ -518,8 +522,8 @@ export function leafMaterial(o) {
       leafHeld.assign(pressed(q.add(swell(gone(leafPixel), spread, fine)).toVar(), leafRoom));
       return leafHeld;
     })();
-    // Last frame's place keeps moving leaves sharp in the temporal filter. From afar the sway of one frame is a small part of a pixel.
-    opts.prevWorld = positionWorld.add(Fn(() => { const d = leafMoved.toVar(); If(leafPixel.lessThan(0.0035), () => { d.assign(at(U.time.sub(U.dt), true).d); }); return d.sub(leafMoved).mul(slack(leafHeld, leafRoom)); })());
+    // Last frame's place keeps moving leaves sharp in the temporal filter, also from afar: there it is a small part of a pixel, but the filter gathers many frames.
+    opts.prevWorld = positionWorld.add(Fn(() => { return at(U.time.sub(U.dt), true).d.sub(leafMoved).mul(slack(leafHeld, leafRoom)); })());
   }
   if (!sway) opts.position = Fn(() => { leafPixel.assign(halfPixel(positionLocal)); return pressed(positionLocal.add(swell(gone(leafPixel), spread, fine)).toVar(), leafRoom); })();
   const m = tankMaterial(opts);
