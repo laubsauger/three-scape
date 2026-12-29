@@ -1,18 +1,21 @@
 import { base, kelvinLook, rng } from './common.js';
 // The Blue Shore: a slope of pale boulders falls away into blue; a town of shells on the open sand.
-const q = rng(8), rocks = [
-  { p: [-62, 40, -14], s: [66, 64, 46], r: [12, 0, -10] }, { p: [-100, 32, 8], s: [44, 52, 42], r: [-20, 4, -8] }, { p: [-90, 63, -22], s: [48, 32, 36], r: [30, 3, 8] }, { p: [-26, 26, -20], s: [42, 42, 36], r: [-15, 0, -12] }, { p: [-58, 16, 18], s: [38, 28, 28], r: [35, 0, -10] },
-  { p: [-24, 13, 14], s: [27, 21, 22], r: [-25, 0, -8] }, { p: [2, 17, -24], s: [27, 25, 24], r: [15, 0, -10] }, { p: [-90, 12, 34], s: [28, 19, 18], r: [10, 0, -9] }, { p: [-46, 68, -28], s: [27, 22, 24], r: [-10, 6, -12] }, { p: [-3, 9.5, 5], s: [15, 12, 13], r: [40, 0, -8] },
-  { p: [92, 27, -26], s: [44, 42, 32], r: [20, 0, -10] }, { p: [60, 17, -32], s: [26, 23, 21], r: [-30, 0, -9] }, { p: [110, 14, 2], s: [22, 20, 24], r: [5, 0, -8] }, { p: [76, 10, -8], s: [15, 11, 13], r: [50, 0, -10] }, { p: [-40, 7, 34], s: [14, 9, 11], r: [70, 0, -8] },
-].map((k, i) => ({ id: `K${i}`, fill: 0.68, tone: 0.55 + 0.3 * q(), ...k }));
+// Broken blocks with worn corners, in four sizes, each lying on and against what was there before, so that black gaps stay open between them.
+const BX = [-120, -60, 0, 40, 80, 120], BZ = [45, 20, 0, -22, -45], BY = [[7, 6, 5, 4.5, 5, 6], [10, 9, 6.5, 5.5, 6, 8], [15, 13, 8, 7, 8, 12], [22, 19, 12, 10, 13, 18], [29, 25, 17, 14, 19, 25]];
+const q = rng(8), rocks = [], bedAt = (x, z) => { let i = 0, j = 0; while (i < 4 && x > BX[i + 1]) i++; while (j < 3 && z < BZ[j + 1]) j++; const u = (x - BX[i]) / (BX[i + 1] - BX[i]), v = (z - BZ[j]) / (BZ[j + 1] - BZ[j]); return (BY[j][i] * (1 - u) + BY[j][i + 1] * u) * (1 - v) + (BY[j + 1][i] * (1 - u) + BY[j + 1][i + 1] * u) * v; };
+const topAt = (x, z) => rocks.reduce((h, k) => { const d = ((x - k.p[0]) / k.s[0] * 2) ** 2 + ((z - k.p[2]) / k.s[2] * 2) ** 2; return d < 1 ? Math.max(h, k.p[1] + k.s[1] * 0.46 * Math.sqrt(1 - d)) : h; }, bedAt(x, z));
+const lay = (x, z, s, tilt, sink = 0.32) => rocks.push({ id: `K${rocks.length}`, p: [x, topAt(x, z) + s[1] * (0.5 - sink), z], s, r: [(q() - 0.5) * 180, (q() - 0.5) * tilt, (q() - 0.5) * 2 * tilt], fill: 0.72 + 0.08 * q(), tone: 0.35 + 0.45 * q() });
+lay(-78, -20, [74, 58, 44], 16, 0.2); lay(-36, -28, [46, 44, 34], 22, 0.2); lay(94, -28, [52, 46, 34], 18, 0.2); // a few huge ones
+[[-104, 10, 38], [-66, 12, 34], [-94, -26, 40], [-58, -26, 32], [-28, 0, 27], [-2, -30, 28], [64, -34, 26], [110, -4, 25], [-46, 22, 20]].forEach(([x, z, s]) => lay(x, z, [s * (0.9 + 0.5 * q()), s * (0.6 + 0.3 * q()), s * (0.65 + 0.3 * q())], 30, 0.3));
+for (let i = 0, t = 0; i < 34 && t < 600; t++) { const x = i % 4 === 3 ? 56 + 58 * q() : -114 + 122 * q() ** 0.9, z = -34 + 70 * q(), s = 7 + 9 * q() ** 1.5; if (x > -12 && x < 60 && z > -6 || z > 30 && x > -40) continue; lay(x, z, [s * (1 + 0.5 * q()), s * (0.6 + 0.35 * q()), s * (0.7 + 0.35 * q())], 40, 0.3); i++; } // many the size of a head
 export default base({
   name: 'The Blue Shore', water: 9.4, hour: 12,
   views: { near: { p: [54, 30, 165], t: [40, 21, 18], mm: 56, f: 145 } },
-  bed: { x: [-120, -60, 0, 40, 80, 120], z: [45, 20, 0, -22, -45], y: [[7, 6, 5, 4.5, 5, 6], [10, 9, 6.5, 5.5, 6, 8], [15, 13, 8, 7, 8, 12], [22, 19, 12, 10, 13, 18], [29, 25, 17, 14, 19, 25]] },
-  path: [[-119, 0, 70], [119, 0, 70]], rocks, crisp: 0.12, round: 0.86, worn: 0.45, sand: true, rubble: 340, litter: 0, leaves: 0.5, floaters: 0, pearls: 0, stoneTint: [1.75, 1.6, 1.35],
+  bed: { x: BX, z: BZ, y: BY },
+  path: [[-119, 0, 70], [119, 0, 70]], rocks, crisp: 0.5, round: 0.3, worn: 0.6, sand: true, rubble: 620, litter: 0, leaves: 0.5, floaters: 0, pearls: 0, stoneTint: [1.75, 1.6, 1.35],
   epi: { anub: 0, buce: 0, bolb: 0, wood: 0, stone: 0, tufts: 0, sprigs: 0 }, noEpi: true,
-  chemistry: { absorb: [0.08, 0.016, 0.005], scatter: 0.0035, haze: [0.045, 0.24, 0.6] },
-  look: kelvinLook(-0.5, 1.35, (U) => { U.halo.value = 0.35; U.godray.value = 1.25; U.backPool.value.setRGB(0.012, 0.075, 0.15); U.backAt.value.set(4.5, 6.6, 0); U.backReach.value.set(7, 2.2, 0); U.backWash.value.setRGB(0.004, 0.035, 0.1); }),
+  chemistry: { absorb: [0.08, 0.016, 0.005], scatter: 0.0035, haze: [0.1, 0.27, 0.42] },
+  look: kelvinLook(-0.5, 1.35, (U) => { U.halo.value = 0.35; U.godray.value = 1.25; U.backPool.value.setRGB(0.05, 0.13, 0.15); U.backAt.value.set(4.5, 6.6, 0); U.backReach.value.set(7, 2.2, 0); U.backWash.value.setRGB(0.004, 0.035, 0.1); }),
   rig: { lamps: [
     { x: 9, z: -4, power: 3.4, aim: [3.6, 0.5, 1.4], cone: [8, 22] }, // one sun, on the town of shells
     { x: -11, z: -4, power: 1.5, aim: [-5.5, 5, 0.5], cone: [9, 24], tint: [0.96, 1, 1.04] }, // skims the boulder tops
@@ -24,8 +27,8 @@ export default base({
     for (let i = 0; i <= N; i++) { const t = i / N, a = t * turns * 6.283, g = Math.exp(-(1 - t) * 3.0), R = 0.5 * g, tube = 0.46 * g, h = 1.05 * (1 - g); for (let j = 0; j <= M; j++) { const b = (j / M) * 6.283, d = R + Math.cos(b) * tube; pos.push(Math.cos(a) * d, h + Math.sin(b) * tube * 1.05, Math.sin(a) * d); uv.push(t, j / M); if (i < N && j < M) { const k = i * (M + 1) + j; idx.push(k, k + M + 1, k + 1, k + 1, k + M + 1, k + M + 2); } } }
     const g = new BufferGeometry(); g.setAttribute('position', new BufferAttribute(new Float32Array(pos), 3)); g.setAttribute('uv', new BufferAttribute(new Float32Array(uv), 2)); g.setIndex(idx); g.computeVertexNormals();
     const s = T.attribute('iSeed', 'vec4'), u = T.uv(), band = T.sin(u.y.mul(19)).mul(0.5).add(0.5).mul(T.sin(u.x.mul(400)).mul(0.15).add(0.85));
-    const mat = tankMaterial({ name: 'shells', color: T.mix(T.mix(T.color(0xb9a68a), T.color(0xe8dfcf), s.x), T.color(0x7d5c42), band.mul(s.y).mul(0.55)), roughness: T.float(0.55) }), ms = [];
-    for (let i = 0, t = 0; i < 95 && t < 4000; t++) { const c = r() < 0.75 ? [4.2, 2.0, 3.1, 1.3] : [-0.6, 3.2, 1.6, 0.8], x = c[0] + (r() + r() - 1) * c[2], z = Math.min(4.2, c[1] + (r() + r() - 1) * c[3]), y = world.ground.bed(x, z); if (world.solid(x, y + 0.1, z) < 0.15) continue; const k = 0.17 + r() * 0.13; ms.push(new Matrix4().compose(new Vector3(x, y + k * 0.32, z), new Quaternion().setFromEuler(new Euler(1.2 + r() * 0.8, r() * 6.28, (r() - 0.5) * 0.8)), new Vector3(k, k, k))); i++; }
+    const mat = tankMaterial({ name: 'shells', color: T.mix(T.mix(T.color(0x5a4630), T.mix(T.color(0x8a7252), T.color(0xd8ccb6), T.smoothstep(0.8, 0.95, s.x)), T.smoothstep(0.1, 0.9, s.x)), T.color(0x3a2a1c), band.mul(s.y).mul(0.55)), roughness: T.float(0.55) }), ms = [];
+    for (let i = 0, t = 0; i < 210 && t < 9000; t++) { const c = r() < 0.75 ? [3.6, 2.0, 2.3, 1.3] : [-0.4, 3.2, 1.4, 0.8], x = c[0] + (r() + r() - 1) * c[2], z = Math.min(4.2, c[1] + (r() + r() - 1) * c[3]), y = world.ground.bed(x, z); if (world.solid(x, y + 0.1, z) < 0.1) continue; const k = 0.17 + r() * 0.13; ms.push(new Matrix4().compose(new Vector3(x, y + k * (0.05 + 0.3 * r()), z), new Quaternion().setFromEuler(new Euler(1.2 + r() * 0.8, r() * 6.28, (r() - 0.5) * 0.8)), new Vector3(k, k, k))); i++; }
     world.place(world.instances(g, mat, ms, null, 3), 'wet'); world.shells = ms;
   },
   // Tanganyika: sardine cichlids stream past in open water, shell dwellers each keep to their snail shell, a pair of Julidochromis has the cleft in the rocks.

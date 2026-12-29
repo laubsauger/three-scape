@@ -6,7 +6,7 @@ const tree = (id, x, z, r, h, n, reach, seed, lean, top, k) => {
   const q = rng(seed), T = (t) => [x + lean * top * t + Math.sin(t * 4 + seed) * r * 0.8, h - 4 + (top + 4) * t, z - 7 * t];
   wood.push({ id: `${id}T`, gnarl: 0.75, pts: [[...T(0), r * 0.92], [...T(0.22), r], [...T(0.5), r * 0.84], [...T(0.78), r * 0.62], [...T(1), r * 0.4]] });
   for (let i = 0; i < n; i++) {
-    const a = (i / n) * 6.283 + q() * 0.6, l = reach * (0.45 + q() * 0.75), c = Math.cos(a), s = Math.sin(a) * 0.62, y0 = h + (q() - 0.3) * 26 * k, rr = r * (0.24 + q() * 0.16), X = (t) => cl(x + lean * (y0 - h) + c * l * t, 117), Z = (t) => cl(z + s * l * t, 43), b = 0.62 + q() * 0.2;
+    const a = (i / n) * 6.283 + q() * 0.6, l = reach * (0.45 + q() * 0.75), c = Math.cos(a), s = Math.sin(a) * 0.62, y0 = h + (q() - 0.36) * 44 * k, rr = r * (0.17 + q() * 0.13), X = (t) => cl(x + lean * (y0 - h) + c * l * t, 117), Z = (t) => cl(z + s * l * t, 43), b = 0.62 + q() * 0.2;
     wood.push({ id: `${id}S${i}`, gnarl: 0.7, wander: 0.5, pts: [[X(0), y0, Z(0), rr * 1.15], [X(0.32), y0 + 2 * k, Z(0.32), rr], [X(b), y0 * 0.72, Z(b), rr * 0.8], [X(0.93), y0 * 0.36, Z(0.93), rr * 0.66], [X(1), -2, Z(1), rr * 0.6]] });
     for (let j = 0, m = 1 + (q() * 2.6 | 0); j < m; j++) { const u = 0.35 + 0.5 * q(), e = u + 0.18 + 0.3 * q(), dz = (q() - 0.5) * 26 * k, y1 = y0 * (u < b ? 0.98 - 0.26 * (u / b) ** 2 : 0.6), w = rr * (0.3 + 0.35 * q());
       wood.push({ id: `${id}U${i}${j}`, solo: true, gnarl: 0.7, wander: 0.5, pts: [[X(u), y1, Z(u), w], [X((u + e) / 2), y1 * 0.97, cl(Z((u + e) / 2) + dz * 0.5, 43), w * 0.95], [X(e), y1 * 0.55, cl(Z(e) + dz, 43), w * 0.85], [X(e + 0.05), -2, cl(Z(e) + dz * 1.1, 43), w * 0.75]] }); }
@@ -17,7 +17,7 @@ const tree = (id, x, z, r, h, n, reach, seed, lean, top, k) => {
     crowns.push([e[0], e[1] + 1, e[2], (12 + 7 * q()) * (0.45 + 0.55 * k), k], [(p[0] + 2 * e[0]) / 3, (p[1] + 2 * e[1]) / 3 + 5 * k, (p[2] + 2 * e[2]) / 3 + 4, (9 + 5 * q()) * (0.45 + 0.55 * k), k]); }
   if (k > 0.8) for (let i = 0; i < 9; i++) { const u = 10 + 38 * q(), s = i % 2 ? 1 : -1, y = h + 34 + 22 * q(), z1 = cl(z + (q() - 0.5) * 34, 40); wood.push({ id: `${id}H${i}`, solo: true, gnarl: 0.5, wander: 0.4, pts: [[x + s * u, y, z1, 0.55], [x + s * u + 1.5, y * 0.75, z1 + 1, 0.6], [x + s * u + 0.5, 44 + 14 * q(), z1 + 2, 0.75]] }); }
 };
-tree('A', -34, -6, 7, 63, 15, 60, 5, 0.1, 84, 1); tree('B', 66, -26, 3.4, 53, 10, 30, 9, -0.12, 62, 0.62); tree('C', -101, -33, 2.4, 63, 7, 18, 12, 0.08, 46, 0.42); tree('D', 22, -41, 1.5, 47, 6, 12, 14, 0.05, 34, 0.27); tree('E', 104, -40, 1.7, 59, 6, 12, 17, -0.05, 36, 0.3);
+tree('A', -34, -6, 5.2, 63, 34, 60, 5, 0.1, 84, 1); tree('B', 66, -26, 2.9, 53, 20, 32, 9, -0.12, 62, 0.62); tree('C', -101, -33, 2.2, 63, 12, 20, 12, 0.08, 46, 0.42); tree('D', 22, -41, 1.5, 47, 9, 13, 14, 0.05, 34, 0.27); tree('E', 104, -40, 1.7, 59, 9, 13, 17, -0.05, 36, 0.3);
 export default base({
   name: 'Low Tide', water: 4.4, hour: 17.2, shore: true,
   views: { near: { p: [40, 46, 200], t: [36, 38, 15], mm: 56, f: 175 }, mud: { p: [-66, 68, 118], t: [-73, 50, -4], mm: 62, f: 122 } },
@@ -25,32 +25,29 @@ export default base({
   path: [[118, 45, 24], [70, 38, 26], [20, 30, 20], [-20, 40, 14]],
   rocks: [], wood, rubble: 0, litter: 120, leaves: 1, floaters: 0, pearls: 0, woodTint: [0.86, 0.78, 0.7], bark: 2,
   epi: { anub: 0, buce: 0, bolb: 0, wood: 0, stone: 0, tufts: 0, sprigs: 0 }, noEpi: true,
-  chemistry: { absorb: [0.02, 0.012, 0.03], scatter: 0.0026, haze: [0.26, 0.32, 0.17] },
-  look: kelvinLook(0.35, 1.3, (U) => { U.halo.value = 0.4; U.mist.value = 0.00035; U.godray.value = 1.5; U.backPool.value.setRGB(0.17, 0.078, 0.022); U.backAt.value.set(-3.5, 5.4, 0); U.backReach.value.set(12, 4.2, 0); }),
+  chemistry: { absorb: [0.05, 0.014, 0.03], scatter: 0.0036, haze: [0.2, 0.3, 0.2] },
+  look: kelvinLook(0.35, 1.3, (U) => { U.halo.value = 0.4; U.mist.value = 0.00035; U.godray.value = 1.5; U.backPool.value.setRGB(0.17, 0.12, 0.06); U.backAt.value.set(-3.5, 5.4, 0); U.backReach.value.set(12, 4.2, 0); }),
   rig: { lamps: [
     { x: -17, z: -7, power: 3.6, aim: [0, 3.6, 1], cone: [17, 34], tint: [1.25, 0.92, 0.55] }, // the low sun, behind the leaves
     { x: 9, z: 5, power: 0.75, aim: [1, 3, 0], cone: [20, 40], tint: [1.0, 0.98, 0.95] },
     { x: 13, z: -6, power: 0.9, aim: [6, 3, 0], cone: [12, 30], tint: [1.2, 0.9, 0.6] }] },
-  plant(k) { // a little sea grass on the sand
-    const { sow, plant, seeds, drift, step, S, placeMatrix, rng, box } = k, r = rng(6);
-    plant('hairgrass', [0.5, 0.7, 0.9].flatMap((h, i) => [S.makeHairgrass(200 + i, h, 9, 0.2)]), S.MAT.hairgrass(), sow(box, 0.17, 2, (x, z) => step(0.02, 0.2, drift(x + 3, z, 1.1)) * step(0.2, 1.5, x) * step(-0.4, 1.0, z) * 0.75).map((p) => ({ m: placeMatrix([p.x, p.y, p.z], [(r() - 0.5) * 0.4 - 0.2, 1, (r() - 0.5) * 0.4], r() * 6.28, 0.8 + r() * 0.5), v: (r() * 3) | 0, s: seeds(r, 0.4) })), { shadow: false, mirror: () => false });
-  },
+  plant() {},
   twigs({ twig, r, ground, Vector3 }) { // breathing roots stand in fields, dense near the trees
     for (let i = 0, t = 0; i < 420 && t < 9000; t++) { const x = (r() * 2 - 1) * 11.6, z = (r() * 2 - 1) * 4.2, y = ground.bed(x, z), f = Math.sin(x * 1.3) + Math.cos(z * 1.7 + x) + (x < 1 ? 0.5 : 0); if (y < 1.1 || f < 0.35 + 0.8 * r()) continue; twig(new Vector3(x, y - 0.12, z), new Vector3((r() - 0.5) * 0.25, 1, (r() - 0.5) * 0.25), 0.25 + r() * 0.6, 0.022 + r() * 0.022, { kink: 0.1, step: 0.12, flare: 0.3 }); i++; }
   },
   async dry(world) {
     const P = await import('./parts.js'), E = await import('../plants/em_plants.js'), { plantMaterial } = await import('../plants/em_mat.js'), { placeMatrix } = await import('../plants/leaf.js'), r = rng(77), g = world.ground, { Matrix4: M4, Vector3: V, Quaternion: Q, hex } = P, UP = new V(0, 1, 0);
     const mat = plantMaterial({ name: 'mangrove', dark: 0x1c3a1a, mid: 0x3a6428, light: 0x5c8434, young: 0x94a446, old: 0xb08a2c, back: 0x9aa860, stem: 0x7a4a30, trans: 0.75, rough: 0.42, vein: 'pinnate', veinN: 9, veinTint: 0x93a65a, veinAmt: 0.2, wax: 0.08 });
-    const vs = [0, 1, 2, 3].map(() => E.rosette(r, { leaves: 8, petiole: 0.07, len: 0.36, w: 0.085, prof: 'ovate', ruf: 0.02, fold: 0.2, rise: 1.2, droop: 0.3, creep: 0.1, stem: 0.008 })), items = [[], [], [], []], pods = [];
+    const vs = [0, 1, 2, 3].map(() => E.rosette(r, { leaves: 8, petiole: 0.07, len: 0.36, w: 0.085, prof: 'ovate', ruf: 0.02, fold: 0.2, rise: 1.0, droop: 0.8, creep: 0.1, stem: 0.008 })), items = [[], [], [], []], pods = [];
     for (const [X, Y, Z, R0, k] of crowns) { const cx = X / 10, cy = Y / 10, cz = Z / 10, R = R0 / 10, sc = 0.55 + 0.45 * k, n = Math.round(46 * (R / sc) ** 1.6 / 1.6);
-      for (let i = 0; i < n; i++) { const a = r() * 6.28, b = Math.acos(1 - 1.7 * r()), q = R * (0.35 + 0.65 * Math.sqrt(r())), d = [Math.sin(b) * Math.cos(a), Math.cos(b) * 0.42, Math.sin(b) * Math.sin(a) * 0.8], p = [cx + d[0] * q, cy + d[1] * q, cz + d[2] * q]; if (Math.abs(p[2]) > 4.25 || Math.abs(p[0]) > 11.7) continue; items[(r() * 4) | 0].push(placeMatrix(p, [d[0] * 0.8, 0.8 + d[1], d[2] * 0.8 + 0.1], r() * 6.28, sc * (0.75 + r() * 0.5))); if (i % 4 === 0) world.occ.splat(...p, 0.35, 0.16, [0.09, 0.16, 0.03]); }
+      for (let i = 0; i < n; i++) { const a = r() * 6.28, b = Math.acos(1 - 1.7 * r()), q = R * (0.35 + 0.65 * Math.sqrt(r())), d = [Math.sin(b) * Math.cos(a), Math.cos(b) * 0.85, Math.sin(b) * Math.sin(a) * 0.8], p = [cx + d[0] * q, cy + d[1] * q - 0.25 * q * q, cz + d[2] * q]; if (p[1] < 5.35 + 0.12 * r() || Math.abs(p[2]) > 4.25 || Math.abs(p[0]) > 11.7) continue; items[(r() * 4) | 0].push(placeMatrix(p, [d[0] * 0.8, 0.8 + d[1], d[2] * 0.8 + 0.1], r() * 6.28, sc * (0.75 + r() * 0.5))); if (i % 4 === 0) world.occ.splat(...p, 0.35, 0.16, [0.09, 0.16, 0.03]); }
       if (k > 0.5) for (let i = 0; i < 3; i++) if (r() < 0.6) pods.push(new M4().compose(new V(cx + (r() - 0.5) * R, cy - 0.12, cz + (r() - 0.5) * R), new Q().setFromAxisAngle(new V(1, 0, 0), (r() - 0.5) * 0.2), new V(1, 0.7 + r() * 0.6, 1).multiplyScalar(sc))); }
     for (let i = 0, t = 0; i < 60 && t < 2000; t++) { const x = (r() * 2 - 1) * 11.3, z = (r() * 2 - 1) * 4, y = g.bed(x, z); if (y < 3.7 || world.solid(x, y + 0.2, z) < 0.12) continue; items[i % 4].push(placeMatrix([x, y + 0.02, z], [0.1, 1, 0.15], r() * 6.28, 0.5 + r() * 0.6)); i++; } // seedlings
     vs.forEach((v, i) => world.place(world.instances(v, mat, items[i], null, 40 + i), 'both'));
     const wet = (n, o) => P.painted(n, { rough: 0.32, spec: 0.7, ...o });
     world.place(world.instances(P.tube([[0, 0, 0, 0.012], [0, -0.1, 0, 0.03], [0, -0.2, 0, 0.022], [0.01, -0.55, 0, 0.034], [0.03, -0.95, 0, 0.026], [0.04, -1.12, 0, 0.005]], 7, (s) => (s < 0.4 ? hex(0x5a3a24) : hex(0x6d8238))), wet('pods'), pods, null, 3), 'both');
     // Fallen leaves, yellow first
-    P.fall(world, { count: 260, variants: ['ovate', 'broad', 'ovate'].map((s) => P.deadLeaf(s, r, { curl: 0.6, n: 8, m: 4 })), material: P.litterMaterial([0x3a2412, 0x7a4a1a, 0xb8862a, 0xc9a640], 'mangroveLitter'), seed: 8, size: (q) => 0.24 + 0.2 * q(), where: 'both', density: (x, z) => 0.05 + 0.6 * P.ss(1, 0.1, world.solid(x, g.bed(x, z) + 0.2, z)) });
+    P.fall(world, { count: 260, variants: ['ovate', 'broad', 'ovate'].map((s) => P.deadLeaf(s, r, { curl: 0.6, n: 8, m: 4 })), material: P.litterMaterial([0x2a2018, 0x4a3622, 0x7a5a2c, 0xc9a640], 'mangroveLitter'), seed: 8, size: (q) => 0.24 + 0.2 * q(), where: 'both', density: (x, z) => 0.05 + 0.6 * P.ss(1, 0.1, world.solid(x, g.bed(x, z) + 0.2, z)) });
     // Oysters and barnacles hold on where the tide comes and goes
     const shell = (s) => { const q = P.rng(s), rim = [], hub = []; for (let i = 0; i <= 12; i++) { const a = (i / 12) * 6.283, k = 0.85 + 0.35 * Math.sin(a * 3 + s) * 0.4 + q() * 0.12; rim.push([Math.cos(a) * k * 1.25, 0.12 + 0.35 * q(), Math.sin(a) * k * 0.8]); hub.push([0.2, 0.55, 0]); } rim[12] = rim[0]; return P.sheet(hub, rim, (u, t) => (t > 0.8 ? hex(0xb4ab98) : hex(t > 0.5 ? 0x8d8676 : 0x6a6456)), 4); };
     const band = (p, n) => p.y > 2.5 && p.y < 5.3 && n.y < 0.75 && Math.abs(p.z) < 4.3;
