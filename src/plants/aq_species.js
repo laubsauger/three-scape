@@ -62,7 +62,7 @@ const smallLeaf = (L, W, shape, o = {}) => (f, at, D, R, i) => {
   const ang = lerp(o.low ?? 1.65, 0.45, clamp(i.top)) + (i.r() - 0.5) * 0.35;
   const dir = outward(D, R, i.top > 1.1 ? 0.22 : ang);
   f.blade({ at, dir, up: V.add(D, R, -0.2), L: L * k, W: W * k, shape, nx: i.r() < 0.5 ? 2 : 1, ny: o.ny || 3, fold: 0.22, curl: (o.curl ?? 0.5) * (1 - clamp(i.top)) + (i.top > 0.8 ? -0.2 : 0),
-    twist: (i.r() - 0.5) * 0.7, bend: (i.r() - 0.5) * 0.3, age: i.age, rnd: i.rnd, ao: [i.ao * 0.75, i.ao], flex: [i.flex, i.flex + 0.004], round: o.round, far: i.ao > 0.45 || i.rnd < 0.35 ? 1 : 0 });
+    twist: (i.r() - 0.5) * 0.7, bend: (i.r() - 0.5) * 0.3, age: i.age, rnd: i.rnd, ao: [i.ao * 0.75, i.ao], flex: [i.flex, i.flex + 0.004], round: o.round, far: i.ao > 0.45 || i.rnd < 0.25 ? 1 : 0 });
 };
 export const makeRotala = (seed, H, o = {}) => stemPlant({ seed, H, node: 0.079, whorl: 2, r: 0.0075, lean: 0.14, wander: 0.07, strip: 0.28, shoots: 2.4, flex: 0.02 + H * H * 0.013,
   leaf: smallLeaf(0.195, 0.056, SHAPE.lance(0.55, 0.9)), ...o });
@@ -93,7 +93,7 @@ export const makeMist = (seed, H) => stemPlant({ seed, H, node: 0.08, whorl: 5, 
 /** Carpet edge pressed flat against the pane: runners and pale roots creep down from the origin. Lies in the xy plane, seen from +z. */
 export function makeSpill(seed, { runners = 3, drop = 0.24, wide = 0.2, roots = 3, straps = 0, rise = 0.07 } = {}) {
   const f = new Foliage(), r = rng(seed), Z = [0, 0, 1], z = () => (r() - 0.5) * 0.003;
-  const flat = (p, a, L, W, o = {}) => f.blade({ at: [p[0], p[1], z()], dir: [Math.sin(a), Math.cos(a), 0], up: Z, L, W, shape: SHAPE.round, round: true, nx: 2, ny: 3, fold: 0, age: 0.15 + r() * r() * 0.8, rnd: r(), ao: [clamp(0.75 + p[1] * 2.2) * 0.7, clamp(0.85 + p[1] * 2.2)], ...o });
+  const flat = (p, a, L, W, o = {}) => f.blade({ at: [p[0], p[1], z()], dir: [Math.sin(a), Math.cos(a), 0], up: Z, L, W, shape: SHAPE.round, round: true, nx: 1, ny: 3, fold: 0, far: r() < 0.6 ? 1 : 0, age: 0.15 + r() * r() * 0.8, rnd: r(), ao: [clamp(0.75 + p[1] * 2.2) * 0.7, clamp(0.85 + p[1] * 2.2)], ...o });
   const creep = (p, a, n, step, r0, leafy) => {
     const pts = [p];
     for (let i = 0; i < n; i++) {
@@ -128,7 +128,7 @@ export function makeMonteCarlo(seed) {
       yaw += 1.57 + (r() - 0.5) * 0.4;
       if (!depth && r() < 0.6) shoot(p, [(r() - 0.5) * 0.9, 1, (r() - 0.5) * 0.9], 1 + Math.floor(r() * 3), 1);
     }
-    f.tube({ pts, r0: 0.004, r1: 0.003, sides: 3, ao: [0.4, 0.8], age: 0.5 });
+    f.tube({ pts, r0: 0.004, r1: 0.003, sides: 3, ao: [0.4, 0.8], age: 0.5, far: 0 });
   };
   const a = r() * 6.28; shoot([Math.cos(a) * -0.08, 0.01, Math.sin(a) * -0.08], [Math.cos(a), 0.12, Math.sin(a)], 4, 0);
   return f;
@@ -140,7 +140,7 @@ export function makeHairgrass(seed, H, count, spread) {
     const a = r() * 6.28, d = Math.sqrt(r()) * spread, L = H * (0.45 + r() * 0.65), out = 0.12 + r() * 0.5 * (0.4 + d / spread);
     const yaw = a + (r() - 0.5) * 1.6, dir = V.norm([Math.cos(yaw) * out, 1, Math.sin(yaw) * out]);
     const up = V.norm([-Math.cos(yaw), out, -Math.sin(yaw)]);
-    f.blade({ at: [Math.cos(a) * d, -0.03, Math.sin(a) * d], dir, up, L, W: 0.0062 + r() * 0.0028, shape: (t) => Math.min(1, (1 - t) * 2.4), nx: 1, ny: 3, far: i % 4 ? 1 : 0, curl: 0.15 + r() * r() * 1.3, curlPow: 1.8,
+    f.blade({ at: [Math.cos(a) * d, -0.03, Math.sin(a) * d], dir, up, L, W: 0.0062 + r() * 0.0028, shape: (t) => Math.min(1, (1 - t) * 2.4), nx: 1, ny: 3, far: i % 3 ? 1 : 0, curl: 0.15 + r() * r() * 1.3, curlPow: 1.8,
       bend: (r() - 0.5) * 0.5, age: r() < 0.05 ? 0 : 0.3 + r() * 0.65, rnd: r(), ao: [0.22, 1], flex: [0, L * L * 0.12] });
   }
   return f;
@@ -308,7 +308,7 @@ export const MAT = {
   rotala: () => leafMaterial({ name: 'rotala', old: 0x4a5a26, mid: 0x55782a, young: 0x729430, back: 0x5f7f38, stem: 0x8f8a45, veinAmount: 0.25, trans: 0.5, damage: 0.03, depth: 0.8, blister: 0.0012, algae: 0.3, edge: 0.12 }),
   coral: () => leafMaterial({ name: 'coralRotala', old: 0x55682c, mid: 0xb8702f, young: 0xb5301f, back: 0xb06a4c, stem: 0xa0503c, veinAmount: 0.25, trans: 0.42, damage: 0.03, depth: 0.75, blister: 0.0012, algae: 0.3, edge: 0.12 }),
   pogostemon: () => leafMaterial({ name: 'pogostemon', old: 0x586a30, mid: 0x6f9c3e, young: 0x9dbb58, back: 0x9dbb70, stem: 0x9aa65a, veinAmount: 0.2, trans: 0.55, damage: 0.02, depth: 0.75, algae: 0, edge: 0.1 }),
-  limnophila: () => leafMaterial({ name: 'limnophila', old: 0x4d6b2c, mid: 0x62a03a, young: 0x8bbb48, back: 0x8cb865, stem: 0x87a050, veinAmount: 0, trans: 0.42, damage: 0, depth: 0.75, algae: 0, edge: 0.1 }),
+  limnophila: () => leafMaterial({ name: 'limnophila', old: 0x4d6b2c, mid: 0x55873a, young: 0x7a9f48, back: 0x7f9f60, stem: 0x87a050, veinAmount: 0, trans: 0.42, damage: 0, depth: 0.75, algae: 0, edge: 0.1 }),
   mist: () => leafMaterial({ name: 'mist', old: 0x5b7350, mid: 0x7fa374, young: 0xa9c48c, back: 0x9ab890, stem: 0x8f9a72, veinAmount: 0, trans: 0.42, damage: 0, depth: 0.5, algae: 0, edge: 0, vary: 0.25 }),
   spill: () => leafMaterial({ name: 'spill', old: 0x3b5220, mid: 0x4a7228, young: 0x7a9f42, back: 0x6f9440, stem: 0xa59472, veinAmount: 0.2, trans: 0.3, sway: null, damage: 0.03, algae: 0, edge: 0, depth: 0.75, vary: 0.5 }),
   staurogyne: () => leafMaterial({ name: 'staurogyne', old: 0x47602a, mid: 0x4f8a35, young: 0x8fbc4c, back: 0x8fae6c, stem: 0x7a8a48, veins: 5, veinAmount: 0.25, trans: 0.4, damage: 0.04, depth: 0.7, blister: 0.003 }),

@@ -4,7 +4,7 @@ import { vec3, vec4, float, exp, dot, normalize, sqrt, pow, mix, positionViewDir
 
 const bell = (x, c, w) => exp(x.sub(c).div(w).pow2().negate());
 /** Linear RGB of a narrow band of light, l in nm. */
-export const spectrum = (l) => vec3(bell(l, 618, 48).add(bell(l, 418, 26).mul(0.3)), bell(l, 538, 46).mul(0.66), bell(l, 458, 36));
+export const spectrum = (l) => vec3(bell(l, 618, 48).add(bell(l, 418, 26).mul(0.17)), bell(l, 538, 46).mul(0.66), bell(l, 458, 36));
 
 /**
  * n: mean plate normal, gp: wavelength at normal incidence (nm), colour purity, soft lobe, sparkle. V and L point away from the surface,

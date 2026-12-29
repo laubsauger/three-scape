@@ -1,5 +1,5 @@
 // Exercises the real page the way a visitor would and reports what broke.
-// node scripts/uitest.mjs [query]   exit code 1 when something failed
+// scripts/gpu.sh node scripts/uitest.mjs [query]   exit code 1 when something failed
 import { chromium } from 'playwright-core';
 import { mkdirSync } from 'node:fs';
 mkdirSync('shots/ui', { recursive: true });

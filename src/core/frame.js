@@ -139,12 +139,12 @@ export function createFrame({ renderer, scene, camera, tier, water, lights, cull
     const k = mix(a, 1, smoothstep(0.4, 2.2, l).mul(0.7));
     // The void is not quite empty: a dim halo stays behind the tank from every side, so dark leaves keep an outline.
     const ray = normalize(worldAt(screenUV, 0.5).sub(uCam));
-    const axis = normalize(vec3(2.8, 4, -6).sub(uCam));
+    const axis = normalize(vec3(0, 5, 0).sub(uCam));
     const away = smoothstep(4, 20, length(uCam));
     const off = float(1).sub(dot(ray, axis)).mul(length(uCam).pow(2)).mul(0.0085);
     const halo = exp(off.mul(-1.15)).mul(away).add(float(1).sub(away).mul(0.35)).mul(U.halo);
     const glowTint = U.keyColor.mul(0.35).add(U.skyColor.mul(1.5)).add(U.winColor.mul(0.2)).toVar();
-    const bg = mix(vec3(luminance(glowTint)), glowTint, 0.35).mul(vec3(0.0022, 0.0034, 0.0036)).mul(halo.mul(0.55).add(exp(off.mul(-4.2)).mul(away).mul(1.3)));
+    const bg = mix(vec3(luminance(glowTint)), glowTint, 0.6).mul(vec3(0.0030, 0.0028, 0.0026)).mul(halo.mul(0.55).add(exp(off.mul(-4.2)).mul(away).mul(1.3)));
     return vec4(c.rgb.mul(k).add(blurVol()).add(bg.mul(step(0.99999, tDepth.sample(screenUV).level(0).x))), 1);
   })(), { depthWrite: true, depthTest: true });
   resolveQuad.material.depthNode = tDepth.sample(screenUV).level(0).x;

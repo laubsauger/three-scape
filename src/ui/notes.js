@@ -90,7 +90,7 @@ const KINDS = {
     return out;
   },
   // The room everything rings in: a long hall whose highs fall away early. Unit energy, so the send level is the wet level.
-  hall({ len = 7 }, sr, rand) {
+  hall({ len = 5.2 }, sr, rand) {
     const out = buffer(len, sr), n = out[0].length, pre = Math.floor(0.028 * sr);
     for (const d of out) {
       let a = 0, b = 0, sum = 0, mean = 0;

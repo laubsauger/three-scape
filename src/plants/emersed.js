@@ -201,7 +201,7 @@ export async function buildEmersed(world) {
   for (const [g, where] of coats) world.place(world.instances(g, coatMat, [flat], [[0, 0, 0, 0]]), where, { mirror: false });
   // Every other shell is drawn near the camera only.
   for (const [half, where] of coats) for (const odd of [0, 1]) {
-    const g = half.clone(); if (odd) g.userData = { short: [0, 0, 0] };
+    const g = half.clone(); if (odd) g.userData = { short: [0, 0, 0], shortAt: 0.005 };
     const at = Array.from({ length: shells }, (_, i) => i + 1).filter((i) => i % 2 === odd);
     world.place(world.instances(g, coatMat, at.map(() => flat), at.map((i) => [i / shells, 0, 0, 0])), where, { mirror: false, shadow: false });
   }
@@ -308,7 +308,7 @@ export async function buildEmersed(world) {
   for (const q of penny) if (r() < 0.4) world.occ.splat(q.p[0], q.p[1] + 0.35, q.p[2], 0.3, 0.12, [0.1, 0.24, 0.05]);
 
   const buceMat = plantMaterial({ name: 'buce', wax: 0.3, gain: 0.66, dark: 0x293d22, mid: 0x3b552e, light: 0x577039, young: 0x7a6a3c, old: 0x4a4a22, back: 0x6a7f58, stem: 0x6b4a38, trans: 0.3, rough: 0.42, gloss: 0.7, vein: 'pinnate', veinN: 8, veinAmt: 0.22, relief: 0.16, parts: { 2: 0xd9c9c0, 3: 0xe6d9a0 }, wetScale: 7 });
-  const buce = [P.rosette(r, { leaves: 13, petiole: 0.2, len: 0.42, w: 0.072, ruf: 0.2, rufN: 3, ny: 11, nx: 2, flower: 1 }), P.rosette(r, { leaves: 11, petiole: 0.17, len: 0.36, w: 0.085, ruf: 0.18, ny: 10, nx: 2, prof: 'ovate' })];
+  const buce = [P.rosette(r, { leaves: 13, petiole: 0.2, len: 0.42, w: 0.072, ruf: 0.2, rufN: 3, ny: 12, nx: 4, flower: 1 }), P.rosette(r, { leaves: 11, petiole: 0.17, len: 0.36, w: 0.085, ruf: 0.18, ny: 11, nx: 4, prof: 'ovate' })];
   put(buce, buceMat, [
     ...[[-9.4, 7, 0.4], [-9.0, 6.9, 0.7], [-8.6, 7, 0.2], [-10.3, 7, 0.9], [-10.6, 6.9, 1.2], [-6.4, 7.3, -0.8], [-6.0, 7.2, -0.6], [-5.6, 7.2, -1.2], [-7.0, 7.1, -1.0], [-4.3, 7, -3.0], [-9.9, 7, 0.6], [-6.7, 7.3, -1.4]].map((q) => item(spot(...q, ['R'], 0.1), 0.6 + r() * 0.6, { up: 0.45 })),
     ...[[-7.9, -0.55], [-6.6, -1.35], [-10.8, 0.45]].map(([x, z]) => item(land(x, z), 0.8 + r() * 0.4, { up: 0.6 })),

@@ -6,12 +6,13 @@ import { icon } from './icons.js';
 
 const $ = (s) => document.querySelector(s), all = (s) => document.querySelectorAll(s), cls = document.body.classList;
 const VIEWS = ['hero', 'crossing', 'inside', 'split', 'high', 'macro', 'left'];
-const DEFAULTS = { sound: true, music: 0.8, water: 0.8, warmth: 0, level: 1, table: true, fixture: true, dof: false };
+const DEFAULTS = { sound: false, music: 0.8, water: 0.8, warmth: 0, level: 1, table: false, fixture: false, dof: false };
+const SOUND = false; // silent until there are recordings worth hearing
 // Storage may be closed (private windows); then choices last for this visit.
 const load = (k) => { try { return JSON.parse(localStorage.getItem(k)) ?? {}; } catch { return {}; } }, store = (where, k, v) => { try { window[where].setItem(k, v); } catch { /* see above */ } }, recall = (where, k) => { try { return window[where].getItem(k); } catch { return null; } };
 
 export function createUI({ rig, world, lights, camera, canvas, sound, tierName, frame }) {
-  const set = { ...DEFAULTS, ...load('dioSet') }, keep = () => store('localStorage', 'dioSet', JSON.stringify(set));
+  const set = { ...DEFAULTS, ...load('dioLook') }, keep = () => store('localStorage', 'dioLook', JSON.stringify(set));
   const eye = () => frame ?? window.__dio?.frame, coarse = matchMedia('(pointer: coarse)');
   let link = recall('localStorage', 'dioLink') === 'lapse' ? 'lapse' : 'clock', hour = nowHour(), hideAt = performance.now() + 5000, feeding = 0, saidAt = 0, applied = false, byKey = false, tracked = false, wentFull = false, hidden = !!recall('sessionStorage', 'dioHidden');
   function nowHour() { const d = new Date(); return d.getHours() + d.getMinutes() / 60 + d.getSeconds() / 3600; }
@@ -42,7 +43,7 @@ export function createUI({ rig, world, lights, camera, canvas, sound, tierName, 
   // ---- light, setting, sound: [is it there yet, how to set it] ----
   const SLIDERS = {
     warmth: [() => 'warmth' in lights, (v) => { lights.warmth = v; }], level: [() => 'level' in lights, (v) => { lights.level = v; }],
-    music: [() => true, (v) => sound.level('music', v / DEFAULTS.music)], water: [() => true, (v) => sound.level('water', v / DEFAULTS.water)],
+    music: [() => SOUND, (v) => sound.level('music', v / DEFAULTS.music)], water: [() => SOUND, (v) => sound.level('water', v / DEFAULTS.water)],
   };
   const SWITCHES = {
     table: [() => world.studio?.set, (v) => world.studio.set('table', v)], fixture: [() => world.studio?.set, (v) => world.studio.set('fixture', v)],
@@ -56,7 +57,8 @@ export function createUI({ rig, world, lights, camera, canvas, sound, tierName, 
     el.closest('label').addEventListener('dblclick', () => change(DEFAULTS[k])); // twice: back to how it was hung
   }
   for (const k in SWITCHES) $(`#${k}`).addEventListener('click', () => { set[k] = !set[k]; SWITCHES[k][1](set[k]); keep(); paint(); });
-  const apply = () => { for (const [k, [has, put]] of Object.entries({ ...SLIDERS, ...SWITCHES })) if (has() && set[k] !== DEFAULTS[k]) put(set[k]); };
+  const apply = () => { for (const [k, [has, put]] of Object.entries({ ...SLIDERS, ...SWITCHES })) if (has()) put(set[k]); };
+  $('#sound').hidden = !SOUND;
   all('[data-tier]').forEach((b) => {
     b.setAttribute('aria-checked', b.dataset.tier === tierName);
     b.addEventListener('click', () => { if (b.dataset.tier === tierName) return; store('localStorage', 'dioTier', b.dataset.tier); $('#veil').classList.add('on'); setTimeout(() => location.reload(), 900); }); // needs a fresh start: dim first
@@ -104,10 +106,10 @@ export function createUI({ rig, world, lights, camera, canvas, sound, tierName, 
   let shown = null; for (const t of ['pointerdown', 'keydown']) $('#sound').addEventListener(t, () => { shown = sound.on; });
   $('#sound').addEventListener('click', () => { toSound(!(shown ?? sound.on)); shown = null; });
   // Browsers allow sound only after a touch or a key. The first one anywhere wakes it, unless it was muted before.
-  const arm = (e) => { if (!set.sound || sound.awake || !e.isTrusted || e.target.closest?.('#sound') || ['m', 'Escape', 'Tab'].includes(e.key)) return; if (e.type === 'pointerdown' && e.pointerType !== 'mouse') return; sound.set(true); paint(); };
+  const arm = (e) => { if (!SOUND || !set.sound || sound.awake || !e.isTrusted || e.target.closest?.('#sound') || ['m', 'Escape', 'Tab'].includes(e.key)) return; if (e.type === 'pointerdown' && e.pointerType !== 'mouse') return; sound.set(true); paint(); };
   for (const t of ['pointerdown', 'pointerup', 'keydown']) addEventListener(t, arm, true);
   // The fogged glass of the opening is a frame of its own and keeps its touches, but the page is told that somebody was there.
-  const stirred = () => { if (set.sound && !sound.on && navigator.userActivation?.hasBeenActive) { sound.set(true); paint(); } };
+  const stirred = () => { if (SOUND && set.sound && !sound.on && navigator.userActivation?.hasBeenActive) { sound.set(true); paint(); } };
   const goFull = () => document.documentElement.requestFullscreen({ navigationUI: 'hide' }).catch(() => {}), full = () => { if (document.fullscreenElement) document.exitFullscreen(); else if (document.fullscreenEnabled) goFull(); };
   $('#full').addEventListener('click', full);
   // The screen as the front glass. That only makes sense on the whole screen, so the two come and go together.
@@ -131,7 +133,7 @@ export function createUI({ rig, world, lights, camera, canvas, sound, tierName, 
     hidden = on; store('sessionStorage', 'dioHidden', on ? '1' : ''); if (feeding) feed(false);
     if (on) open(false);
     cls.toggle('bare', on);
-    if (on) { cls.add('idle'); say(coarse.matches ? 'Hold the picture to bring the controls back' : 'Press H to bring the controls back', true); } else { $('#caption').classList.remove('on', 'must'); saidAt = 0; wake(); }
+    if (on) { cls.add('idle'); say(coarse.matches ? 'Hold the picture to bring the controls back' : 'Press Escape to bring the controls back', true); } else { $('#caption').classList.remove('on', 'must'); saidAt = 0; wake(); }
   }
   if (hidden) cls.add('bare', 'idle');
   let hold = 0, tapAt = 0, spot = [0, 0];
@@ -168,11 +170,11 @@ export function createUI({ rig, world, lights, camera, canvas, sound, tierName, 
     else if (e.code === 'Space' && !onButton) { e.preventDefault(); $('#drift').click(); }
     else if (k === 'f') dropAt(5.5 + Math.random() * 2 - 1, 1.8 + Math.random() - 0.5);
     else if (e.repeat) return;
-    else if (k === 'm') toSound(!sound.on);
+    else if (k === 'm' && SOUND) toSound(!sound.on);
     else if (k === 'c') setLink('clock');
     else if (k === 'g') toWindow();
     else if (k === 'o' && !hidden) open(!cls.contains('open'));
-    else if (k === 'escape') { if (cls.contains('open')) open(false); }
+    else if (k === 'escape') { if (hidden) hide(false); else if (cls.contains('open')) open(false); }
     else if (k === 'enter' && !onButton) full();
     else if (k === 'h') hide(!hidden);
     else return;

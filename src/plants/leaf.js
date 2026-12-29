@@ -111,7 +111,7 @@ export class Foliage {
       if (Array.isArray(far)) pick = far;
       else if (W / L < 0.06 && L < 1) pick = [0, ny];
       else if (L < 0.32) { let k = 1; for (let j = 2; j < ny; j++) if (w(j) > w(k) + 1e-6) k = j; pick = [0, k, ny]; }
-      else { const m = Math.min(ny, Math.max(3, Math.min(9, Math.round(L * 3)))); pick = Array.from({ length: m + 1 }, (_, i) => Math.round((i / m) * ny)); }
+      else { const m = Math.min(ny, Math.max(3, Math.min(20, Math.round(L * 3)))); pick = Array.from({ length: m + 1 }, (_, i) => Math.round((i / m) * ny)); }
       for (let q = 0; q < pick.length - 1; q++) {
         const [a, b] = E(pick[q]), [c, d] = E(pick[q + 1]);
         if (w(pick[q]) > (pick.length > 2 && q === 0 && L < 0.32 ? 0.6 : 0.02)) this.far.push(a, c, b);
@@ -140,8 +140,8 @@ export class Foliage {
       const a = v0 + j * (sides + 1) + i, b = a + 1, c = a + sides + 1, d = c + 1;
       this.i.push(a, b, c, b, d, c);
     }
-    // From afar two crossed sides of the tube are enough, with every third bend.
-    if (far) for (let j = 0; j < n - 1; j += 3) { const a = v0 + j * (sides + 1), c = v0 + Math.min(n - 1, j + 3) * (sides + 1); this.far.push(a, a + 1, c, a + 1, c + 1, c); if (r0 > 0.009) this.far.push(a + 1, a + 2, c + 1, a + 2, c + 2, c + 1); }
+    // From afar two sides of the tube are enough (one alone vanishes when seen edge on), with every other bend.
+    if (far) for (let j = 0; j < n - 1; j += 2) { const a = v0 + j * (sides + 1), c = v0 + Math.min(n - 1, j + 2) * (sides + 1); for (const k of [0, 1]) this.far.push(a + k, a + k + 1, c + k, a + k + 1, c + k + 1, c + k); }
   }
 
   /** One-triangle leaflet from p along dir; `side` is its half-width direction. */
@@ -156,7 +156,7 @@ export class Foliage {
   /** Finely divided leaf: a rachis with pairs of thread leaflets; from afar one slim triangle. */
   thread(p, dir, S, N, L, W, pairs, o) {
     this.scrap(p, dir, S, L, W, { ...o, up: N, far: false });
-    this.scrap(p, dir, S, L * 0.95, L * 0.2, { ...o, up: N, near: false });
+    this.scrap(p, dir, S, L * 0.95, L * 0.13, { ...o, up: N, near: false });
     for (let j = 0; j < pairs; j++) {
       const t = 0.24 + (j / pairs) * 0.6, v = this.p.length / 3, l = L * (0.46 - 0.24 * (j / pairs));
       const put = (q, u, w, T) => { this.p.push(...q); this.n.push(...N); this.l.push(u, t, o.ao, 0.2); this.a.push(o.flex, o.age, o.rnd, 0); this.s.push(T[0] * L, T[1] * L, T[2] * L, w); };

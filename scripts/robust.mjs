@@ -6,7 +6,7 @@ const open = async (init, size = { width: 1200, height: 675 }, q = 'hdr=0') => {
 const ready = (p) => p.waitForFunction(() => window.__dio?.ready, null, { timeout: 45000 });
 
 { const p = await open(() => { GPU.prototype.requestAdapter = async () => null; }); await p.waitForTimeout(1500);
-  ok('no adapter: visitor is told why nothing appears', await p.evaluate(() => document.body.classList.contains('no-gpu'))); await p.close(); }
+  ok('no adapter: visitor is told why nothing appears', await p.evaluate(() => document.querySelector('#load p.on')?.textContent.includes('WebGPU'))); await p.close(); }
 
 const p = await open(null, undefined, 'hdr=0&tier=nonsense&still=1'); await ready(p);
 ok('unknown quality setting still loads', true);

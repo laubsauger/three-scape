@@ -241,7 +241,7 @@ export async function mossCoat(sources, thick, hidden, target, species = () => 0
   const pos = new Float32Array(P);
   const [index] = MeshoptSimplifier.simplify(new Uint32Array(I), pos, 3, target * 3, 0.004, ['Permissive']);
   const g = new BufferGeometry();
-  g.userData.short = MeshoptSimplifier.simplify(index, pos, 3, Math.round(target * 0.25) * 3, 0.02, ['Permissive'])[0];
+  g.userData.short = MeshoptSimplifier.simplify(index, pos, 3, Math.round(target * 0.25) * 3, 0.02, ['Permissive'])[0]; g.userData.shortAt = 0.005;
   g.setAttribute('position', new BufferAttribute(pos, 3)); g.setAttribute('normal', new BufferAttribute(new Float32Array(N), 3));
   g.setAttribute('aA', new BufferAttribute(new Float32Array(A), 4)); g.setIndex(new BufferAttribute(index, 1));
   return g;

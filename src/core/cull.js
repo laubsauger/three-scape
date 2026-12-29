@@ -77,7 +77,7 @@ export async function createCuller(scene, occ) {
       };
       const full = cut(idx), short = far && cut(far);
       // The crown is all fine twigs against the black: it keeps its full mesh.
-      if (short && m.material.name === 'wood') for (const [k, ix] of full) if (Math.floor(k / NX) % NY >= 3) short.set(k, ix);
+      if (short && !g.userData.short && m.material.name === 'wood') for (const [k, ix] of full) if (Math.floor(k / NX) % NY >= 3) short.set(k, ix);
       for (const [k, ix] of full) for (let i = 0; i < ix.length; i += 3) { const a = ix[i] * 3; grow(k, w[a], w[a + 1], w[a + 2], 0.25); }
       const parts = [null, full, short || full].map((x) => x && new Map([...x].map(([k, l]) => [k, Uint32Array.from(l)])));
       slots.forEach((slot, si) => {

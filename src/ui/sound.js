@@ -10,7 +10,7 @@ const clamp = (x, a, b) => Math.min(b, Math.max(a, x));
 export async function createMix(ctx, make, seed) {
   await ctx.audioWorklet.addModule(new URL('./water-worklet.js', import.meta.url));
   const G = (v, to) => { const g = ctx.createGain(); g.gain.value = v; if (to) g.connect(to); return g; };
-  const F = (type, f, q, to) => { const b = ctx.createBiquadFilter(); b.type = type; b.frequency.value = f; b.Q.value = q; b.connect(to); return b; };
+  const F = (type, f, q, to) => { const b = ctx.createBiquadFilter(); b.type = type; b.frequency.value = f; b.Q.value = q; b.connect(to); for (const x of ['frequency', 'Q', 'gain', 'detune']) b[x].automationRate = 'k-rate'; return b; }; // per sample they would cost more than all the rest
   const limiter = new AudioWorkletNode(ctx, 'limiter', { outputChannelCount: [2] }); limiter.connect(ctx.destination);
   const out = G(1.4, limiter), master = G(0, out), clean = F('highpass', 30, 0.6, master);
   // Under water: two gentle slopes together, and a little closeness in the low middle.

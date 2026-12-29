@@ -1,6 +1,7 @@
 // Takes the pictures that stand behind the fogged glass of the opening (src/ui/opening.js) from the running dev server.
 // node scripts/stills.mjs [--url http://localhost:5199/]   Run it again whenever the hero view has changed.
-// Per hour of day: a sharp one, src/ui/stills/<n>.webp, and a tiny one with a much wider view, written into index.html for the first paint.
+// Per hour of day: a sharp one, src/ui/stills/<n>.webp, a much wider one, <n>w.webp,
+// for upright and very wide screens, and that same view tiny, written into index.html for the first paint.
 // Animals are left out: a frozen fish would jump when the live tank takes over.
 import { chromium } from 'playwright-core';
 import { readFileSync, writeFileSync, mkdirSync } from 'node:fs';
@@ -33,6 +34,7 @@ for (const [i, hour] of HOURS.entries()) {
   sharp = ha; wide = hb;
   const file = Buffer.from((await webp(a, 1920, 872, 0.72)).split(',')[1], 'base64');
   writeFileSync(new URL(`${i}.webp`, dir), file);
+  writeFileSync(new URL(`${i}w.webp`, dir), Buffer.from((await webp(b, 900, 579, 0.6)).split(',')[1], 'base64'));
   tiny.push(await webp(b, 112, 72, 0.6));
   console.log(`${hour} h: ${(file.length / 1024).toFixed(0)} KB sharp, ${(tiny[i].length / 1024).toFixed(1)} KB inline`);
 }

@@ -34,7 +34,7 @@ export class Geo {
     g.setAttribute('aA', new BufferAttribute(new Float32Array(a), 4));
     g.setAttribute('aB', new BufferAttribute(new Float32Array(this.b), 4));
     g.setIndex(new BufferAttribute(new Uint32Array(this.i), 1));
-    if (this.f.length) g.userData.short = this.f;
+    if (this.f.length) g.userData = { short: this.f, shortAt: 0.005 }; // coarse from a pixel size of 0.5 mm
     return g;
   }
 }
@@ -189,5 +189,5 @@ export function dome(sides, rings) {
 /** Splits a merged surface into the part that never touches the water (drawn in one pass) and the rest (drawn in several). */
 export function splitAt(g, y) {
   const p = g.attributes.position, pick = (ix, dry) => { const o = []; for (let i = 0; i < ix.length; i += 3) if ((Math.min(p.getY(ix[i]), p.getY(ix[i + 1]), p.getY(ix[i + 2])) > y) === dry) o.push(ix[i], ix[i + 1], ix[i + 2]); return o; };
-  return [true, false].map((dry) => { const h = g.clone(); h.setIndex(new BufferAttribute(Uint32Array.from(pick(g.index.array, dry)), 1)); if (g.userData.short) { const s = pick(g.userData.short, dry); h.userData = { short: s.length ? s : [0, 0, 0] }; } return h; });
+  return [true, false].map((dry) => { const h = g.clone(); h.setIndex(new BufferAttribute(Uint32Array.from(pick(g.index.array, dry)), 1)); if (g.userData.short) { const s = pick(g.userData.short, dry); h.userData = { ...g.userData, short: s.length ? s : [0, 0, 0] }; } return h; });
 }

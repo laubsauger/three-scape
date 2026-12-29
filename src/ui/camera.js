@@ -158,11 +158,11 @@ export function createRig({ camera, canvas, world, layout, frame, veil }) {
   const turn = (dx, dy) => {
     v.copy(wantP).sub(wantT);
     const r = v.length();
-    let th = Math.atan2(v.x, v.z) - dx * 0.0045, ph = Math.acos(Math.min(1, Math.max(-1, v.y / r))) - dy * 0.0045;
+    let th = Math.atan2(v.x, v.z) - dx * 0.0045, ph = Math.acos(Math.min(1, Math.max(-1, v.y / r))) + dy * 0.0045;
     ph = Math.min(Math.PI - 0.25, Math.max(0.12, ph));
     if (inTank(wantP)) { // inside the tank the eye turns instead of the world
       const f = wantT.clone().sub(wantP), l = f.length();
-      let a = Math.atan2(f.x, f.z) + dx * 0.003, b = Math.asin(f.y / l) + dy * 0.003;
+      let a = Math.atan2(f.x, f.z) - dx * 0.003, b = Math.asin(f.y / l) - dy * 0.003;
       b = Math.min(1.4, Math.max(-1.4, b));
       wantT.set(wantP.x + Math.sin(a) * Math.cos(b) * l, wantP.y + Math.sin(b) * l, wantP.z + Math.cos(a) * Math.cos(b) * l);
     } else wantP.set(wantT.x + r * Math.sin(ph) * Math.sin(th), wantT.y + r * Math.cos(ph), wantT.z + r * Math.sin(ph) * Math.cos(th));

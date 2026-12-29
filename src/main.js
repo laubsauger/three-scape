@@ -4,20 +4,23 @@ import { TIERS, LAYER } from './config.js';
 import { U } from './core/env.js';
 import { createWater } from './core/water.js';
 import { createGlass } from './core/glass.js';
+import { compileInBackground } from './core/pipelines.js';
 import { createLights } from './core/lights.js';
 import { createFrame } from './core/frame.js';
 import { buildWorld } from './scene/world.js';
 import { createRig } from './ui/camera.js';
+import { createOpening } from './ui/opening.js';
 import { createUI } from './ui/ui.js';
 import { createSound } from './ui/sound.js';
 import layout from './scene/layout.js';
 
 const q = new URLSearchParams(location.search);
 const canvas = document.querySelector('#view');
-if (!navigator.gpu) { document.body.classList.add('no-gpu'); throw new Error('WebGPU is not available'); }
+const opening = createOpening(), noGpu = 'This tank needs a browser with WebGPU, such as a current Chrome, Edge or Safari.';
+if (!navigator.gpu) { opening.fail(noGpu); throw new Error('WebGPU is not available'); }
 const adapter = await navigator.gpu.requestAdapter({ powerPreference: 'high-performance' });
-if (!adapter) { document.body.classList.add('no-gpu'); throw new Error('No WebGPU adapter'); }
-const broken = (e) => { if (!window.__dio?.ready) document.querySelector('#step').textContent = `The tank could not be filled: ${e.reason?.message ?? e.message ?? 'unknown error'}`; };
+if (!adapter) { opening.fail(noGpu); throw new Error('No WebGPU adapter'); }
+const broken = (e) => { if (!window.__dio?.ready) opening.fail('The tank could not be filled. Reload the page to try again.'); };
 addEventListener('error', broken); addEventListener('unhandledrejection', broken);
 const shotMode = q.has('shot');
 const mobile = matchMedia('(pointer: coarse)').matches;
@@ -27,16 +30,18 @@ const tier = { ...TIERS[tierName], name: tierName };
 const lim = adapter.limits;
 // Screens with headroom show glints and lamp light brighter than white. ?hdr=0 or ?hdr=1 overrides.
 const hdr = q.has('hdr') ? q.get('hdr') !== '0' : !shotMode && matchMedia('(dynamic-range: high)').matches;
+const veil = document.querySelector('#veil'), caption = document.querySelector('#caption');
 const renderer = new WebGPURenderer({
   canvas, antialias: false, powerPreference: 'high-performance', trackTimestamp: q.has('gpu'), ...(hdr && { outputType: HalfFloatType }),
   requiredLimits: { maxSampledTexturesPerShaderStage: Math.min(32, lim.maxSampledTexturesPerShaderStage), maxStorageBufferBindingSize: lim.maxStorageBufferBindingSize, maxBufferSize: lim.maxBufferSize },
 });
 await renderer.init();
+const pipelines = compileInBackground(renderer.backend.device);
 // A lost graphics device cannot be revived in place. Start over, but give up when it keeps happening.
 renderer.onDeviceLost = (info) => {
   console.error('graphics device lost', info?.message);
   const recent = JSON.parse(sessionStorage.dioLost ?? '[]').filter((t) => Date.now() - t < 600000);
-  if (recent.length >= 3) { document.querySelector('#load').classList.remove('done'); document.querySelector('#step').textContent = 'The graphics driver keeps stopping. Reload to try again.'; return; }
+  if (recent.length >= 3) { veil.classList.add('on'); document.body.classList.remove('opening'); caption.classList.add('on', 'must'); caption.textContent = 'The graphics driver keeps stopping. Reload to try again.'; return; }
   sessionStorage.dioLost = JSON.stringify([...recent, Date.now()]);
   setTimeout(() => location.reload(), 1500);
 };
@@ -56,16 +61,15 @@ scene.environmentIntensity = 0.35;
 
 const water = createWater(renderer, tier);
 scene.add(water.mesh(env));
-const world = await buildWorld({ renderer, scene, layout, tier, lights, water, env }, (n) => { const t = { hardscape: 'Setting stone and wood', aquatic: 'Planting the bed', emersed: 'Greening the bank', life: 'Waking the fish', atmos: 'Letting the water settle' }[n]; if (t) document.querySelector('#step').textContent = t; });
+const world = await buildWorld({ renderer, scene, layout, tier, lights, water, env }, () => {});
 const frame = createFrame({ renderer, scene, camera, tier, water, lights, culler: world.culler });
 water.uni.mirror.value = frame.targets.mirror.texture;
 scene.add(createGlass({ env, fresnel: water.fresnel, mirrorTex: water.uni.mirror }));
 
-const veil = document.querySelector('#veil');
 frame.ui.headroom.value = hdr ? 1 : 0;
 const rig = createRig({ camera, canvas, world, layout, frame, veil: (on) => veil.classList.toggle('on', on) });
 const sound = createSound();
-const ui = createUI({ rig, world, lights, camera, canvas, sound, tierName });
+const ui = createUI({ rig, world, lights, camera, canvas, sound, tierName, frame });
 let manual = shotMode, scale = 1, ratio = 0;
 function setView(name) { rig.view(name, true); rig.update(0); }
 function resize() {
@@ -92,11 +96,12 @@ function pace(dt) {
 const rewind = () => { U.time.value = 0; water.rewind(); frame.reset(); };
 rig.onCut = () => { if (U.time.value > 3600) rewind(); };
 
-let last = performance.now(), ms = 16, n = 0;
-const load = document.querySelector('#load');
+let last = performance.now(), ms = 16, n = 0, still = 0;
 renderer.setAnimationLoop((now) => {
   const raw = now - last, dt = Math.min(0.05, Math.max(0, raw / 1000)); last = now;
   if (raw < 400) ms += (raw - ms) * 0.05;
+  // The first frames ask for every pipeline. Then wait for them, and only then show the tank.
+  if (still === 0 && n >= 8) { if (pipelines.waiting) return; still = n; frame.reset(); }
   U.time.value += dt; U.dt.value = dt;
   if (!manual) { ui.update(dt, now); rig.update(dt); } else rig.settle(dt);
   water.update(dt);
@@ -104,12 +109,12 @@ renderer.setAnimationLoop((now) => {
   frame.ui.exposure.value = lights.exposure * 0.72; frame.ui.night.value = lights.night; frame.ui.balance.value.copy(lights.balance);
   frame.render();
   n++;
-  if (!shotMode && n > 120) pace(dt);
+  if (!shotMode && n > 160) pace(dt);
   if (devicePixelRatio !== ratio) resize();
   if (U.time.value > 10800) rig.blink(rewind);
-  if (n === 8) { window.__dio.ready = true; load.classList.add('done'); if (shotMode) load.remove(); else if (!q.has('still')) rig.setMode('drift'); }
+  if (still && n === still + 6) { window.__dio.ready = true; opening.done(shotMode); if (!shotMode && !q.has('still')) rig.setMode('drift'); }
 });
-if (shotMode) { document.body.classList.add('bare'); load.style.transition = 'none'; }
+if (shotMode) document.body.classList.add('bare');
 window.__dio = {
   scene,
   ready: false, setView, setHour: (h) => lights.setHour(h), U, camera, renderer, world, water, lights, frame, rig, ui,
