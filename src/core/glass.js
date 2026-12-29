@@ -73,7 +73,7 @@ export function createGlass({ env, fresnel, mirrorTex, beams }) {
   edge.name = 'glass edge'; edge.vertexNode = refractedClip; edge.maskNode = outsideMask();
   edge.colorNode = vec3(0.022, 0.045, 0.038);
   // The rim pipes lamp light: bright under each lamp, fading down the corners.
-  const lampBand = positionWorld.x.mul(Math.PI * 2 / LAMPS.x[2]).cos().mul(0.5).add(0.5);
+  const lampBand = positionWorld.x.mul(Math.PI * 2 / 7.4).cos().mul(0.5).add(0.5);
   const edgeLight = lampBand.mul(lampBand).mul(0.17).add(0.05).mul(smoothstep(-2, TANK.h, positionWorld.y).mul(0.8).add(0.2));
   edge.emissiveNode = vec3(0.05, 0.085, 0.075).mul(U.skyColor.add(U.keyColor.mul(0.12))).mul(edgeLight);
   const bar = (w, h, d, x, y, z) => { const b = new Mesh(new BoxGeometry(w, h, d), edge); b.position.set(x, y, z); group.add(b); };

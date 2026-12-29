@@ -13,7 +13,7 @@ import { createRig } from './ui/camera.js';
 import { createOpening } from './ui/opening.js';
 import { createUI } from './ui/ui.js';
 import { createSound } from './ui/sound.js';
-import layout from './scene/layout.js';
+import { SCAPE as layout } from './scapes/index.js';
 
 const q = new URLSearchParams(location.search);
 const canvas = document.querySelector('#view');
@@ -55,7 +55,7 @@ const scene = new Scene();
 const camera = new PerspectiveCamera(27, 1, 0.12, 260);
 const lights = createLights(renderer, tier);
 scene.add(lights.group);
-lights.setHour(Number(q.get('hour') ?? 13));
+layout.look?.(U, lights); lights.setHour(Number(q.get('hour') ?? layout.hour ?? 13));
 const env = (dir, rough) => pmremTexture(lights.env, dir, rough);
 scene.environment = lights.env;
 scene.environmentIntensity = 0.35;

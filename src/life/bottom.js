@@ -133,7 +133,7 @@ export function stir(M, a, k) { // k 0 to 1: how hard
 }
 /** The gang shares a place to be. Every few minutes it moves on, right across the floor. */
 export function makeGang(M) {
-  const spots = [['the front of the path', 3.8, 3.5], ['the right corner', 9.4, 2.9], ['the trunk', 6.6, 0.9], ['the arch', 1.9, -1.4], ['the back', 2.5, -3.7], ['the left front', -2.6, 3.4], ['the foot of the cliff', -7.4, 3.6], ['the old stones', 0.9, 1.3]]
+  const spots = (M.layout.places ?? [['the front of the path', 3.8, 3.5], ['the right corner', 9.4, 2.9], ['the trunk', 6.6, 0.9], ['the arch', 1.9, -1.4], ['the back', 2.5, -3.7], ['the left front', -2.6, 3.4], ['the foot of the cliff', -7.4, 3.6], ['the old stones', 0.9, 1.3]])
     .map(([name, x, z]) => ({ name, p: M.nav.floorSpot(x, z), seen: -999 })).filter((s, i, l) => s.p && l.findIndex((o) => o.p && Math.hypot(o.p[0] - s.p[0], o.p[2] - s.p[2]) < 1) === i);
   const way = M.nav.floorTo(...[M.coryPile[0], M.coryPile[2]]);
   // Low places under wood and stone that a corydoras fits into, each with the open ground in front of it.
@@ -146,7 +146,7 @@ export function makeGang(M) {
   return { gaps, find: null, spots: spots.filter((s) => way.dist(s.p[0], s.p[2]) < 1e6), way, p: M.coryPile, t0: M.t, until: M.t + 40 + M.rand() * 60, rest: false };
 }
 export function thinkGang(M) {
-  const G = M.gang; if (M.t < G.until || !G.spots.length) return;
+  const G = M.gang; if (M.t < G.until || !G.spots.length || !M.by.cory.length) return;
   let best = null, bs = -1e9; const h = M.hour, night = M.day < 0.12;
   for (const s of G.spots) { const d = Math.hypot(s.p[0] - G.p[0], s.p[2] - G.p[2]); if (d < 1.5) continue; const v = Math.min(d, 9) * 0.12 + Math.min(1.5, (M.t - s.seen) / 500) + M.rand() * 0.9; if (v > bs) { bs = v; best = s; } }
   if (!best) return;

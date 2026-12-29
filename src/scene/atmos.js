@@ -35,9 +35,9 @@ export function buildAtmos(world) {
   // ---- Bubbles: a thin CO2 train plus pearling from the plant beds. Silver from total reflection at grazing angles ----
   {
     const sources = [];
-    for (let i = 0; i < 46; i++) sources.push([9.9 + r() * 0.12, 1.4, -3.6 + r() * 0.12, 0.4 + r() * 0.6, 0.008]);
+    if (!layout.openFloor) for (let i = 0; i < 46; i++) sources.push([9.9 + r() * 0.12, 1.4, -3.6 + r() * 0.12, 0.4 + r() * 0.6, 0.008]);
     let guard = 0;
-    while (sources.length < 46 + 60 * world.tier.density && guard++ < 4000) {
+    while (sources.length < (layout.pearls ?? (layout.openFloor ? 20 : 106)) && guard++ < 4000) {
       const x = (r() - 0.5) * 23, z = (r() - 0.5) * 8.6;
       if (ground.pathEdge(x, z) < 0.3 || ground.isLand(x, z)) continue;
       const y = ground.bed(x, z) + 0.2 + r() * (z < -2.4 ? 2.4 : 0.5);
@@ -70,7 +70,7 @@ export function buildAtmos(world) {
   }
 
   // ---- The seep: the water itself runs in the film of the stone (rocks.js); here are the drips that ring the surface ----
-  {
+  if (!layout.openFloor) {
     const pts = layout.seep.map((q) => new Vector3(...cm(q)));
     const end = pts[pts.length - 1];
     let t = 0;

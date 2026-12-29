@@ -38,13 +38,15 @@ export const causticAt = Fn(([p, l]) => {
   return mix(vec3(1), c, U.caustic.mul(inMap)).max(0.12);
 }).setLayout({ name: 'causticAt', type: 'vec3', inputs: [{ name: 'p', type: 'vec3' }, { name: 'l', type: 'vec3' }] });
 
-export const lampPos = LAMPS.x.map((x) => new Vector3(x, LAMPS.y, LAMPS.z));
+export const lampPos = LAMPS.x.map((x, i) => new Vector3(x, LAMPS.y, LAMPS.zs?.[i] ?? LAMPS.z));
 const inFootprint = (p) => p.x.abs().lessThan(HALF.x + 0.02).and(p.z.abs().lessThan(HALF.z + 0.02));
 const K = 60; // pendants are wide, so their light falls off more gently than from a point
 /** Share of U.keyColor that lamp i sends to p: spread of the reflector, distance, and the water crossed on the way with its caustics. */
 export const lampAt = LAMPS.x.map((_, i) => Fn(([p]) => {
   const L = vec3(lampPos[i]), v = p.sub(L).toVar(), dist = v.length().toVar(), l = v.div(dist).toVar();
-  const spread = l.y.negate().max(0).pow(1.6).mul((112 + K) / 1).div(dist.mul(dist).add(K));
+  let spread0 = (LAMPS.aim ? float(1) : l.y.negate().max(0).pow(1.6)).mul((112 + K) / 1).div(dist.mul(dist).add(K));
+  if (LAMPS.aim) { const a = new Vector3(...LAMPS.aim[i]).sub(lampPos[i]).normalize(), [ci, co] = LAMPS.cone[i]; const s = l.dot(vec3(a)).max(0); spread0 = spread0.mul(smoothstep(co, ci, s)).mul(vec3(...LAMPS.tint[i])); }
+  const spread = spread0;
   const breath = sin(U.time.mul(0.031 + i * 0.007).add(i * 2)).mul(0.04).add(1);
   const out = vec3(1).toVar();
   If(p.y.lessThan(WATER_Y), () => {

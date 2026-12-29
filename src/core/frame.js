@@ -171,7 +171,10 @@ export function createFrame({ renderer, scene, camera, tier, water, lights, cull
     const off = float(1).sub(dot(ray, axis)).mul(length(uCam).pow(2)).mul(0.0085);
     const halo = exp(off.mul(-1.15)).mul(away).add(float(1).sub(away).mul(0.35)).mul(U.halo);
     const glowTint = U.keyColor.mul(0.35).add(U.skyColor.mul(1.5)).add(U.winColor.mul(0.2)).toVar();
-    const bg = mix(vec3(luminance(glowTint)), glowTint, 0.6).mul(vec3(0.0030, 0.0028, 0.0026)).mul(halo.mul(0.55).add(exp(off.mul(-4.2)).mul(away).mul(1.3)));
+    const bg = mix(vec3(luminance(glowTint)), glowTint, 0.6).mul(vec3(0.0030, 0.0028, 0.0026)).mul(halo.mul(0.55).add(exp(off.mul(-4.2)).mul(away).mul(1.3))).toVar();
+    const tB = float(-HALF.z - 0.3).sub(uCam.z).div(ray.z.min(-1e-4)), hB = uCam.add(ray.mul(tB)).toVar(), dB = hB.sub(U.backAt).div(U.backReach.add(vec3(0, 0, 1))).xy.toVar();
+    const back = U.backPool.mul(exp(dB.dot(dB).negate())).mul(smoothstep(HALF.x + 0.2, HALF.x - 4, hB.x.abs())).add(U.backWash.mul(smoothstep(-0.5, WATER_Y, hB.y).pow(1.6).mul(0.93).add(0.07)).mul(smoothstep(HALF.x + 0.3, HALF.x - 3, hB.x.abs()).mul(0.4).add(0.6)).mul(step(hB.y, WATER_Y + 0.7)).mul(step(hB.x.abs(), HALF.x)));
+    bg.addAssign(back.mul(step(ray.z, 0)));
     return vec4(c.rgb.mul(k).add(blurVol()).add(bg.mul(step(0.99999, tDepth.sample(screenUV).level(0).x))), 1);
   })(), { depthWrite: true, depthTest: true });
   resolveQuad.material.depthNode = tDepth.sample(screenUV).level(0).x;

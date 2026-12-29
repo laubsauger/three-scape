@@ -10,6 +10,7 @@ import { U } from '../core/env.js';
 import { platelets, spectrum } from './guanine.js';
 import { n3 } from './noise.js';
 
+import { SCAPE as SC } from '../scapes/index.js';
 const gauss = (x, c, w) => exp(x.sub(c).div(w).pow2().negate());
 const box = (x, a, b, e) => smoothstep(a - e, a + e, x).mul(smoothstep(b + e, b - e, x));
 /** Distance from (s, y) to the line between two points, for painted stripes. */
@@ -258,7 +259,8 @@ export function bodySurface(name, sp, rig, base) {
       x.wave = n3(s.mul(6), y.mul(6), own).toVar(); x.fine = n3(s.mul(48), arc.mul(48), own).toVar(); x.dust = n3(s.mul(170), arc.mul(170), own).toVar();
       // Single pigment cells, thickest where d (distance from a border) is 0 and gone at w.
       x.cells = (d, w) => smoothstep(0.12, 0.42, x.dust.add(x.fine.mul(0.35))).mul(smoothstep(w, 0, abs(d)));
-      const k = SKIN[name](x);
+      const k0 = SKIN[name](x), kk = SC.skins?.[name], k = kk ? { ...k0, thru: undefined, mir: float(0), ...kk({ ...x, id: k0.id, base: k0, vec3, float, mix, smoothstep, gauss, box, abs, sin, fract, n3, step, max, min, vec2, vec4, length, toLine }) } : k0;
+      if (kk && !k.thru) delete k.thru;
       const c = vec3(k.c).toVar(), r = float(k.r).toVar(), m = float(k.m).toVar();
       c.mulAssign(vec3(s5.w.sub(0.5).mul(0.1).add(1), 1, float(0.5).sub(s5.w).mul(0.1).add(1)));
       const id2 = fract(sc.raw.mul(13.7)).toVar(), patch = vec2(n3(s.mul(17), arc.mul(26), s5.w.mul(40)), n3(s.mul(17), arc.mul(26), s5.w.mul(40).add(7)));
@@ -378,7 +380,7 @@ export function finSurface(name, sp, rig, base) {
     const part = H.w, is = (k) => abs(part.sub(k)).lessThan(0.3);
     const f = Fn(() => {
       const v = (she ? mix(F.y, vShe, she) : F.y).toVar(), u = F.x.toVar(), t = F.w;
-      const [mc, rc, ma, ra] = FIN[name];
+      const [mc, rc, ma, ra] = SC.fins?.[name] ?? FIN[name];
       const w = mix(0.2, 0.1, v);
       const rib = (x, wd) => { const fw = fwidth(x).max(0.001), d = abs(fract(x.add(0.5)).sub(0.5)); return mix(smoothstep(wd.add(fw), wd.sub(fw).max(0), d), wd.mul(2), smoothstep(0.35, 0.8, fw)); };
       // Rays split in two towards the margin and are jointed.
@@ -393,18 +395,18 @@ export function finSurface(name, sp, rig, base) {
       const rootFade = smoothstep(0.25, 0.0, v);
       const caudal = is(PART.caudal).toVar();
       const m = abs(t.mul(2).sub(1)).toVar();
-      if (name === 'cardinal') {
+      if (SC.fins?.[name]) {} else if (name === 'cardinal') {
         const red = select(caudal, smoothstep(0.75, 0.1, v), rootFade.mul(select(is(PART.anal), 0.8, 0.1)));
         c.assign(mix(c, vec3(0.2, 0.004, 0.006), red.mul(0.85))); a.addAssign(red.mul(0.45).mul(s5.y.mul(0.5).add(0.5)));
       }
-      if (name === 'rummynose') {
+      if (name === 'rummynose' && !SC.fins?.[name]) {
         const bar = smoothstep(0.13, 0.09, abs(v.sub(0.52).add(m.sub(0.6).mul(0.22)))).mul(smoothstep(0.2, 0.36, m)).toVar();
         const mid = smoothstep(0.19, 0.13, m).mul(smoothstep(0.98, 0.85, v));
         const black = bar.max(mid);
         c.assign(select(caudal, mix(color(0xb4b6aa), vec3(0.004), black), c));
         a.assign(select(caudal, mix(mix(float(0.12), 0.5, ray).mul(smoothstep(1.0, 0.93, v)), 0.95, black), a));
       }
-      if (name === 'ram') {
+      if (name === 'ram' && !SC.fins?.ram) {
         const med = is(PART.median), anal = is(PART.anal), pel = is(PART.pelvic), pec = is(PART.pectoral), brood = s5.x.negate().clamp(0, 1).mul(she).toVar(), k = t.mul(2).sub(1).toVar();
         const web = n3(u.mul(5), v.mul(24), s5.w.mul(20)).toVar();
         // His: smoky blue webs, orange towards the margins, black webs between the first spines.
@@ -427,7 +429,7 @@ export function finSurface(name, sp, rig, base) {
         c.assign(mix(c, vec3(0.005), tar.mul(0.94)));
         a.addAssign(select(pec, -0.2, mix(select(caudal, lobe.mul(0.4), 0.22), brood.mul(0.2).add(0.02), she))); a.assign(max(a, tar.max(eyeSpot).mul(0.94)));
       }
-      if (name === 'cory') {
+      if (name === 'cory' && !SC.fins?.[name]) {
         const spine = smoothstep(0.9, 0.3, u).mul(select(is(PART.pectoral).or(is(PART.pelvic)), 1, 0));
         const org = select(is(PART.pectoral).or(is(PART.pelvic)), smoothstep(4.5, 0.2, u).mul(0.75), 0);
         c.assign(mix(c, color(0xc06a18), spine.max(org))); a.assign(max(a, spine.max(org.mul(0.75))));
@@ -441,7 +443,7 @@ export function finSurface(name, sp, rig, base) {
         c.assign(mix(c, color(0x35281a), dots.mul(0.6))); a.addAssign(dots.mul(0.12));
         c.assign(mix(c, color(0x1e1a16), select(caudal, smoothstep(0.22, 0.02, v), 0)));
       }
-      if (name === 'hatchet') c.assign(mix(c, color(0x3a3020), select(is(PART.pectoral), smoothstep(1.2, 0.3, u).mul(0.7), rootFade.mul(0.5))));
+      if (name === 'hatchet' && !SC.fins?.[name]) c.assign(mix(c, color(0x3a3020), select(is(PART.pectoral), smoothstep(1.2, 0.3, u).mul(0.7), rootFade.mul(0.5))));
       // The first ray of every fin is the stout one.
       const lead = max(smoothstep(0.075, 0.02, t).mul(select(caudal, 0, 1)), smoothstep(0.88, 0.96, m).mul(select(caudal, 1, 0))).mul(smoothstep(1, 0.75, v).mul(0.4).add(0.6)).toVar();
       a.assign(max(a, lead.mul(0.6))); c.mulAssign(lead.mul(0.3).oneMinus());

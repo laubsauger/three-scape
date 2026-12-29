@@ -55,6 +55,7 @@ export function createRig(world) {
      * plus `alpha` (float node) for real blending, and `airy` (with `mask`) for things that are partly as clear as glass.
      */
     draw({ name, geometry, base, count, pose, surface, where = 'wet', mirror = true, shadow = true, order = 0 }) {
+      if (!count) return {}; // not every tank has everybody
       const short = geometry.index.count > 900 ? shortIndex(geometry, 0.3 * (geometry.userData.coarse || 1)) : geometry.index;
       const least = geometry.index.count > 900 ? shortIndex(geometry, 0.08 * (geometry.userData.coarse || 1), 0.15) : geometry.index; // a few dozen pixels long, or only a reflection or shadow
       const make = (index) => {
