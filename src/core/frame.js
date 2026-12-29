@@ -164,13 +164,9 @@ export function createFrame({ renderer, scene, camera, tier, water, lights, cull
       });
       k.mulAssign(hit.mul(ui.contact).mul(smoothstep(-0.35, 0.25, nw.y)).oneMinus());
     });
-    const ray = normalize(worldAt(screenUV, 0.5).sub(uCam));
-    const bg = voidAt(uCam, ray).toVar();
-    const tB = float(-HALF.z - 0.3).sub(uCam.z).div(ray.z.min(-1e-4)), hB = uCam.add(ray.mul(tB)).toVar(), dB = hB.sub(U.backAt).div(U.backReach.add(vec3(0, 0, 1))).xy.toVar();
-    const back = U.backPool.mul(exp(dB.dot(dB).negate())).mul(smoothstep(HALF.x + 0.2, HALF.x - 4, hB.x.abs())).add(U.backWash.mul(transmit(float(WATER_Y).sub(hB.y).max(0))).mul(smoothstep(-0.5, WATER_Y, hB.y).pow(1.6).mul(0.93).add(0.07)).mul(smoothstep(HALF.x + 0.3, HALF.x - 3, hB.x.abs()).mul(0.4).add(0.6)).mul(step(hB.y, WATER_Y + 0.7)).mul(step(hB.x.abs(), HALF.x)));
+    const ray = normalize(worldAt(screenUV, 0.5).sub(uCam)), bg = voidAt(uCam, ray).toVar();
     // What shines behind the tank crosses its water too. The back pane already dims it, so here it only takes on the colour.
     const wet = waterEntry(uCam, ray).toVar(), way = wet.w.sub(max(wet.x, max(wet.y, wet.z)).max(0)).toVar(), dye = transmit(select(way.greaterThan(0), way.max(HALF.z * 2), 0)).toVar(); // bent at the front pane, a line of sight never leaves early through a side
-    bg.addAssign(back.mul(step(ray.z, 0)).mul(step(0, way)));
     bg.mulAssign(dye.div(dot(dye, vec3(0.3, 0.55, 0.15))));
     return vec4(c.rgb.mul(k).add(blurVol()).add(bg.mul(step(0.99999, tDepth.sample(screenUV).level(0).x))), 1);
   })(), { depthWrite: true, depthTest: true });
@@ -306,7 +302,7 @@ export function createFrame({ renderer, scene, camera, tier, water, lights, cull
       const t = agxToneMapping(c.mul(ui.balance), ui.exposure).toVar();
       // Gentle contrast and saturation: AgX alone is flat.
       const l = luminance(t);
-      t.assign(mix(vec3(l).mul(mix(vec3(1), vec3(1.04, 1, 0.94), ui.night)), t, mix(float(1.22), 1.12, ui.night)));
+      t.assign(mix(vec3(l).mul(mix(vec3(1), vec3(0.9, 1, 1.14), ui.night)), t, mix(float(1.22), 0.65, ui.night)));
       t.assign(mix(t, t.mul(t).mul(float(3).sub(t.mul(2))), 0.42).max(0));
       // Shadows a breath cooler, lights a breath warmer: the depth of a graded film, too little to notice as colour.
       t.mulAssign(mix(vec3(0.965, 1.0, 1.03), vec3(1.025, 1.0, 0.96), smoothstep(0.08, 0.6, l)));

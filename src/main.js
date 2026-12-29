@@ -14,9 +14,9 @@ import { createRig } from './ui/camera.js';
 import { createOpening } from './ui/opening.js';
 import { createUI } from './ui/ui.js';
 import { createSound } from './ui/sound.js';
+import { honourBlendModes } from './core/material.js';
 import { createTanks } from './ui/tanks.js';
 import { SCAPE as layout } from './scapes/index.js';
-import { honourBlendModes } from './core/material.js';
 
 const q = new URLSearchParams(location.search);
 const canvas = document.querySelector('#view');
@@ -128,7 +128,7 @@ renderer.setAnimationLoop((now) => {
   water.update(dt);
   world.update(dt, camera); world.touch.update(dt);
   // Under water at night the eye adapts to the dark.
-  dark += ((rig.inside ? lights.night * 0.8 : 0) - dark) * (1 - Math.exp(-dt * 1.2));
+  dark += ((rig.inside ? lights.night * 0.25 : 0) - dark) * (1 - Math.exp(-dt * 1.2));
   frame.ui.exposure.value = lights.exposure * 0.72 * (1 + dark); frame.ui.night.value = lights.night; frame.ui.balance.value.copy(lights.balance);
   frame.render();
   n++;

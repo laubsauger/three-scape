@@ -112,7 +112,10 @@ export const voidAt = Fn(([C, ray]) => {
   const off = float(1).sub(dot(ray, vec3(0, 5, 0).sub(C).normalize())).mul(l.mul(l)).mul(0.0085);
   const halo = exp(off.mul(-1.15)).mul(away).add(float(1).sub(away).mul(0.35)).mul(U.halo);
   const tint = U.keyColor.mul(0.35).add(U.skyColor.mul(1.5)).add(U.winColor.mul(0.2)).toVar();
-  return mix(vec3(luminance(tint)), tint, 0.6).mul(vec3(0.0030, 0.0028, 0.0026)).mul(halo.mul(0.55).add(exp(off.mul(-4.2)).mul(away).mul(1.3)));
+  const tB = float(-HALF.z - 0.3).sub(C.z).div(ray.z.min(-1e-4)), hB = C.add(ray.mul(tB)).toVar(), dB = hB.sub(U.backAt).div(U.backReach.add(vec3(0, 0, 1))).xy.toVar();
+  const back = U.backPool.mul(exp(dB.dot(dB).negate())).mul(smoothstep(HALF.x + 0.2, HALF.x - 4, hB.x.abs())).add(U.backWash.mul(transmit(float(WATER_Y).sub(hB.y).max(0))).mul(smoothstep(-0.5, WATER_Y, hB.y).pow(1.6).mul(0.93).add(0.07)).mul(smoothstep(HALF.x + 0.3, HALF.x - 3, hB.x.abs()).mul(0.4).add(0.6)).mul(step(hB.y, WATER_Y + 0.7)).mul(step(hB.x.abs(), HALF.x)));
+  const w = waterEntry(C, ray).toVar(), wet = step(0, w.w.sub(max(w.x, max(w.y, w.z)).max(0))); // it is the water that glows, not the air over it
+  return mix(vec3(luminance(tint)), tint, 0.6).mul(vec3(0.0030, 0.0028, 0.0026)).mul(halo.mul(0.55).add(exp(off.mul(-4.2)).mul(away).mul(1.3))).add(back.mul(step(ray.z, 0)).mul(wet));
 });
 
 // ---- Current ----
