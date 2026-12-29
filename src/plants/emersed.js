@@ -295,7 +295,7 @@ export async function buildEmersed(world) {
         const { position: po, aA, aB } = g.attributes, mv = mat.userData.move || {};
         for (const q of mine) for (let k = 0, n = dew * (0.5 + r()); k < n * (seepDist(q.p) < 0.9 ? 3 : 1); k++) {
           const v = (r() * po.count) | 0;
-          if (aB.getY(v) > 0.5 || aA.getW(v) < 0.5) continue;
+          if (aB.getY(v) > 0.5 || aA.getW(v) < 0.5 || aA.getY(v) > 0.95) continue; // nothing to sit on at the very tip
           drops.push(wetAt(g, mv, q, v));
         }
       }
@@ -391,7 +391,7 @@ export async function buildEmersed(world) {
     item(spot(1.6, 8.8, -2.2, ['W3'], 0), 0.5, { up: 0.6 }),
   ], { dew: 12, occ: { h: 0.3, r: 0.6, a: 0.12, c: GREEN } });
   const maidenMat = plantMaterial({ name: 'maidenhair', size: [0.07, 0.075], wavy: 0, clear: 0.25, move: { lean: 0.05, bob: 0.09, nod: 0.007, turn: 0.007, give: 2, most: 0.9 }, dark: 0x44702e, mid: 0x588a39, light: 0x76a552, young: 0xcbbd8a, old: 0xa39a4a, back: 0x9cc583, stem: 0x1c1412, stemRough: 0.25, trans: 0.95, rough: 0.5, gain: 0.58, vein: 'fan', veinN: 9, veinAmt: 0.25,
-    mask: (c) => c.v.lessThan(smoothstep(0.75, 1, abs(sin(c.u.mul(5).add(c.B.z.mul(9))))).mul(-0.14).add(0.97).sub(smoothstep(0.8, 1, c.au).mul(0.12))) });
+    mask: (c) => c.v.lessThan(smoothstep(0.75, 1, abs(sin(c.u.mul(5).add(c.B.z.mul(9))))).mul(-0.14).add(0.97).sub(c.au.pow(4).mul(0.3))) });
   put([P.maidenhair(r, { fronds: few(11) }), P.maidenhair(r, { fronds: few(13) })], maidenMat, [[-7.6, -1.75, 0.85], [-4.6, -2.9, 0.6], [-3.85, -3.7, 0.9]].map(([x, z, s]) => {
     const q = land(x, z); return item(q, s, { up: 0.75 });
   }), { dew: 22, occ: { h: 0.6, r: 0.9, a: 0.12, c: [0.09, 0.2, 0.05] } });
@@ -452,12 +452,12 @@ export async function buildEmersed(world) {
 
   const begoniaMat = plantMaterial({ name: 'begonia', size: [0.24, 0.72], bite: 0.25, burn: 0.2, wavy: 0.7, clear: 0.16, move: { lean: 0.2, nod: 0.034, turn: 0.026, give: 8, most: 0.5 }, wax: 0.12, gain: 0.66, dark: 0x23402a, mid: 0x34583a, light: 0x4d7448, young: 0x8a5a48, old: 0x6a5a2c, back: 0x8a3236, backMix: 0.1, stem: 0x9a4a3c, trans: 0.6, rough: 0.46, gloss: 0.5, vein: 'pinnate', veinN: 5, veinSlant: 1.1, veinTint: 0x2a3c22, veinAmt: 0.6, relief: 0.8,
     paint: (col, c) => { const band = smoothstep(0.22, 0.42, c.au.add(c.n1.mul(0.16))).mul(smoothstep(0.86, 0.6, c.au.add(c.n1.mul(0.1)))); return mix(mix(col, color(0x86a186), band.mul(0.45)), color(0x7a3034), smoothstep(0.9, 1, c.au).mul(0.6)); } });
-  put([P.rosette(r, { leaves: 9, petiole: 0.55, len: 0.72, w: 0.24, prof: 'heart', asym: 0.68, ruf: 0.14, rufN: 3, fold: 0.26, back: 0.16, rise: 1.3, stem: 0.017, droop: 0.9, nx: 6 , drip: 0.35, roll: 0.06})], begoniaMat,
+  put([P.rosette(r, { leaves: 9, petiole: 0.55, len: 0.72, w: 0.24, prof: 'heart', asym: 0.68, ruf: 0.14, rufN: 3, fold: 0.26, back: 0.16, rise: 1.3, stem: 0.017, droop: 0.9, nx: 6, ny: 16, drip: 0.35, roll: 0.06})], begoniaMat,
     [[-8.0, -1.0, 0.95], [-9.75, -0.05, 0.6]].map(([x, z, s]) => item(land(x, z), s, { up: 0.75 })), { dew: 16, occ: { h: 0.5, r: 0.6, a: 0.25, c: [0.05, 0.07, 0.04] } });
 
   // The leading plant of the bank: a few large heart-shaped leaves above everything else.
-  const leadMat = plantMaterial({ name: 'anthurium', size: [0.36, 1], bite: 0.4, burn: 0.35, wavy: 0.35, solid: 0.45, clear: 0.12, move: { lean: 0.14, nod: 0.06, turn: 0.045, give: 4, most: 0.5 }, dark: 0x1c3a1c, mid: 0x2b5226, light: 0x3f6b30, young: 0x8a9a4a, old: 0x7a7034, back: 0x6f9458, stem: 0x6f8a48, trans: 0.62, rough: 0.5, gloss: 0.4, wax: 0.05, quilt: 0.8, ribW: 0.03, veinW: 0.05, vein: 'pinnate', veinN: 8, veinSlant: 1.3, veinTint: 0x86a562, veinAmt: 0.5, relief: 1.3, mottle: 3 });
-  const lead = (o) => P.rosette(r, { leaves: 7, petiole: 0.85, len: 1.12, w: 0.37, prof: 'cordate', lobe: 0.8, nx: 8, ny: 16, rise: 1.5, droop: 0.95, back: 0.14, fold: 0.24, dish: 0.12, ruf: 0.1, rufN: 3, stem: 0.022, flex: 0.06, drip: 0.5, roll: 0.1, ...o });
+  const leadMat = plantMaterial({ name: 'anthurium', size: [0.36, 1], bite: 0.4, burn: 0.35, wavy: 0.35, solid: 0.7, clear: 0.12, move: { lean: 0.14, nod: 0.06, turn: 0.045, give: 4, most: 0.5 }, dark: 0x1c3a1c, mid: 0x2b5226, light: 0x3f6b30, young: 0x8a9a4a, old: 0x7a7034, back: 0x6f9458, stem: 0x6f8a48, trans: 0.62, rough: 0.5, gloss: 0.4, wax: 0.05, quilt: 0.8, ribW: 0.03, veinW: 0.05, vein: 'pinnate', veinN: 8, veinSlant: 1.3, veinTint: 0x86a562, veinAmt: 0.5, relief: 1.3, mottle: 3 });
+  const lead = (o) => P.rosette(r, { leaves: 7, petiole: 0.85, len: 1.12, w: 0.37, prof: 'cordate', lobe: 0.8, nx: 8, ny: 22, rise: 1.5, droop: 0.95, back: 0.14, fold: 0.24, dish: 0.12, ruf: 0.1, rufN: 3, stem: 0.022, flex: 0.06, drip: 0.5, roll: 0.1, ...o });
   put([lead(), lead({ leaves: 5, len: 0.9, w: 0.3 })], leadMat, [[-10.75, -0.45, 1.2], [-5.9, -2.2, 0.85], [-11.35, -1.75, 0.8]].map(([x, z, s]) => item(land(x, z), s, { up: 0.85 })), { dew: 20, occ: { h: 0.6, r: 0.8, a: 0.22, c: GREEN } });
 
   const selMat = plantMaterial({ name: 'selaginella', clear: 0.2, move: { lean: 0.12, give: 5, most: 0.4 }, dark: 0x2f6440, mid: 0x3f8048, light: 0x64a052, young: 0xa4c878, old: 0x7a7a34, back: 0x7fa878, backMix: 0.4, stem: 0x7a5a3a, trans: 0.55, rough: 0.42, wetScale: 4,
@@ -766,7 +766,7 @@ export async function buildEmersed(world) {
   put([P.litterLeaf(r), P.litterLeaf(r)], sodden, wetLit, { where: 'both', dew: 2 });
 
   // ---- Water drops ----
-  const nd = Math.min(drops.length, Math.round(1900 * D)), dm = [[], []], ds = [[], []];
+  const nd = Math.min(drops.length, Math.round(1150 * D)), dm = [[], []], ds = [[], []];
   for (let i = 0; i < nd; i++) {
     const j = i + ((r() * (drops.length - i)) | 0); [drops[i], drops[j]] = [drops[j], drops[i]];
     const q = drops[i], bead = q.p[1] < 7.9 && q.n[1] > 0.55 && r() < 0.16, k = bead ? 1 : 0, R = bead ? 0.014 + 0.016 * r() : 0.0055 + 0.0095 * r() ** 2, n = norm(add(q.n, [r() - 0.5, r() - 0.5, r() - 0.5], 0.2)), x = norm(cross(n, [0.3, 0.2, 1])), z = cross(x, n);
@@ -777,9 +777,10 @@ export async function buildEmersed(world) {
   if (nd) {
     // A drop is mostly a lens: dark towards the light, bright on the far rim, with a hard glint.
     const N = normalize(normalWorldGeometry), rim = smoothstep(-0.2, 0.9, dotN(N, U.keyDir)), eye = abs(dotN(N, normalize(cameraPosition.sub(positionWorld))));
-    dropMat = tankMaterial({ name: 'dew', color: mix(vec3(0.02, 0.035, 0.012), vec3(0.42, 0.55, 0.3), rim.max(smoothstep(0.75, 0.2, eye).mul(0.35))), roughness: float(0.03), ...dropMotion(), translucency: vec3(0.5, 0.62, 0.38), specular: float(1) });
-    [dome(5, 1), dome(9, 3)].forEach((g, k) => {
-      g.userData.shortAt = 0.0045; // only near: further away a drop is a speck that costs as much as a leaf // fine dew, and standing beads on the leaves near the water
+    dropMat = tankMaterial({ name: 'dew', color: mix(vec3(0.02, 0.035, 0.012), vec3(0.42, 0.55, 0.3), rim.max(smoothstep(0.75, 0.2, eye).mul(0.35))), roughness: float(0.03), ...dropMotion(), translucency: vec3(0.2, 0.25, 0.15), specular: float(1) });
+    [dome(7, 1), dome(9, 3)].forEach((g, k) => {
+      g.userData.shortAt = 0.0045; // only near: further away a drop is a speck that costs as much as a leaf
+      // fine dew, and standing beads on the leaves near the water
       if (!dm[k].length) return;
       const m = world.instances(g, dropMat, dm[k], ds[k].map((q) => q.seed));
       for (const [name, of, n] of [['iSway', 'sway', 4], ['iNod', 'nod', 4], ['iAxis', 'axis', 3]]) m.geometry.setAttribute(name, new InstancedBufferAttribute(new Float32Array(ds[k].flatMap((q) => q[of])), n));

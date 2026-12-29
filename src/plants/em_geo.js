@@ -84,12 +84,12 @@ const PROF = {
 /** Leaf blade along a spine. drip: 0..1, the tip runs out into a narrow tail. roll: the margin turns down. w: half width. fold: V or channel depth, ruf: margin wave, asym: narrower left half, lobe: how far the base sweeps back beside the stalk. */
 export function blade(g, sp, { w, prof = 'lance', nx = 2, fold = 0.12, dish = 0, ruf = 0, rufN = 4, asym = 1, ao = 1, age = 0.5, part = 0, rnd = 0, v0 = 0, v1 = 1, soft = null, lobe = 0, far = true, drip = 0, roll = 0 }) {
   const shape = PROF[prof], f = (t) => { const s = Math.max(0, Math.min(1, (t - 0.68) / 0.22)); return shape(t) * (1 - drip * s * s * (3 - 2 * s) * (1 - Math.max(0, t - 0.9) * 4)); };
-  const ny = sp.length - 1, base = g.count, P = [], cuts = [], ph = rnd * 17;
+  const ny = sp.length - 1, base = g.count, P = [], cuts = [], ph = rnd * 17, waves = Math.min(rufN, ny / 4), ripple = ny > 8 ? 0.35 : 0; // no more waves than the rows can carry
   for (let j = 0; j <= ny; j++) {
     const q = sp[j], fj = f(q.t), cut = cuts[j] = j && j < ny && fj > 0.05 ? Math.max(0, Math.min(0.25, (2 * fj - f(sp[j - 1].t) - f(sp[j + 1].t)) / (8 * fj))) : 0, ww = Math.max(w * fj * (1 + cut), w * 0.015);
     for (let i = 0; i <= nx; i++) {
       const u = (i / nx) * 2 - 1, au = Math.abs(u), k = u < 0 ? asym : 1;
-      const lift = au * fold * ww + dish * au * au * ww + (ruf ? ruf * w * au * au * au * (Math.sin(q.t * rufN * 6.283 + ph + (u < 0 ? 1.7 : 0)) + 0.45 * Math.sin(q.t * rufN * 10.7 + ph * 2.3 + (u < 0 ? 4 : 0))) : 0) - roll * au ** 4 * ww;
+      const lift = au * fold * ww + dish * au * au * ww + (ruf ? ruf * w * au * au * au * (Math.sin(q.t * waves * 6.283 + ph + (u < 0 ? 1.7 : 0)) + ripple * Math.sin(q.t * waves * 9.7 + ph * 2.3 + (u < 0 ? 4 : 0))) : 0) - roll * au ** 4 * ww;
       const back = lobe && q.t < 0.4 ? -lobe * w * Math.min(1, au * 1.6) * (1 - q.t / 0.4) ** 1.6 : 0;
       P.push(add(add(add(q.p, q.s, u * ww * k), q.u, lift), q.d, back));
     }

@@ -148,8 +148,8 @@ export function plantMaterial(o) {
   col = col.mul(mix(vec3(0.86, 0.95, 1.1), vec3(1.16, 1.03, 0.8), S.y));
   col = mix(col, C(o.young), smoothstep(0.6, 1, B.x).mul(0.7));
   col = mix(col, C(o.old || 0x7a6428), smoothstep(0.3, 0.0, B.x.add(n1.sub(0.5).mul(0.35))).mul(0.9));
-  let h = float(0), vein = float(0), rib = float(0), cav = float(1);
-  const N = o.veinN || 7;
+  let dry = null, h = float(0), vein = float(0), rib = float(0), cav = float(1);
+  const N = o.veinN || 7, net = o.vein === 'parallel' ? 0.15 : 1; // grasses and bromeliads have no net between their veins
   if (o.vein === 'pinnate') {
     // Side veins leave the midrib in turn, left and right, and bend towards the tip.
     const w = (o.size ? v.mul(N).sub(au.mul(au.mul(0.35).add(0.75)).mul(o.veinSlant ?? 0.8)).add(select(u.greaterThan(0), 0.37, 0)).add(low.w.sub(0.5).mul(0.35)) : v.mul(N).sub(au.mul(o.veinSlant ?? 0.8))).toVar(), cell = fract(w.add(0.5)).sub(0.5);
@@ -171,10 +171,9 @@ export function plantMaterial(o) {
   }
   if (o.vein && o.vein !== 'none') col = mix(col, C(o.veinTint || o.light), vein.mul(o.veinAmt ?? 0.45));
   if (o.size) {
-    const net = o.vein === 'parallel' ? 0.25 : 1, k = float(o.net ?? 1).mul(net);
-    col = col.mul(near.x.sub(0.6).mul(k).mul(0.3).add(1)).mul(near.y.mul(k).mul(0.16).add(1));
-    h = h.add(near.x.mul(0.0011).sub(near.y.mul(0.0016)).mul(k));
-    if (o.burn) col = mix(col, color(0x8a6030).mul(n1.mul(0.8).add(0.4)), smoothstep(-0.02, 0.03, v.add(n1.sub(0.5).mul(0.16)).add(au.mul(0.05)).sub(fate.z.oneMinus())).mul(select(fate.z.greaterThan(0), 0.9, 0)));
+    col = col.mul(near.x.sub(0.6).mul(net * 0.24).add(1)).mul(near.y.mul(net * 0.2).add(1));
+    h = h.add(near.x.mul(0.00045).sub(near.y.mul(0.0008)).mul(net));
+    if (o.burn) { dry = smoothstep(-0.02, 0.03, v.add(n1.sub(0.5).mul(0.16)).add(au.mul(0.05)).sub(fate.z.oneMinus())).mul(select(fate.z.greaterThan(0), 0.9, 0)).toVar(); col = mix(col, color(0x6b5236).mul(n1.mul(0.8).add(0.35)), dry); }
   } else if (o.quilt) { // small cells between the side veins, gone before they reach pixel size
     const n = mx_noise_float(vec3(u.mul(9), v.mul(24), B.z.mul(20))).toVar(), near = smoothstep(0.012, 0.004, fwidth(positionWorld).length());
     col = col.mul(n.mul(near).mul(o.quilt).mul(0.7).add(1)); h = h.add(n.mul(0.004).mul(near).mul(o.quilt));
@@ -194,11 +193,12 @@ export function plantMaterial(o) {
   all = mix(vec3(dot(all, vec3(0.25, 0.65, 0.1))), all, o.sat ?? 1.12).max(0.002).mul(vec3(1.06, 1, 0.88)).mul((o.gain ?? 0.8) * 1.25).mul(ao.mul(0.75).add(0.25)).toVar(); // the heart of a plant is dark in any light
   // A film of water breaks the gloss into wet and dry patches.
   const wet = o.thin ? float(0.4) : o.size ? smoothstep(0.38, 0.68, low.w) : smoothstep(0.35, 0.75, mx_noise_float(positionWorld.mul(o.wetScale || 5).add(7)).mul(0.5).add(0.5));
-  const rough = float(o.rough ?? 0.45).mul(mix(1.12, 0.62, wet.add(o.sheen ?? 0).min(1))).mul(o.size ? vein.mul(0.5).add(near.y.mul(0.2)).sub(near.x.mul(0.16)).add(1.04) : 1); // veins are matt, the skin between them shines
+  const rough = float(o.rough ?? 0.45).mul(mix(1.12, 0.62, wet.add(o.sheen ?? 0).min(1))).mul(o.size ? vein.mul(0.5).add(near.y.mul(0.2 * net)).sub(near.x.mul(0.16 * net)).add(1.04) : 1); // veins are matt, the skin between them shines
   // Light through the blade: thin margins let through a bright yellow green, midrib and veins stay dark (absorption along the thickness).
-  const t = float(o.trans ?? 0.4), thickness = float(0.95).sub(au.mul(au).mul(0.6)).add(rib.mul(2.2)).add(vein.mul(o.size ? 1.9 : 1.1)).add(o.size ? near.y.mul(0.55).sub(near.x.mul(0.18)) : 0).toVar();
+  const t = float(o.trans ?? 0.4), thickness = float(0.95).sub(au.mul(au).mul(0.6)).add(rib.mul(2.2)).add(vein.mul(o.size ? 1.9 : 1.1)).add(o.size ? near.y.mul(0.55).sub(near.x.mul(0.18)).mul(net) : 0).toVar();
   const hue = all.div(max(all.x, max(all.y, all.z)).add(0.01)).clamp(0.03, 1);
   let through = hue.pow(vec3(thickness.mul(0.9).add(0.3))).mul(exp(thickness.mul(-1.05))).mul(o.size ? vec3(1.3, 1.1, 0.48) : vec3(1.12, 1.05, 0.62)).mul(t).mul(o.size ? 0.78 : 0.62);
+  if (dry) through = through.mul(dry.mul(-0.75).add(1)); // dead tissue lets little light through
   if (o.solid) through = through.mul(mix(1, smoothstep(0.62, 1, au.max(v.mul(v).mul(0.98))), o.solid));
   if (o.rim) { const e = abs(dot(normalize(normalWorldGeometry), normalize(cameraPosition.sub(positionWorld)))).oneMinus(); through = through.mul(e.mul(e).mul(o.rim).add(0.6)); }
   // The outline between the rows of the mesh becomes a curve, uneven as grown margins are, with a bite here and there.
