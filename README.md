@@ -34,12 +34,9 @@ Put it on full screen, touch it once for the piano, and leave it running. It fol
 
 Nobody follows a fixed path. Each animal gets hungry, tired, curious or scared, and decides what to do about it. The corydoras really move the sand, so a place they like becomes a hollow.
 
-<table>
-  <tr>
-    <td width="50%"><img src="docs/media/cory.jpg" alt="A corydoras on the sand."></td>
-    <td width="50%"><img src="docs/media/shrimp.jpg" alt="A shrimp among the plants."></td>
-  </tr>
-</table>
+<p align="center">
+  <img src="docs/media/cory.jpg" width="100%" alt="Three spotted corydoras with their noses in the sand, under the trunk.">
+</p>
 
 ## A day in the tank
 
@@ -79,13 +76,14 @@ It needs a browser with WebGPU, such as a current Chrome, Edge or Safari, and a 
 
 ## How it works
 
-It is built with [three.js](https://threejs.org/) and WebGPU. The stones, wood, plants, animals and their textures are all made by code when the page loads. There are no downloaded models or textures.
+It is built with [three.js](https://threejs.org/) and WebGPU. Everything in the tank is made by code when the page loads, from the bark to the fish scales. There are no downloaded models or textures.
 
-- **Looking through water.** Light bends where it enters the tank, so things look closer and corners don't line up. The tank is drawn once for every way light can reach your eye, through the front, the side or the surface, and the bending is worked out for each point. Go under water and look up to see the whole room squeezed into a circle. [`optics.js`](src/core/optics.js)
-- **The surface.** It is a small wave simulation. The light ripples on the sand come from those same waves, so a ring on the surface also crosses the ground. [`water.js`](src/core/water.js)
-- **The animals.** Each one weighs its needs about once a second. Schools only share a rough idea of where to go, and every fish reacts to its real neighbours. [`src/life`](src/life)
-- **The ground.** Sand, gravel and soil can be dug and pushed, and they slide when a slope gets too steep. [`sand.js`](src/scene/sand.js)
-- **The layout.** The composition follows the ideas of Takashi Amano, who made planted aquariums an art, without copying one of his tanks. The notes on plants, animals and stone are in [`docs/research`](docs/research).
+- **Water bends light.** Things look closer than they are, and corners don't line up. Go under and look up to see the whole room squeezed into a circle. [`optics.js`](src/core/optics.js)
+- **The surface is a wave simulation.** The light ripples on the sand come from the same waves. [`water.js`](src/core/water.js)
+- **Schools are not scripted.** They share a rough idea of where to go, and every fish reacts to its real neighbours. [`src/life`](src/life)
+- **The ground is loose.** It can be dug and pushed, and it slides when a slope gets too steep. [`sand.js`](src/scene/sand.js)
+
+The layout follows the ideas of Takashi Amano, who made planted aquariums an art, without copying one of his tanks. The notes are in [`docs/research`](docs/research).
 
 ## Run it yourself
 
