@@ -32,9 +32,10 @@ export const causticAt = Fn(([p, l]) => {
   const inMap = smoothstep(0.497, 0.485, rim.x).mul(smoothstep(0.495, 0.465, rim.y));
   s.assign(s.clamp(0.004, 0.996));
   const k = d.div(WATER_Y).clamp(0, 1).toVar();
-  const lod = U.moon.mul(3.2); // moonlight draws only the broad, slow ripples
+  // Moonlight draws only the broad, slow ripples. And a lamp has a width, a spot a smaller one: fine lines near the surface, soft ones on the ground.
+  const lod = U.moon.mul(3.2), lodFar = max(lod, d.mul(LAMPS.aim ? 0.12 : 0.19).min(1.4));
   const near = causticTexture.sample(vec2(s.x, s.y.mul(0.5))).level(lod).rgb;
-  const far = causticTexture.sample(vec2(s.x, s.y.mul(0.5).add(0.5))).level(lod).rgb;
+  const far = causticTexture.sample(vec2(s.x, s.y.mul(0.5).add(0.5))).level(lodFar).rgb;
   const c = mix(vec3(1), mix(near, far, smoothstep(0.35, 0.95, k)), smoothstep(0.0, 0.3, k));
   return mix(vec3(1), c, U.caustic.mul(inMap)).max(0.12);
 }).setLayout({ name: 'causticAt', type: 'vec3', inputs: [{ name: 'p', type: 'vec3' }, { name: 'l', type: 'vec3' }] });

@@ -25,6 +25,7 @@ import { touchAt } from '../core/touch.js';
 import { current } from '../life/brain.js';
 import { U } from '../core/env.js';
 import { WATER_Y } from '../config.js';
+import { DYING, FILM, dusty, living, natural, shaded, through } from './natural.js';
 import { GAP, KNEE, pressed, pressedAt, slack } from './pane.js';
 
 // ---- small vector helpers on plain arrays ----
@@ -382,7 +383,10 @@ export function leafMaterial(o) {
   vein = vein.mul(stem.oneMinus()).toVar();
 
   const pr = fract(auxN.z.mul(7.31).add(seedN.z.mul(13.7))); // one random per leaf and plant
-  const front = mix(mix(hex(o.old), hex(o.mid), smoothstep(0.0, 0.42, age)), hex(o.young), smoothstep(0.55, 1.0, age));
+  let front = mix(mix(hex(o.old), hex(o.mid), smoothstep(0.0, 0.42, age)), hex(o.young), smoothstep(0.55, 1.0, age));
+  // A film of algae and dust, and a few leaves on their way out. Part of the plain tone, so that both are there from afar as well.
+  const dust = surf ? float(0) : dusty(age, t).mul(stem.mul(-0.5).add(1)).toVar();
+  if (!surf) front = mix(mix(front, DYING, comb ? 0 : smoothstep(0.95, 0.955, fract(pr.mul(63.1))).mul(smoothstep(0.65, 0.5, age)).mul(0.8).mul(natural)), FILM, dust).toVar();
   let sickly = float(0);
   let c = mix(front, hex(o.rib ?? o.back), vein.mul(veinAmount));
   c = mix(c, hex(o.back).mul(vein.mul(-0.25).add(1)), face.select(0, 0.75));
@@ -406,6 +410,7 @@ export function leafMaterial(o) {
   // Mottling, algae dust on old growth, and per-leaf, per-plant variation.
   c = c.mul(auxN.z.sub(0.5).mul(leafVary).add(1)).mul(seedN.x.sub(0.5).mul(vary).add(1));
   c = c.mul(mix(vec3(0.9, 1, 1.12), vec3(1.14, 1.02, 0.78), seedN.y.mul(0.7).add(fract(auxN.z.mul(5.7)).mul(0.3))));
+  if (!surf) c = mix(c, FILM, dust.mul(film.mul(0.9)).clamp(0, 1)); // it lies in patches
   if (broad) { // no two leaves share a hue, and no leaf is one flat tone
     c = c.mul(mix(vec3(0.84, 0.98, 1.08), vec3(1.18, 1.04, 0.76), fract(auxN.z.mul(9.1).add(seedN.z.mul(5.3)))));
     c = c.mul(film.mul(0.28).add(t.sub(0.5).mul(0.3)).add(relief.sub(0.5).mul(0.22)).add(1));
@@ -431,7 +436,7 @@ export function leafMaterial(o) {
   // Far away the leaves of a plant lose veins, stains and undersides to one tone by age, or every step of the camera and the current would shuffle light and dark.
   const calm = smoothstep(comb ? 7 : 9, 2, pixels).mul(stem.oneMinus()).toVar();
   if (!holes) c = mix(c, front.mul(seedN.x.sub(0.5).mul(vary).add(1)).mul(cav.mul(depth * 0.6).add(1 - depth * 0.7)).mul(cav.mul(0.3).add(0.9)), calm.mul(smoothstep(0.1, 0.3, age)).mul(0.85));
-  c = c.toVar();
+  c = living(shaded(c, open.oneMinus()), smoothstep(0.6, 1, age)).mul(positionWorld.y.lessThan(WATER_Y).select(mix(1, 0.88, natural), 1)).toVar();
 
   if (sheen) {
     const v = normalize(cameraPosition.sub(positionWorld)), f = abs(dot(normalize(normalWorldGeometry), v)).oneMinus();
@@ -441,7 +446,7 @@ export function leafMaterial(o) {
   // midrib, veins, base and old thick leaves are dark.
   const wide = fwidth(u).mul(1.6).clamp(0, 1), peak = max(c.x, max(c.y, c.z)).max(0.004);
   const thick = mix(mix(exp(au.mul(au).mul(-22)).mul(t.mul(-0.65).add(1)), float(0.24), wide).mul(0.9).add(vein.mul(0.7)).add(t.oneMinus().mul(0.3)).add(age.oneMinus().mul(0.55)).sub(relief.sub(0.4).mul(broad ? 0.35 : 0.15)).add(film.mul(0.15)).max(0.05), float(0.65), calm.mul(0.7)).toVar();
-  const glow = pow(c.div(peak).mul(vec3(0.95, 1.03, 0.62)).max(0.02), vec3(thick.mul(0.9).add(0.75))).mul(peak).mul(exp(thick.mul(-1.25))).mul(stem.mul(0.85).oneMinus()).mul(max(float(trans), sickly.mul(0.6))).mul(2.7);
+  const glow = mix(pow(c.div(peak).mul(vec3(0.95, 1.03, 0.62)).max(0.02), vec3(thick.mul(0.9).add(0.75))).mul(peak).mul(exp(thick.mul(-1.25))).mul(2.7), through(c, thick).mul(2.3), natural).mul(stem.mul(0.85).oneMinus()).mul(max(float(trans), sickly.mul(0.6)));
   const dry = smoothstep(WATER_Y - 0.02, WATER_Y + 0.04, positionWorld.y);
   const opts = {
     name: o.name || 'leaf', color: c, translucency: glow, ao: mix(pow(cav, float(0.65)), float(0.8), calm.mul(0.5)),

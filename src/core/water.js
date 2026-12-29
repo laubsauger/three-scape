@@ -87,14 +87,14 @@ export function createWater(renderer, tier) {
   const surf = texture(tex);
   const surfAt = (xz) => surf.sample(xz.div(vec2(TANK.w, TANK.d)).add(0.5)).level(0);
 
-  // ---- Caustics: push a grid of light rays through the surface and measure how much each patch shrinks ----
+  // ---- Caustics: push a grid of light rays through the surface and work out how much the light gathers on the way ----
   const CW = 1536, CH = 576;
   const crt = new RenderTarget(CW, CH * 2, { type: HalfFloatType, depthBuffer: false, minFilter: LinearMipmapLinearFilter, magFilter: LinearFilter, generateMipmaps: true }); // the small levels tell the light shafts where the light gathers
   crt.texture.name = 'caustics';
   setCausticTexture(crt.texture);
   const cmat = new NodeMaterial();
   Object.assign(cmat, { side: DoubleSide, depthTest: false, depthWrite: false, transparent: true, blending: CustomBlending, blendEquation: AddEquation, blendSrc: OneFactor, blendDst: OneFactor });
-  const oldP = varyingProperty('vec2', 'cOld'), newP = varyingProperty('vec2', 'cNew'), chan = varyingProperty('vec3', 'cChan'), row = varyingProperty('float', 'cRow');
+  const gather = varyingProperty('float', 'cGather'), newP = varyingProperty('vec2', 'cNew'), chan = varyingProperty('vec3', 'cChan'), row = varyingProperty('float', 'cRow');
   cmat.vertexNode = Fn(() => {
     const id = int(instanceIndex);
     const c = id.mod(3), r = id.div(3);
@@ -106,19 +106,22 @@ export function createWater(renderer, tier) {
     const flat = refract(U.keyDir, vec3(0, 1, 0), 1 / 1.333).toVar();
     const depth = select(r.equal(0), WATER_Y * 0.35, WATER_Y * 0.95);
     const q = p.add(l.xz.div(l.y.negate()).mul(depth)).sub(flat.xz.div(flat.y.negate()).mul(depth)).toVar();
-    oldP.assign(p); newP.assign(q); row.assign(float(r));
+    // How the patch round this ray shrinks, from its four neighbours. Smooth from corner to corner: one value per triangle would show as grit.
+    const at = (x, z) => { const o = p.add(vec2(x, z)), g = surfAt(o).toVar(), m = refract(U.keyDir, normalize(vec3(g.y.negate(), 1, g.z.negate())), eta).toVar(); return o.add(m.xz.div(m.y.negate()).mul(depth)); };
+    const jx = at(cx, 0).sub(at(-cx, 0)).toVar(), jz = at(0, cx).sub(at(0, -cx)).toVar();
+    gather.assign(jx.x.mul(jz.y).sub(jx.y.mul(jz.x)).div(4 * cx * cx));
+    newP.assign(q); row.assign(float(r));
     chan.assign(vec3(select(c.equal(0), 1, 0), select(c.equal(1), 1, 0), select(c.equal(2), 1, 0)));
     const ndc = q.div(vec2(TANK.w, TANK.d)).mul(2);
     return vec4(ndc.x, float(0.5).sub(float(r)).sub(ndc.y.mul(0.5)), 0, 1);
   })();
   cmat.fragmentNode = Fn(() => {
-    const a = dFdx(oldP), b = dFdy(oldP), c = dFdx(newP), d = dFdy(newP);
-    const A0 = abs(a.x.mul(b.y).sub(a.y.mul(b.x))), A1 = abs(c.x.mul(d.y).sub(c.y.mul(d.x)));
     const inRow = abs(newP.y.div(TANK.d)).lessThan(0.5);
     inRow.not().discard();
-    return vec4(chan.mul(min(A0.div(max(A1, 1e-7)), 9)), 1);
+    return vec4(chan.mul(min(float(1).div(max(abs(gather), 1e-5)), 9)), 1);
   })();
-  const grid = new InstancedMesh(new PlaneGeometry(1, 1, NX >> 1, NZ >> 1), cmat, 6);
+  const NET = Math.max(NX >> 1, 256); // the shortest wave needs at least four rays
+  const grid = new InstancedMesh(new PlaneGeometry(1, 1, NET, NET * 3 / 8), cmat, 6);
   for (let i = 0; i < 6; i++) grid.setMatrixAt(i, new Matrix4());
   grid.frustumCulled = false;
   const cscene = new Scene(); cscene.add(grid);

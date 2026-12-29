@@ -3,6 +3,7 @@ import { Fn, Loop, abs, attribute, color, cos, dFdx, dFdy, float, floor, fract, 
 import { Foliage, SHAPE, V, bumpNormal, halfPixel, leafMaterial, noiseIf, pearlMaterial } from './leaf.js';
 import { tankMaterial } from '../core/material.js';
 import { U } from '../core/env.js';
+import { living } from './natural.js';
 import { FILTER, WATER_Y } from '../config.js';
 import { bake } from '../core/bake.js';
 import { hash1, hash2, rng } from '../core/noise.js';
@@ -411,7 +412,7 @@ export const MAT = {
     const cover = a.x.add(n2.mul(0.16)).add(f.x.sub(0.55).mul(0.22)), edge = smoothstep(0.45, 0.72, cover), grit = mix(fract(interleavedGradientNoise(screenCoordinate.xy).add(U.frame.mul(0.61803))), 0.35, smoothstep(0.004, 0.009, varying(halfPixel(p)).mul(2))); // from afar a firm edge
     // Around the green a soft dark seam: the shade under the overhanging sprigs, which is too small for the shadow maps.
     const seam = smoothstep(0.1, 0.42, cover).mul(0.42);
-    const moss = mix(vec3(0.006, 0.012, 0.003), frond, lit.mul(mix(a.w.mul(far.mul(0.55).add(0.45)), far.mul(0.2).add(0.24), film))), c = moss.mul(mix(float(1), edge.mul(edge), film));
+    const moss = mix(vec3(0.006, 0.012, 0.003), frond, lit.mul(mix(a.w.mul(far.mul(0.55).add(0.45)), far.mul(0.2).add(0.24), film))), c = living(moss.mul(mix(float(1), edge.mul(edge), film)), 0.2);
     const m = tankMaterial({ name: 'moss body', color: c, translucency: c.mul(0.35), ao: mix(a.w.mul(0.7).add(0.3), smoothstep(1.05, 0.5, a.x).mul(0.4).add(0.6), film).mul(lit.mul(0.5).add(0.5)), roughness: float(0.75), specular: float(0.1), normal: bumpNormal(f.x.mul(mix(float(0.008), edge.mul(0.011), film))),
       mask: film.lessThan(0.5).or(max(edge, seam).greaterThan(grit)) });
     m.shortAt = shortAt;

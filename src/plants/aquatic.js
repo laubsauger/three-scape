@@ -311,7 +311,7 @@ export function buildAquatic(world) {
   const pearl = (variants, items, count, motion) => {
     const r = beadRng, q = new Vector3();
     for (let n = 0; n < count && items.length;) {
-      const it = items[Math.floor(r() * items.length)]; if (room(it) < 0.32 && n++ < count) continue; const f = variants[it.v], N = f.p.length / 3, start = Math.floor(r() * N);
+      const it = items[Math.floor(r() * items.length)]; if (r() > (it.m.elements[13] / WATER_Y + 0.35) ** 2 && n++ < count) continue; /* most where the light is strong */ if (room(it) < 0.32 && n++ < count) continue; const f = variants[it.v], N = f.p.length / 3, start = Math.floor(r() * N);
       for (let k = 0, got = 0, want = 3 + Math.floor(r() * 6); k < N && got < want; k++) {
         const i = (start + k * 3) % N, al = f.l[i * 4 + 1];
         if (Math.abs(f.l[i * 4]) < 0.9 || f.a[i * 4 + 3] > 0.5 || al < 0.15 || f.a[i * 4 + 1] < 0.45 || r() < 0.55) continue;
@@ -529,8 +529,8 @@ export function buildAquatic(world) {
       if (free(x, y + 0.15, z, 0.1)) items.push({ green: x < -1, foot: [x, y, z], m: placeMatrix([x, y - 0.01, z], [x < -1 ? -0.12 : 0.12, 1, 0.15], r() * 6.28, s), v: 4 + Math.floor(r() * 3), s: seeds(r) });
     }
     const vs = [...big, ...small];
-    wait('cryptBrown', vs, S.MAT.cryptBrown(), items.filter((q) => !q.green), { tread: true, fit: true, hard: true, motion: S.MOTION.crypt, shortAt: 0.0028, mirror: (i) => i % 3 === 0 });
-    wait('cryptGreen', vs, S.MAT.cryptGreen(), items.filter((q) => q.green), { tread: true, fit: true, hard: true, motion: S.MOTION.crypt, shortAt: 0.0028, mirror: (i) => i % 3 === 0 });
+    wait('cryptBrown', vs, S.MAT.cryptBrown(), items.filter((q) => !q.green), { tread: true, fit: true, hard: true, motion: S.MOTION.crypt, pearl: 40, shortAt: 0.0028, mirror: (i) => i % 3 === 0 });
+    wait('cryptGreen', vs, S.MAT.cryptGreen(), items.filter((q) => q.green), { tread: true, fit: true, hard: true, motion: S.MOTION.crypt, pearl: 40, shortAt: 0.0028, mirror: (i) => i % 3 === 0 });
   }
 
   // ---- Vallisneria: a few separate crowns behind the valley, ribbons that lie over and trail downstream ----
@@ -617,8 +617,8 @@ export function buildAquatic(world) {
     wait('javaFern', many(4, (i) => S.makeJavaFern(600 + i)), S.MAT.javaFern(), fern.map((q) => sit(q, 0.62, 0.75 + r() * 0.5, seq(4))), { shortAt: 0.0028, mirror: (i) => i % 2 === 0, tread: true, fit: true, hard: true, motion: S.MOTION.javaFern });
     wait('javaFernSmall', many(3, (i) => S.makeJavaFern(610 + i, { size: 0.45, slim: 0.5, lobes: 0.15, n: 15, ny: 7 })), S.MAT.javaFern(), fernS.map((q) => shade(sit(q, 0.7, 0.7 + r() * 0.5, seq(3)), q)), { mirror: (i) => i < 1, tread: true, fit: true, hard: true, motion: S.MOTION.javaFern });
     wait('bolbitis', many(5, (i) => S.makeBolbitis(620 + i)), S.MAT.bolbitis(), bolb.map((q) => shade(sit(q, 0.6, 0.65 + r() * 0.5, seq(5)), q)), { hard: true, shortAt: 0.0024, mirror: (i) => i % 2 === 0 });
-    wait('anubias', many(4, (i) => S.makeAnubias(640 + i)), S.MAT.anubias(), anub.map((q) => sit(q, 0.8, 0.48 + r() * 0.4, seq(4))), { shortAt: 0.0028, mirror: (i) => i % 2 === 0, pearl: 60, tread: true, fit: true, hard: true, motion: S.MOTION.anubias });
-    wait('bucephalandra', many(5, (i) => S.makeBuce(660 + i, i > 2 ? 1.5 : 1)), S.MAT.buce(), buce.map((q) => sit(q, 0.8, 0.65 + r() * 0.55, seq(5))), { shortAt: 0.0028, mirror: (i) => i % 4 === 1, tread: true, fit: true, hard: true, motion: S.MOTION.buce });
+    wait('anubias', many(4, (i) => S.makeAnubias(640 + i)), S.MAT.anubias(), anub.map((q) => sit(q, 0.8, 0.48 + r() * 0.4, seq(4))), { shortAt: 0.0028, mirror: (i) => i % 2 === 0, pearl: 90, tread: true, fit: true, hard: true, motion: S.MOTION.anubias });
+    wait('bucephalandra', many(5, (i) => S.makeBuce(660 + i, i > 2 ? 1.5 : 1)), S.MAT.buce(), buce.map((q) => sit(q, 0.8, 0.65 + r() * 0.55, seq(5))), { shortAt: 0.0028, mirror: (i) => i % 4 === 1, pearl: 60, tread: true, fit: true, hard: true, motion: S.MOTION.buce });
     // Moss: cushions with real thickness on wood tops and stone, plus tufts hanging under the wood.
     const wood = world.hard.filter((h) => h.kind === 'wood').map((h) => h.id);
     const bark = world.scatterOnHard(Math.round(30000 * D), 19, (p) => p.y < WATER_Y - 0.12 && p.y > 0.6 && ground.inside(p.x, p.z, 0.12) && !ground.isLand(p.x, p.z), wood);
