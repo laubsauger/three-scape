@@ -3,15 +3,15 @@
 import { WATER_Y, HALF } from '../config.js';
 import { Vector3, Raycaster, Vector2 } from 'three/webgpu';
 import { icon } from './icons.js';
-import { createGauge } from './gauge.js';
+import { createGauge, LEVEL } from './gauge.js';
 import { createNames, apparent } from './names.js';
 import { DEFAULTS, look, keep, store, recall, TOUCHES, deliberate } from './look.js';
-import { SOUND, MUSIC, WATER } from './credits.js';
+import { SOUND, MUSIC, WATER, maker } from './credits.js';
 
 const $ = (s) => document.querySelector(s), all = (s) => document.querySelectorAll(s), cls = document.body.classList;
 const VIEWS = ['hero', 'crossing', 'inside', 'split', 'high', 'macro', 'left'];
 
-export function createUI({ rig, world, lights, camera, canvas, sound, tierName, frame }) {
+export function createUI({ rig, world, lights, camera, canvas, sound, tierName, auto, frame }) {
   const set = look;
   const eye = () => frame ?? window.__dio?.frame, coarse = matchMedia('(pointer: coarse)');
   let link = recall('localStorage', 'dioLink') === 'lapse' ? 'lapse' : 'clock', hour = nowHour(), hideAt = performance.now() + 5000, feeding = 0, saidAt = 0, applied = false, byKey = false, tracked = false, wentFull = false, hidden = !!recall('sessionStorage', 'dioHidden');
@@ -82,20 +82,28 @@ export function createUI({ rig, world, lights, camera, canvas, sound, tierName, 
   });
   $('#sound').hidden = $('#ears').hidden = !SOUND;
   // Who made what is heard, with the links the licence asks for.
-  const credits = $('#credits'), sheet = $('#credit'); credits.hidden = !SOUND;
+  const credits = $('#credits'), sheet = $('#credit'); credits.hidden = false; sheet.firstElementChild.append(maker());
   if (SOUND) {
     const link = (href, text) => Object.assign(document.createElement('a'), { href, textContent: text, target: '_blank', rel: 'noopener' });
     for (const [what, x] of [['Music', MUSIC], ['Water', WATER]]) {
       const p = document.createElement('p'), small = document.createElement('small');
       p.append(`${what}: `, link(x.source, x.title), ` by ${x.by}`); small.append(link(x.licence.url, x.licence.name), `. ${x.note}`); p.append(small); sheet.firstElementChild.append(p);
     }
-    credits.addEventListener('click', () => sheet.showModal());
-    sheet.addEventListener('click', (e) => { if (!e.target.closest('a')) sheet.close(); });
   }
+  credits.addEventListener('click', () => sheet.showModal());
+  sheet.addEventListener('click', (e) => { if (!e.target.closest('a')) sheet.close(); });
   all('[data-tier]').forEach((b) => {
-    b.setAttribute('aria-checked', b.dataset.tier === tierName);
-    b.addEventListener('click', () => { if (b.dataset.tier === tierName) return; store('localStorage', 'dioTier', b.dataset.tier); $('#veil').classList.add('on'); setTimeout(() => location.reload(), 900); }); // needs a fresh start: dim first
+    const mine = b.dataset.tier === (auto ? 'auto' : tierName); b.setAttribute('aria-checked', mine);
+    b.addEventListener('click', () => { if (mine) return; store('localStorage', 'dioTier', b.dataset.tier); // 'auto' is no level, so it is found out again
+      $('#veil').classList.add('on'); setTimeout(() => location.reload(), 900); }); // needs a fresh start: dim first
   });
+
+  // What the chosen level means, in one plain line.
+  const MEANS = { low: 'fewer plants and softer shadows, the easiest on phone and battery', medium: 'more plants, finer shadows', high: 'nearly everything, for most laptops', ultra: 'every plant and the finest light, for strong computers' };
+  let told = 0; const explain = (now) => {
+    if (now - told < 1000 || !cls.contains('open')) return; told = now;
+    const text = `${LEVEL[tierName]}${auto ? ', chosen for this device' : ''}: ${MEANS[tierName]}.${window.__dio.stats().governor === 'lowered' ? ' A little softer just now, to stay smooth.' : ''}`; if ($('#doing').textContent !== text) $('#doing').textContent = text;
+  };
 
   const press = (id, on) => $(id).setAttribute('aria-pressed', !!on);
   function paint() {
@@ -116,8 +124,10 @@ export function createUI({ rig, world, lights, camera, canvas, sound, tierName, 
     const W = innerWidth, H = innerHeight, s = document.documentElement.style, foot = $('#foot');
     if (!cls.contains('open')) { canvas.style.transform = canvas.style.clipPath = ''; s.removeProperty('--cap'); return; }
     const put = (x, y, w, h) => { for (const [k, v] of Object.entries({ px: x, py: y, pw: w, ph: h })) s.setProperty(`--${k}`, `${v}px`); };
+    const row = $('#row').style; row.maxHeight = '';
     if (W <= H) { // upright: keep the middle of the picture, where the tank is
       const h = Math.max(H * 0.28, Math.min(H * 0.58, H - foot.offsetHeight - 70)), cut = (H - h) / 2;
+      const over = foot.offsetHeight + 70 + h - H; if (over > 0) row.maxHeight = `${$('#row').offsetHeight - over}px`; // the smallest phones: the lower rows scroll
       put(0, 0, W, h); canvas.style.transform = `translate(0,${-cut}px)`; canvas.style.clipPath = `inset(${cut}px 0)`; s.setProperty('--cap', `${H - h + 14}px`);
       return;
     }
@@ -125,7 +135,7 @@ export function createUI({ rig, world, lights, camera, canvas, sound, tierName, 
     const top = Math.max(8, Math.min(36, H * 0.035)), low = H > 520 ? 26 : 4; let k = 0.8, side = 0;
     for (let i = 0; i < 4; i++) { side = (W - W * k) / 2; put(side, top, W * k, H * k); const cols = H * k > 9 * 36 + 18 ? 1 : 2; k = Math.max(0.42, Math.min((H - top - foot.offsetHeight - low) / H, 1 - (2 * (cols * 48 + 32)) / W)); }
     side = (W - W * k) / 2; put(side, top, W * k, H * k);
-    canvas.style.transform = `translate(${side}px,${top}px) scale(${k})`; s.setProperty('--cap', `${H - top - H * k + 18}px`);
+    canvas.style.clipPath = ''; canvas.style.transform = `translate(${side}px,${top}px) scale(${k})`; s.setProperty('--cap', `${H - top - H * k + 18}px`);
   }
   const open = (on) => { if (!on && $('#panel').contains(document.activeElement)) $('#more').focus({ preventScroll: true }); cls.toggle('open', on); paint(); hang(); wake(); };
   addEventListener('resize', hang);
@@ -228,7 +238,7 @@ export function createUI({ rig, world, lights, camera, canvas, sound, tierName, 
     say, get hour() { return hour; },
     setHour(h) { setLink('hand'); setHour(h); },
     update(dt, now) {
-      gauge.update(now); names.update(now);
+      gauge.update(now); explain(now); names.update(now);
       if (!applied) { applied = true; apply(); paint(); }
       if (cls.contains('opening')) wake(); else if (!asked) { asked = true; if (sound.on) needle(); } // the icons show themselves once when the glass has cleared, and the volume with them
       if (link === 'clock') { // glide to real time, then keep up with it

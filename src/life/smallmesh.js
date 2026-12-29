@@ -84,7 +84,7 @@ export function shrimpShell() {
     limb(SH.ant, 0, side, [0.36, -0.004, side * 0.018], long, r1, 4);
     for (const [k, len] of [[1, 0.42], [2, 0.32]]) { const p = [], r2 = []; for (let i = 0; i <= 11; i++) { const v = i / 11; p.push([len * v, 0.09 * k * v * v + 0.02 * v, side * (0.06 * k * v)]); r2.push(v < 0.12 ? 0.007 - k * 0.0008 : 0.0026 * (1 - v) ** 0.8 + 0.0007); } limb(SH.ant, k, side, [0.355, 0.012, side * 0.01], p, r2, 4); }
   }
-  const out = g.build(); out.userData.limbs = true; out.userData.coarse = 1.15; out.userData.nearAt = 0.5; return out; // many and small: the full mesh is for the few right in front
+  const out = g.build(); out.userData.limbs = true; out.userData.coarse = 0.75; out.userData.mid = 0.4; out.userData.nearAt = 0.7; return out; // many and small: the full mesh is for the few right in front
 }
 export function shrimpInner() { // what shows through the shell: gut, liver, eggs; and the black eyes on their stalks
   const g = new Geo(SPEC), at = (x) => ({ base: [0, 0, 0, jointOf(x)] });
@@ -94,7 +94,7 @@ export function shrimpInner() { // what shows through the shell: gut, liver, egg
   g.ball([0.205, 0.004, 0], [0.058, 0.028, 0.025], 14, 9, () => ({ aux: [SH.gut, 0, 1, 0], base: [0, 0, 0, 0] })); g.ball([0.285, 0.02, 0], [0.03, 0.02, 0.018], 10, 7, () => ({ aux: [SH.gut, 0.6, 1, 0], base: [0, 0, 0, 0] }));
   g.ball([0.12, 0.044, 0], [0.09, 0.02, 0.034], 12, 8, () => ({ aux: [SH.eggs, 0, 0, 0], base: [0, 0, 0, 0] })); // saddle
   for (let i = 0; i < 26; i++) { const u = i / 26, a = i * 2.4, x = -0.02 - u * 0.25; g.ball([x, -0.06 + u * 0.014 + Math.sin(a) * 0.014, Math.cos(a) * 0.026], [0.0145, 0.0125, 0.0125], 6, 4, (n) => ({ aux: [SH.eggs, 1, u, 0], normal: n, ...at(x) })); }
-  const out = g.build(); out.userData.coarse = 0.9; out.userData.nearAt = 0.5; return out;
+  const out = g.build(); out.userData.coarse = 0.7; out.userData.mid = 0.4; out.userData.nearAt = 0.7; return out;
 }
 /**
  * Pose values of a shrimp: 0 position and length, 1 quaternion, 2 walk phase, walk strength, tail flip 0..1, swim 0..1, 3 picking phase, picking strength,

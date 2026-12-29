@@ -10,4 +10,4 @@ export const look = { ...DEFAULTS, ...saved }, keep = () => store('localStorage'
 
 /** Browsers allow sound only after a touch or a key. These events count, and are meant. */
 export const TOUCHES = ['pointerdown', 'pointerup', 'keydown'];
-export const deliberate = (e) => e.isTrusted && !e.repeat && !e.target.closest?.('#tone') && !['m', 'M', 'Escape', 'Tab', 'Shift', 'Control', 'Alt', 'Meta'].includes(e.key) && !(e.type === 'pointerdown' && e.pointerType !== 'mouse');
+export const deliberate = (e) => e.isTrusted && !e.repeat && !e.target.closest?.('#tone,a') && !['m', 'M', 'Escape', 'Tab', 'Shift', 'Control', 'Alt', 'Meta'].includes(e.key) && !(e.type === 'pointerdown' && e.pointerType !== 'mouse');

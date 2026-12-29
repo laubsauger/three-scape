@@ -9,6 +9,8 @@ import { path, mirrorPoint, interfacePoint } from '../core/optics.js';
 
 await MeshoptSimplifier.ready;
 
+export { FILM, natural } from '../plants/natural.js'; // one film and one switch for wood, stone and leaves
+
 export const hash = (a, b = 0, c = 0) => {
   let h = Math.imul(a | 0, 374761393) ^ Math.imul(b | 0, 668265263) ^ Math.imul(c | 0, 1440662683);
   h = Math.imul(h ^ (h >>> 13), 1274126177);

@@ -15,5 +15,5 @@
 .opening #tanks,.bare #tanks{display:none}
 @keyframes tank{from{transform:scale(1.04)}to{transform:scale(1.11) translateX(-1.5%)}}
 @media(max-aspect-ratio:1/1){.choosing #view{transform:translate(0,-9vh)}#tanks{bottom:calc(74px + var(--b));justify-content:flex-start}}
-@media(max-height:520px) and (min-aspect-ratio:1/1){#tanks{bottom:calc(50px + var(--b))}#tanks button{flex-basis:138px;min-width:118px}.choosing #view{transform:translate(21vw,0) scale(.58)}}
+@media(max-height:520px) and (min-aspect-ratio:1/1){#tanks{bottom:calc(50px + var(--b))}#tanks button{flex-basis:138px;min-width:118px}#tanks button>span+span{font-size:14px}.choosing #view{transform:translate(21vw,0) scale(.58)}}
 @media(prefers-reduced-motion:reduce){#tanks,#tanks img{transition-duration:.01s;animation:none}}

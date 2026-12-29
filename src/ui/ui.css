@@ -33,7 +33,7 @@ button.i::after,.s::after{content:attr(data-label);position:absolute;z-index:2;t
 @media(hover:hover){#tone:hover .s{opacity:1;visibility:visible;transition:opacity .35s}}
 .silent input{opacity:.5}#quiet #tone.on .i::after{opacity:0}
 #quiet svg{filter:drop-shadow(0 0 3px rgba(0,0,0,.8))}
-.idle:not(.open) #quiet{opacity:0;pointer-events:none}
+.idle:not(.open,.choosing) #quiet{opacity:0;pointer-events:none}
 .bare #quiet,.opening #quiet,.opening #panel,.opening #caption{opacity:0;visibility:hidden;pointer-events:none}
 
 /* Statistics: four lines of small print in the corner of the picture, for whoever asks. */
@@ -44,7 +44,7 @@ button.i::after,.s::after{content:attr(data-label);position:absolute;z-index:2;t
 #tags button{position:fixed;left:0;top:0;z-index:1;appearance:none;border:0;background:none;margin:0;padding:12px 10px 8px;min-height:44px;cursor:pointer;color:var(--ink);font:italic 16px/1.1 var(--serif);white-space:nowrap;text-shadow:0 0 10px #000,0 0 4px #000,0 0 1px #000;opacity:0;visibility:hidden;transition:opacity .8s,visibility 0s .8s}
 #tags button.on{opacity:.8;visibility:visible;transition:opacity .8s,visibility 0s}#tags button.on:is(:hover,:focus-visible){opacity:1}#tags :focus-visible{outline:1px solid var(--dim);outline-offset:-3px}
 #tags small{display:block;font:11px/1.3 var(--sans);color:var(--dim);margin-top:2px}#tags small:empty{display:none}
-.open #tags,.bare #tags,.opening #tags{display:none}
+.open #tags,.choosing #tags,.choosing #caption,.bare #tags,.opening #tags{display:none}
 
 /* Opening the rest draws the picture back like a print in its margin. Everything sits on that margin, never on the tank. */
 #panel{position:fixed;inset:0;pointer-events:none;opacity:0;visibility:hidden;transition:opacity .35s,visibility 0s .35s}
@@ -68,6 +68,7 @@ button.i::after,.s::after{content:attr(data-label);position:absolute;z-index:2;t
 .s input::-moz-range-track{height:1.5px;background:var(--rail,linear-gradient(90deg,var(--ink) var(--v,50%),#4a463f var(--v,50%)))}
 .s input::-webkit-slider-thumb{appearance:none;width:11px;height:11px;margin-top:-4.75px;border-radius:50%;background:var(--ink);box-shadow:0 0 0 4px #000}
 .s input::-moz-range-thumb{width:11px;height:11px;border:0;border-radius:50%;background:var(--ink);box-shadow:0 0 0 4px #000}
+#doing{flex:1 0 calc(100% - 270px);margin:0 270px 0 0;padding:0 10px;min-height:1.5em;font:12px/1.5 var(--sans);color:var(--dim);text-wrap:balance}
 #ears b,#ears .w{font:500 11px/1 var(--sans);color:var(--dim);white-space:nowrap}#ears b{margin-right:10px;color:var(--ink)}#ears .w{position:absolute;left:42px;top:3px;pointer-events:none}
 #warmth{--rail:linear-gradient(90deg,#8fb0dc,#e9e4da 50%,#eda25c)}
 
@@ -81,13 +82,22 @@ body:not(.bare) #back{display:none}
 #views{left:calc(10px + var(--l));right:calc(10px + var(--r));top:calc(var(--py) + var(--ph) + 112px);height:auto;flex-flow:row nowrap;justify-content:space-between;gap:0}
 #views .gap{display:none}#views .i{height:48px;width:auto;flex:1 1 0}#views .i::after{top:46px}#views .i:first-child::after{left:6px;transform:none}#views .i:last-child::after{left:auto;right:6px;transform:none}
 #foot{left:calc(20px + var(--l));width:auto;right:calc(20px + var(--r));padding-top:10px}#day{position:absolute;left:0;right:0;top:58px;margin:0}#time{gap:0}#hour{margin-right:auto}
-#row{margin:116px -10px 0;gap:6px 0;justify-content:space-between}#row .pair{width:100%;gap:18px}#row .pair .s{flex:1;margin:0}#row .pair input{flex:1;width:0;min-width:0}
+#doing{flex-basis:100%;margin:0}
+#row{overflow-y:auto;scrollbar-width:none;overscroll-behavior:contain;margin:116px -10px 0;gap:6px 0;justify-content:space-between}#row .pair{width:100%;gap:18px}#row .pair .s{flex:1;margin:0}#row .pair input{flex:1;width:0;min-width:0}
 #quiet{right:calc(10px + var(--r));bottom:calc(10px + var(--b))}#quiet .i::after{top:auto;bottom:48px}#caption{font-size:18px}}
-@media(max-height:520px) and (min-aspect-ratio:1/1){#views .gap{display:none}#views .i{height:calc(var(--ph)/5)}#foot{padding-top:2px}#time{height:36px}#row{margin-top:0;gap:0 12px}#hour{font-size:26px;width:78px}#quiet{right:calc(8px + var(--r));bottom:calc(4px + var(--b))}#quiet .i::after{top:auto;bottom:44px}}
+@media(max-width:350px){#row .pair{gap:6px}#ears b{margin-right:2px}#ears .w{left:38px}}
+@media(max-height:520px) and (min-aspect-ratio:1/1){#views .gap{display:none}#views .i{height:calc(var(--ph)/5)}#foot{left:calc(24px + var(--l));width:auto;right:calc(16px + var(--r));padding-top:2px}#time{height:36px}#row{margin-top:0;gap:0 12px}#hour{font-size:26px;width:78px}#quiet{right:calc(8px + var(--r));bottom:calc(4px + var(--b))}#quiet .i::after{top:auto;bottom:44px}}
 @media(prefers-reduced-motion:reduce){#view,#panel,.open #panel,#quiet,.i::before,#caption{transition-duration:.01s;transition-delay:0s}}
 @media(prefers-contrast:more){.i,#quiet .i{opacity:1}:root{--dim:#d5cfc4}}
 
+/* Who made it: a disc of glass with a camera on it, and the name. On the loading screen and in the credits. */
+.maker{display:inline-flex;align-items:center;gap:10px;min-height:44px;padding:0 8px 0 2px;color:var(--ink);text-decoration:none!important;font:500 13px/1 var(--sans);letter-spacing:.02em;opacity:.86;transition:opacity .4s}
+.maker i{display:grid;place-items:center;width:30px;height:30px;border-radius:50%;background:radial-gradient(circle at 34% 22%,rgba(255,250,238,.26),rgba(255,250,238,.07) 58%,rgba(255,250,238,.13));box-shadow:inset 0 0 0 1px var(--line),inset 0 1px 1px rgba(255,252,244,.3),0 2px 10px rgba(0,0,0,.28);backdrop-filter:blur(9px) saturate(1.3);-webkit-backdrop-filter:blur(9px) saturate(1.3);transition:filter .4s}
+:is(#load,#credit) .maker svg{width:17px;height:17px;margin:0;fill:none;stroke:currentColor;stroke-width:1.5;stroke-linecap:round;stroke-linejoin:round}.maker .dot{fill:currentColor;stroke:none}
+.maker:is(:hover,:focus-visible){opacity:1}.maker:is(:hover,:focus-visible) i{filter:brightness(1.35)}.maker:focus-visible{outline:1px solid var(--dim);outline-offset:1px;border-radius:3px}
+#credit .maker{margin-bottom:26px;font-size:15px}
+
 /* Credits: a few lines of print on the dark, gone with a click anywhere. */
-#credit{max-width:min(560px,86vw);padding:0;border:0;background:none;color:var(--ink);text-align:center;font:italic 21px/1.45 var(--serif)}#credit::backdrop{background:rgba(4,6,6,.86)}
+#credit{max-width:min(560px,86vw);padding:0;border:0;background:none;color:var(--ink);text-align:center;font:italic 21px/1.45 var(--serif)}#credit::backdrop{background:rgba(4,6,6,.93)}
 #credit p{margin:0 0 34px}#credit small{display:block;margin-top:8px;font:13px/1.6 var(--sans);color:var(--dim)}#credit a{color:inherit;text-decoration-thickness:1px;text-underline-offset:3px;text-decoration-color:var(--dim)}
 #credit button{border:0;background:none;color:var(--dim);font:500 12px var(--sans);padding:12px 18px;cursor:pointer}#credit button:hover{color:var(--ink)}

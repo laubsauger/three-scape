@@ -1,7 +1,7 @@
 // Skin, eyes and fins. Everything is evaluated from the fish's rest pose, so patterns stay glued while it bends.
 import {
   Fn, vec2, vec3, vec4, float, color, varying, attribute, mix, smoothstep, abs, sin, cos, exp, dot, cross, normalize, floor, fract, max, min, fwidth,
-  normalWorldGeometry, positionWorld, cameraPosition, select, sqrt, pow, length, hash, saturate, luminance, sign, step,
+  normalWorldGeometry, positionWorld, cameraPosition, select, sqrt, pow, length, hash, tanh, saturate, luminance, sign, step,
 } from 'three/tsl';
 import { PIVOT, PART, DOME, eyeFrame, tailEnd } from './fishmesh.js';
 import { multi } from './rig.js';
@@ -16,14 +16,23 @@ const box = (x, a, b, e) => smoothstep(a - e, a + e, x).mul(smoothstep(b + e, b 
 /** Distance from (s, y) to the line between two points, for painted stripes. */
 const toLine = (s, y, a, b, c, d) => { const p = vec2(s.sub(a), y.sub(b)), v = vec2(c - a, d - b); return length(p.sub(v.mul(dot(p, v).div(v.dot(v)).clamp(0, 1)))); };
 
+/** A fold in the skin between two points: how deep it is at this place, and the slope of its sides. */
+const crease2 = (s, y, a, b, c, d, w) => {
+  const p = vec2(s.sub(a), y.sub(b)).toVar(), v = vec2(c - a, d - b), off = p.sub(v.mul(dot(p, v).div(v.dot(v)).clamp(0, 1))).toVar(), l = length(off).toVar();
+  return { d: smoothstep(w, 0, l), g: off.div(w).mul(smoothstep(w * 2, w * 0.4, l)) };
+};
+// Pores of the sense organs on a cichlid's head, below the eye, down the edge of the cheek, along the jaw and on the brow: s, y.
+const PITS = [[0.083, 0.02], [0.103, -0.014], [0.135, -0.031], [0.172, -0.027], [0.207, -0.004], [0.23, -0.034], [0.236, -0.063], [0.216, -0.09], [0.182, -0.103], [0.062, -0.031], [0.094, -0.056], [0.132, -0.082], [0.068, 0.052], [0.098, 0.088]];
+
 /**
  * Overlapping scales, a little uneven, fading out before they can alias. grad: slope (tailward, around), rim: the clear free edge, a fine line,
  * shade: the thin shadow it throws on the next scale, net: a broad dark edge as in a net pattern, id: tone of the scale around 0.5,
  * raw: evenly spread 0..1, c: place on the scale in skin units, r: distance from its middle.
  */
-export const scales = (s, arc, count) => {
+export const scales = (s0, arc0, count, grow) => { // grow: places in a stretched skin, where scales are smaller, and by how much. Slopes stay in skin units
+  const s = grow ? grow.s : s0, arc = grow ? grow.arc : arc0, odd = grow ? 0.08 : 0; // odd: no two scales are equally large
   const size = (c) => pow(pow(abs(c.x).mul(2), 1.55).add(pow(abs(c.y).mul(2), 1.55)), 1 / 1.55).mul(0.5); // the part you see is a rounded rhombus, not a disc
-  const sway = vec2(n3(s.mul(11), arc.mul(11), 2), n3(s.mul(11), arc.mul(11), 9)).mul(0.16);
+  const sway = vec2(n3(s.mul(11), arc.mul(11), 2), n3(s.mul(11), arc.mul(11), 9)).mul(grow ? 0.3 : 0.16);
   const a = s.mul(count).add(sway.x).toVar(), b = arc.mul(count * 0.9).add(sway.y).toVar();
   const row = floor(a.mul(2)).toVar();
   const cell = (r) => {
@@ -31,14 +40,14 @@ export const scales = (s, arc, count) => {
     const col = floor(b.sub(off).add(0.5));
     return vec4(a.sub(r.mul(0.5)), b.sub(col).sub(off), r, col);
   };
-  const c0 = cell(row).toVar(), c1 = cell(row.add(1)).toVar(), r0 = size(c0).toVar(), over = r0.lessThan(0.5).toVar();
+  const c0 = cell(row).toVar(), c1 = cell(row.add(1)).toVar(), r0 = size(c0).toVar(), over = r0.lessThan(odd ? hash(c0.z.mul(23).add(c0.w.mul(71)).add(7000)).sub(0.5).mul(odd).add(0.5) : 0.5).toVar();
   const c = select(over, c0, c1).toVar(), r = size(c).toVar();
   const px = max(fwidth(s), fwidth(arc)).mul(count).toVar(), keep = smoothstep(0.5, 0.2, px).toVar();
   const w = px.mul(1.2).max(0.045).toVar(), free = smoothstep(0.02, 0.3, c.x).mul(keep).toVar();
   const rim = smoothstep(w.mul(1.7), w.mul(0.5), float(0.5).sub(r)).mul(free).mul(float(0.045).div(w).sqrt()).toVar();
   const shade = select(over, 0, smoothstep(0.16, 0, r0.sub(0.5))).mul(keep).toVar();
   const raw = hash(c.z.mul(57).add(c.w.mul(131)).add(9000)).toVar();
-  return { grad: vec2(c.x.mul(0.42).add(rim.mul(0.5)).sub(shade.mul(0.25)), c.y.mul(0.5)).mul(keep), rim, shade, net: smoothstep(0.33, 0.5, r).mul(free), raw, id: raw.sub(0.5).mul(0.45).add(0.5), keep, r, c: c.xy.div(vec2(count, count * 0.9)) };
+  return { grad: vec2(c.x.mul(0.42).add(rim.mul(0.5)).sub(shade.mul(0.25)), c.y.mul(0.5)).mul(keep), rim, shade, net: smoothstep(0.33, 0.5, r).mul(free), raw, id: raw.sub(0.5).mul(0.45).add(0.5), keep, r, c: c.xy.div(grow ? grow.dense.mul(vec2(count, count * 0.9)) : vec2(count, count * 0.9)) };
 };
 
 // Each skin returns { c albedo, r roughness, m metalness, mir: silver that mirrors the water around it, gp: guanine platelets (reflected wavelength
@@ -115,7 +124,7 @@ const SKIN = {
     c.mulAssign(sc.net.mul(mix(float(0.5), 0.24, dress)).mul(fine.mul(0.8).add(dust.mul(0.6)).add(0.9).clamp(0.2, 1.2)).mul(smoothstep(0.24, 0.32, s)).oneMinus()); // dark cells gather along the scale edges
     // Black: band along the flank, stripes on cheek, lore and forehead, a spot at the tail.
     const j = fine.mul(0.009).add(dust.mul(0.008)).toVar(), pen = (d, w) => smoothstep(w + 0.0065, w - 0.0055, d.add(j)).max(x.cells(d.sub(w), 0.016).mul(0.55));
-    const band = pen(abs(py.sub(0.012).add(wave.mul(0.006)).add(s.sub(0.6).mul(0.012))), 0.0185).mul(smoothstep(0.19, 0.22, s)).toVar();
+    const band = smoothstep(0.029, 0.008, abs(py.sub(0.012).add(wave.mul(0.006)).add(s.sub(0.6).mul(0.012))).add(j.mul(1.6))).max(x.cells(abs(py.sub(0.012)).sub(0.02), 0.022).mul(0.5)).mul(smoothstep(0.19, 0.22, s)).toVar();
     band.mulAssign(mix(cloud.mul(0.3).add(0.72), gauss(s, 0.47, 0.05).mul(0.9).add(0.3), dress)); // in brood dress it shrinks towards one spot
     const cheek = pen(toLine(s, y, 0.17, 0.02, 0.262, -0.098), 0.0115), lore = pen(toLine(s, y, 0.13, 0.036, 0.035, 0.006), 0.007), brow = pen(toLine(s, y, 0.165, 0.08, 0.2, 0.16), 0.0075);
     const tail = smoothstep(1.1, 0.8, length(vec2(s.sub(0.975).div(0.03), y.div(0.042))).add(fine.mul(0.15)));
@@ -130,7 +139,7 @@ const SKIN = {
     c.mulAssign(light.mul(0.35).add(0.65));
     // Metal: blue-green on the scale centres of the male and in worm lines over his cheeks, a little gold on her.
     const worm = smoothstep(0.2, 0, abs(n3(s.mul(30), y.mul(44), seed.mul(13).add(x.side)))).mul(smoothstep(-0.25, 0.35, fine.add(dust.mul(0.5)))).mul(box(s, 0.14, 0.28, 0.03)).mul(smoothstep(0.03, -0.01, y)).mul(0.5);
-    const pearl = smoothstep(0.5, 0.36, sc.r).mul(smoothstep(-0.3, 0.25, sc.c.x.mul(COUNT.ram)).mul(0.6).add(0.4)).mul(n3(s.mul(70), arc.mul(260), seed.mul(9)).mul(0.5).add(1)).mul(sc.keep).add(sc.keep.oneMinus().mul(0.35)).mul(sc.id.mul(0.7).add(cloud.mul(0.8)).add(0.35).clamp(0, 1)).mul(smoothstep(0.27, 0.36, s)).mul(smoothstep(0.13, 0.07, y));
+    const pearl = smoothstep(0.5, 0.36, sc.r).mul(smoothstep(-0.3, 0.25, sc.c.x.mul(COUNT.ram)).mul(0.6).add(0.4)).mul(n3(s.mul(70), arc.mul(260), seed.mul(9)).mul(0.5).add(1)).mul(sc.keep).add(sc.keep.oneMinus().mul(0.35)).mul(sc.id.mul(0.7).add(cloud.mul(0.8)).add(0.35).clamp(0, 1)).mul(smoothstep(0.285, 0.33, s)).mul(smoothstep(0.13, 0.07, y));
     const blue = pearl.mul(0.75).max(worm).mul(light.mul(0.8).add(0.2)).mul(ink.mul(0.85).oneMinus()).mul(mix(float(1), 0.2, female)).toVar(), clearInk = ink.mul(0.9).oneMinus();
     const gp = vec4(mix(sc.id.mul(46).add(cloud.mul(24)).add(594), 720, female), mix(float(0.62), 0.4, female), blue.mul(0.075).add(0.006).mul(clearInk), blue.mul(0.75).add(0.14).mul(clearInk));
     return { c, gp, ink, lift: float(0.7), r: sc.id.mul(0.12).add(0.35), m: float(0), mir: clearInk.mul(0.03), up: float(0.08), relief: float(0.32), rim: 0.5 };
@@ -251,14 +260,20 @@ export function bodySurface(name, sp, rig, base) {
       const V = normalize(cameraPosition.sub(positionWorld)).toVar();
       // The head has its own small scales. Tone and shimmer change over with them at the gill cover, so the two patterns never overlap.
       const plated = name === 'cory' || name === 'oto', bare = () => ({ grad: vec2(0), rim: float(0), shade: float(0), net: float(0), id: float(0.5), raw: float(0.5), keep: float(0), r: float(0.3), c: vec2(0) }); // catfish wear plates, not scales
-      const sc = plated ? bare() : scales(s, arc, COUNT[name]), cheek = plated ? bare() : scales(s, arc, COUNT[name] * 1.5), headMask = smoothstep(-0.002, 0.002, s.sub(sp.gill).add(y.add(0.01).pow2().mul(1.6))).toVar();
+      // The cichlid's rows follow its outline: they draw together towards the tail and the nape, and the scales shrink there, at the back and at the belly.
+      let grow; if (name === 'ram') {
+        const near = s.sub(0.27).div(0.1), end = s.sub(1.02).div(0.16), sech = (q) => { const e = exp(q).toVar(); return e.add(e.reciprocal()).mul(0.5).pow(2).reciprocal(); };
+        const taper = mix(1, 1.55, smoothstep(0.5, 1, s)).mul(mix(1.3, 1, smoothstep(0.2, 0.46, s))).toVar(), up = arc.mul(taper).toVar();
+        grow = { s: s.add(tanh(near).mul(0.07)).add(tanh(end).mul(0.055)).add(arc.mul(arc).mul(0.5)).toVar(), arc: up.add(up.pow(3).mul(5)).toVar(), dense: vec2(sech(near).mul(0.7).add(sech(end).mul(0.34)).add(1), taper.mul(up.mul(up).mul(15).add(1))).toVar() };
+      }
+      const sc = plated ? bare() : scales(s, arc, COUNT[name], grow), cheek = plated ? bare() : scales(s, arc, COUNT[name] * 1.5), headMask = smoothstep(-0.002, 0.002, s.sub(sp.gill).add(y.add(0.01).pow2().mul(1.6))).toVar();
       sc.id = mix(cheek.id.sub(0.5).mul(0.4).add(0.5), sc.id, headMask).toVar(); sc.r = mix(cheek.r, sc.r, headMask).toVar();
       // Where the line of sight meets a layer some way under the skin, in skin coordinates.
       const deep = (d) => vec2(s.sub(dot(V, T).mul(d)), y.sub(V.y.sub(dot(V, N).mul(N.y)).mul(d)));
       const x = { deep, s, y, arc, sc, N, V, P, RN, light: s5.y, mood: s5.x, seed: s5.w, female: s2.w, side: sign(P.z) };
       // Pigment sits in the scales. So a pattern is looked up part of the way towards the middle of each scale, with a small error of its own:
       // its borders step from scale to scale, and no two fish, nor the two sides of one, get the same.
-      const own = s5.w.mul(37).add(x.side.mul(4.3)).toVar(), hold = plated ? float(0) : mix(cheek.keep, sc.keep, headMask).mul(0.6).toVar(), lie = plated ? vec2(0) : mix(cheek.c, sc.c, headMask);
+      const own = s5.w.mul(37).add(x.side.mul(4.3)).toVar(), hold = plated ? float(0) : mix(cheek.keep.mul(name === 'ram' ? 0.25 : 1), sc.keep, headMask).mul(name === 'ram' ? 0.26 : 0.6).toVar(), lie = plated ? vec2(0) : mix(cheek.c, sc.c, headMask);
       x.ps = s.sub(lie.x.mul(hold)).add(hold.mul(sc.id.sub(0.5)).mul(0.02)).toVar(); x.py = y.sub(lie.y.mul(hold)).add(hold.mul(sc.id.sub(0.5)).mul(0.016)).toVar();
       x.wave = n3(s.mul(6), y.mul(6), own).toVar(); x.fine = n3(s.mul(48), arc.mul(48), own).toVar(); x.dust = n3(s.mul(170), arc.mul(170), own).toVar();
       // Single pigment cells, thickest where d (distance from a border) is 0 and gone at w.
@@ -280,7 +295,7 @@ export function bodySurface(name, sp, rig, base) {
       const LL = { cardinal: [0.27, 0.42, 0.018], rummynose: [0.27, 0.45, 0.012], ram: [0.32, 0.93, 0.078] }[name];
       if (LL) {
         const ly = name === 'ram' ? y.sub(mix(0.078, 0.002, smoothstep(0.6, 0.68, s))) : y.sub(LL[2]), cellX = fract(s.mul(COUNT[name])).sub(0.5), ow = 1 / COUNT[name];
-        const pore = smoothstep(0.16, 0.08, length(vec2(cellX, ly.div(ow)))).mul(smoothstep(LL[0], LL[0] + 0.02, s)).mul(smoothstep(LL[1], LL[1] - 0.02, s)).mul(sc.keep);
+        const pore = (grow ? smoothstep(0.1, 0.05, length(sc.c.mul(grow.dense).mul(COUNT[name]))).mul(step(abs(ly.sub(sc.c.y)).mul(grow.dense.y), ow * 0.45)) : smoothstep(0.16, 0.08, length(vec2(cellX, ly.div(ow))))).mul(smoothstep(LL[0], LL[0] + 0.02, s)).mul(smoothstep(LL[1], LL[1] - 0.02, s)).mul(sc.keep);
         c.mulAssign(pore.mul(0.55).oneMinus());
       }
       const body = select(aux.x.lessThan(0.3), 1, 0), root = smoothstep(0.9, CUT - 0.015, s.add(x.fine.mul(0.02))).mul(body).toVar();
@@ -289,13 +304,18 @@ export function bodySurface(name, sp, rig, base) {
       c.mulAssign(sc.shade.mul(k.rim ?? 0.8).mul(headMask).mul(0.32).oneMinus()); c.addAssign(c.mul(0.25).add(vec3(0.009, 0.01, 0.009)).mul(sc.rim.mul(k.rim ?? 0.8).mul(headMask)));
       // Creases: gill slit, mouth, eye socket.
       const ge = float(sp.gill).sub(y.add(0.01).pow2().mul(1.6));
-      const slit = smoothstep(0.012, 0.0, abs(s.sub(ge).sub(0.004))).mul(smoothstep(-0.13, -0.08, y)).mul(smoothstep(sp.U[3] * 0.6, sp.U[3] * 0.15, y)).mul(sp.sucker ? smoothstep(-0.92, -0.6, normalize(RN).y) : 1).toVar(); // catfish are closed below
-      c.assign(mix(c, c.mul(0.3).add(vec3(0.03, 0.002, 0.002).mul(s4.w)), slit.mul(0.36)));
+      const slit = smoothstep(name === 'ram' ? 0.0075 : 0.012, 0.0, abs(s.sub(ge).sub(0.004))).mul(smoothstep(-0.13, -0.08, y)).mul(smoothstep(sp.U[3] * 0.6, sp.U[3] * 0.15, y)).mul(sp.sucker ? smoothstep(-0.92, -0.6, normalize(RN).y) : 1).toVar(); // catfish are closed below
+      c.assign(mix(c, c.mul(0.3).add(vec3(0.03, 0.002, 0.002).mul(s4.w)), slit.mul(name === 'ram' ? 0.75 : 0.36)));
+      if (name === 'ram') { // the gill cover is a plate of its own: a thin soft skin along its edge, and a shadow under it that widens with every breath
+        const high = smoothstep(sp.U[3] * 0.62, sp.U[3] * 0.2, y), from = s.sub(ge).toVar();
+        c.assign(mix(c, vec3(0.15, 0.105, 0.062), smoothstep(-0.02, -0.006, from).mul(step(from, 0)).mul(high).mul(0.4)));
+        c.mulAssign(smoothstep(s4.w.mul(0.022).add(0.014), 0, from).mul(step(0, from)).mul(high).mul(0.5).oneMinus());
+      }
       const inMouth = smoothstep(-0.03, -0.15, aux.z).mul(body).mul(sp.sucker ? 0 : 1).toVar(); // the folded skin behind the lips
       const gape = smoothstep(0.0032, 0.0008, abs(arc)).mul(smoothstep(sp.mouth * 1.12, sp.mouth * 0.92, s)).mul(smoothstep(0.001, 0.007, s)).mul(body).mul(sp.sucker ? 0 : 1).max(inMouth).toVar();
       c.assign(mix(c, mix(vec3(0.03, 0.008, 0.006), vec3(0.006, 0.002, 0.002), inMouth), gape.mul(0.85)));
       const socket = length(vec2(s.sub(sp.eye[0]), y.sub(sp.eye[1]))).div(sp.eye[2] * 0.5);
-      c.mulAssign(float(1).sub(smoothstep(1.16, 0.98, socket).mul(0.8).mul(body)));
+      c.mulAssign(smoothstep(1.1, 0.97, socket).mul(0.72).add(smoothstep(1.7, 1.05, socket).mul(0.2)).mul(body).oneMinus()); // a thin dark rim that runs out into the skin
       const g = (k.g ? vec2(k.g).mul(root.oneMinus()).add(sc.grad.mul(k.relief)) : sc.grad.mul(k.relief)).add(glint).mul(headMask).toVar();
       g.x.addAssign(slit.mul(0.5)); g.y.addAssign(gape.mul(inMouth.oneMinus()).mul(arc.sign()).mul(0.3));
       // Nostrils, the crease of the preopercle and small sunken scales on the cheek.
@@ -305,10 +325,28 @@ export function bodySurface(name, sp, rig, base) {
       const pre = s.sub(mix(sp.gill, sp.eye[0] + sp.eye[2] * 0.5, 0.42)).add(y.sub(sp.eye[1]).mul(0.35));
       const crease = smoothstep(0.008, 0, abs(pre)).mul(smoothstep(sp.eye[1] + 0.01, sp.eye[1] - 0.03, y)).mul(smoothstep(-0.13, -0.09, y)).toVar();
       c.mulAssign(crease.mul(0.18).oneMinus()); g.x.addAssign(pre.clamp(-0.012, 0.012).div(0.012).mul(smoothstep(0.02, 0.008, abs(pre))).mul(0.3).mul(crease.greaterThan(0).select(1, 0)));
-      const onCheek = smoothstep(sp.eye[0] + 0.01, sp.eye[0] + 0.05, s).mul(headMask.oneMinus()).mul(smoothstep(1.25, 1.6, socket)).mul(name === 'cory' || name === 'oto' || name === 'kuhli' ? 0 : 0.6).toVar();
+      const onCheek = smoothstep(sp.eye[0] + 0.01, sp.eye[0] + 0.05, s).mul(headMask.oneMinus()).mul(smoothstep(1.25, 1.6, socket)).mul(name === 'cory' || name === 'oto' || name === 'kuhli' ? 0 : 0.6).toVar(); if (name === 'ram') onCheek.mulAssign(smoothstep(0.17, 0.29, s.sub(y.mul(0.35))).mul(0.75));
       g.addAssign(cheek.grad.mul(onCheek).mul(0.22)); c.mulAssign(cheek.shade.mul(onCheek).mul(0.3).oneMinus());
       // Skin of the head is smooth with fine pores.
       g.addAssign(vec2(n3(s.mul(90), arc.mul(90), 1), n3(s.mul(90), arc.mul(90), 5)).mul(0.05).mul(headMask.oneMinus()).mul(smoothstep(0.03, 0.006, fwidth(s))));
+      const naked = headMask.oneMinus().mul(body).toVar(), slimy = float(1).toVar();
+      if (!plated && name !== 'kuhli') { // Bare skin of the head: a matt coat of slime, in which every highlight breaks up, and fine pores.
+        slimy.assign(mix(float(1), smoothstep(-0.18, 0.3, n3(s.mul(34), arc.mul(40), own).add(x.dust.mul(0.45))).mul(0.75).add(0.12), naked));
+        const pq = vec2(s, arc).mul(150).toVar(), pi = floor(pq), ph = hash(pi.x.mul(37).add(pi.y.mul(311)).add(50000)).toVar(), pd = length(fract(pq).sub(0.5).add(vec2(ph, fract(ph.mul(37))).sub(0.5).mul(0.5)));
+        const pore = smoothstep(0.24, 0.08, pd).mul(step(0.55, fract(ph.mul(91)))).mul(smoothstep(0.35, 0.12, fwidth(pq.x))).mul(naked).toVar();
+        c.mulAssign(pore.mul(0.2).oneMinus()); r.assign(mix(r, x.dust.mul(0.12).add(0.52), naked));
+        g.addAssign(vec2(n3(s.mul(38), arc.mul(38), 21), n3(s.mul(38), arc.mul(38), 25)).mul(naked).mul(0.07));
+      }
+      if (name === 'ram') {
+        const near = vec2(9).toVar(); const kx = sp.gill / 0.31, ky = sp.D[3] / 0.124, py = (b) => sp.eye[1] + (b - 0.047) * ky; // laid out on the cockatoo cichlid, fitted to any other head
+        for (const [a, b] of PITS) { const v = vec2(s.sub(a * kx), y.sub(py(b))).toVar(); near.assign(select(dot(v, v).lessThan(dot(near, near)), v, near)); }
+        const pr = length(near).div(0.0028).toVar(), pit = smoothstep(1.15, 0.5, pr).mul(naked).toVar();
+        c.mulAssign(pit.mul(0.62).oneMinus()); c.addAssign(c.mul(smoothstep(0.5, 0, abs(pr.sub(1.5)))).mul(0.16).mul(naked)); g.addAssign(near.div(0.0028).mul(smoothstep(1.7, 0.9, pr)).mul(0.2).mul(naked));
+        // Folds: upper jaw, corner of the mouth, lower jaw, and the seam between the two plates of the gill cover.
+        for (const [a, b, e, d, w, k2] of [[0.058, 0.026, 0.078, -0.012, 0.0034, 0.5], [0.066, -0.008, 0.088, -0.03, 0.003, 0.55], [0.05, -0.036, 0.15, -0.088, 0.003, 0.3], [0.252, -0.036, 0.292, -0.078, 0.003, 0.3]]) {
+          const q = crease2(s, y, a * kx, py(b), e * kx, py(d), w); c.mulAssign(q.d.mul(k2).mul(naked).oneMinus()); g.addAssign(q.g.mul(k2 * 0.4).mul(naked));
+        }
+      }
       const n = normalize(N.add(T.mul(g.x)).add(B.mul(g.y)).add(vec3(0, 1, 0).mul(k.up).mul(N.y.abs().oneMinus()))).toVar();
 
       // Eye: a clear dome over a flat metal iris that lies level with the skin, so iris and pupil shift under the glass as you move round.
@@ -318,13 +356,13 @@ export function bodySurface(name, sp, rig, base) {
       const into = vec3(dot(V, ef), dot(V, eu), dot(V, eo).max(0.3)).toVar(); // clamped, so a grazing look does not run off under the rim
       const disc = ed.xy.sub(into.xy.mul(ed.z.mul(DOME).sub(0.1).max(0).div(into.z))).toVar(); // where this line of sight meets the iris
       const h = disc.sub(vec2(sin(s4.x), sin(s4.y)).mul(0.42)).toVar(), hr = length(h).toVar(), hd = h.div(hr.max(0.01)).toVar();
-      const ang = hr.sub(smoothstep(0.3, 1, hd.x).mul(0.05)).toVar(), soft = fwidth(ang).max(0.012).toVar(); // the pupil runs out to a point in front
+      const ang = hr.sub(smoothstep(0.2, 1, hd.x).mul(name === 'ram' ? 0.1 : 0.05)).toVar(), soft = fwidth(ang).max(0.012).toVar(); // the pupil runs out to a point in front
       const iris = mix(color(IRIS[name][2]), color(IRIS[name][1]), smoothstep(-0.25, 0.45, disc.y)).toVar();
       // Radial fibres in two sizes over a mottled ground: noise along the direction only, so it has no seam.
       const fib = n3(hd.x.mul(8), hd.y.mul(8).add(ang.mul(1.4)), s5.w.mul(9)).toVar(), hair = n3(hd.x.mul(22), hd.y.mul(22).add(ang.mul(2)), s5.w.mul(9).add(2)).toVar(), mot = n3(disc.x.mul(9), disc.y.mul(9), s5.w.mul(5).add(3)).toVar();
-      iris.mulAssign(fib.mul(0.4).add(hair.mul(0.22)).add(mot.mul(0.6)).add(0.85).max(0.12)); iris.assign(mix(iris, color(IRIS[name][0]), smoothstep(0.2, 0.6, hair.mul(0.6).add(mot)).mul(0.4)));
-      const inner = smoothstep(PUP + 0.1, PUP + 0.045, ang).toVar(), limb = smoothstep(0.74, 0.93, length(disc)).toVar();
-      iris.assign(mix(iris, color(IRIS[name][0]).mul(hair.mul(0.35).add(1.05)), inner.mul(0.85)));
+      iris.mulAssign(fib.mul(0.26).add(hair.mul(0.2)).add(mot.mul(0.6)).add(0.85).max(0.12)); iris.assign(mix(iris, color(IRIS[name][0]), smoothstep(0.2, 0.6, hair.mul(0.6).add(mot)).mul(0.4)));
+      const inner = smoothstep(PUP + 0.1, PUP + 0.045, ang).toVar(), limb = smoothstep(0.84, 0.98, length(disc)).toVar(), fleck = smoothstep(0.12, 0.42, n3(disc.x.mul(27), disc.y.mul(27), s5.w.mul(3).add(5)).add(mot.mul(0.35))).toVar(); // fleck: loose grains of metal
+      iris.assign(mix(iris, color(IRIS[name][0]).mul(hair.mul(0.35).add(1.05)), inner.mul(smoothstep(-0.5, 0.25, mot.add(fib.mul(0.5)))).mul(0.75))); iris.addAssign(color(IRIS[name][0]).mul(fleck).mul(0.3)); iris.mulAssign(smoothstep(0.55, 0.95, length(disc)).mul(0.5).oneMinus());
       if (name === 'ram') iris.mulAssign(smoothstep(0.24, 0.12, abs(disc.x.add(disc.y.mul(0.3)))).mul(0.62).oneMinus()); // the face stripe runs through the eye
       if (name === 'oto') iris.mulAssign(smoothstep(0.34, 0.16, abs(disc.y.add(0.1))).mul(0.55).oneMinus().mul(0.62));
       iris.mulAssign(smoothstep(0.35, 1.0, disc.y).mul(0.45).oneMinus()); // the lid shades it from above
@@ -351,16 +389,17 @@ export function bodySurface(name, sp, rig, base) {
       if (k.thru) e2.addAssign(thru.mul(ambientAt(positionWorld, V.negate()))); // light that comes through the fish
       // Polished gill cover, and the ring of the iris, are guanine too.
       const oper = smoothstep(sp.eye[0] + sp.eye[2] * 0.45, sp.eye[0] + sp.eye[2] * 0.8, s).mul(headMask.oneMinus()).mul(smoothstep(-0.13, -0.07, y)).mul(smoothstep(sp.U[3] * 0.75, sp.U[3] * 0.2, y)).mul({ rummynose: 0.35, kuhli: 0, cory: 0.25 }[name] ?? 1);
-      const GP = mix(vec4(k.gp).add(vec4(0, 0, oper.mul(0.05), oper.mul(0.35))), vec4(mot.mul(45).add(name === 'cardinal' ? 540 : 720), 0.5, inner.mul(0.1).add(0.12).mul(metal), metal.mul(0.7)), eye).toVar(); GP.w.addAssign(smoothstep(0.08, 0.5, N.y).mul(mix(float(0.4), sc.raw.mul(0.45).add(0.18), sc.keep)).mul(body).mul({ cory: 0.5, oto: 0.3, kuhli: 0.3 }[name] ?? 1.3)); GP.zw.mulAssign(root.oneMinus()); // single scales of the back flash under the lamps
-      GP.zw.mulAssign(slit.mul(0.75).max(gape).max(nostril).max(smoothstep(1.3, 1.05, socket).mul(body)).mul(0.9).oneMinus());
+      const GP = mix(vec4(k.gp).add(vec4(0, 0, oper.mul(0.05).mul(slimy), oper.mul(0.35).mul(slimy))), vec4(mot.mul(45).add(name === 'cardinal' ? 540 : 720), 0.5, inner.mul(0.1).add(0.12).mul(metal), metal.mul(fleck.mul(1.5).add(0.3))), eye).toVar(); GP.w.addAssign(smoothstep(0.08, 0.5, N.y).mul(mix(float(0.4), sc.raw.mul(0.45).add(0.18), sc.keep.mul(headMask))).mul(body).mul(slimy).mul({ cory: 0.5, oto: 0.3, kuhli: 0.3 }[name] ?? 1.3)); GP.zw.mulAssign(root.oneMinus()); // single scales of the back flash under the lamps
+      GP.zw.mulAssign(slit.mul(0.4).max(gape).max(nostril).max(smoothstep(1.16, 1.0, socket).mul(body)).mul(0.9).oneMinus());
+      const Ng = normalize(N.sub(T.mul(dot(N, T)).mul(smoothstep(0.03, 0.012, abs(s.sub(ge))).mul(body)))).toVar(); // crystals and slime run on over the step of the gill cover
       const sky0 = ambientAt(positionWorld, vec3(0, 1, 0)).toVar(), sky = sky0.max(U.skyColor.mul(skyDown(positionWorld)).mul(0.5)).toVar(), // in the shade of a leaf a wet skin still mirrors the bright surface further off
-        sheen = platelets(GN0(k, N), GP, V, vec3(0, 1, 0)).mul(sky).mul(mix(float(1), sc.raw.pow(3).mul(1.1).add(0.72).add(x.dust.mul(0.35)).add(x.fine.mul(0.35)), sc.keep.mul(headMask).mul(body)).max(0.2)).toVar(); // no two scales are equally bright, and none is even
+        sheen = platelets(GN0(k, Ng), GP, V, vec3(0, 1, 0)).mul(sky).mul(mix(float(1), sc.raw.pow(3).mul(1.1).add(0.72).add(x.dust.mul(0.35)).add(x.fine.mul(0.35)), sc.keep.mul(headMask).mul(body)).max(0.2)).toVar(); // no two scales are equally bright, and none is even
       e2.addAssign(sheen.mul(1.6).mul(root.oneMinus()));
       // The wet coat carries a soft light along the back. Under it every scale is tilted its own way, and the back is curved from head to tail:
       // while the fish turns, a bright spot runs along it from scale to scale.
-      const hv = normalize(V.add(vec3(0, 1, 0))).toVar(), coat = pow(dot(normalize(N.add(T.mul(x.wave.mul(0.06).add(sc.c.x.mul(sc.keep).mul(COUNT[name] * 0.16)))).add(B.mul(x.fine.mul(0.05).add(sc.c.y.mul(sc.keep).mul(COUNT[name] * 0.12))))), hv).max(0), 30).mul({ kuhli: 0.15, oto: 0.2, cory: 0.25 }[name] ?? 0.5).mul(root.oneMinus());
-      const gl = normalize(N.add(T.mul(s.sub(0.45).mul(0.9).add(sc.raw.sub(0.5).mul(0.34).mul(sc.keep)).add(sc.c.x.mul(COUNT[name] * 0.22)))).add(B.mul(id2.sub(0.5).mul(0.26).mul(sc.keep)))), gh = dot(gl, hv).max(0).toVar();
-      const run = mix(pow(gh, 40).mul(0.3), pow(gh, 160), sc.keep).mul(smoothstep(0.15, 0.55, N.y)).mul(smoothstep(0.16, 0.26, s)).mul(smoothstep(1, 0.88, s)).mul(sc.shade.oneMinus()).mul({ cory: 0.5, oto: 0.3, kuhli: 0.3 }[name] ?? 3);
+      const hv = normalize(V.add(vec3(0, 1, 0))).toVar(), coat = pow(dot(normalize(Ng.add(T.mul(x.wave.mul(0.06).add(g.x.mul(naked)).add(sc.c.x.mul(sc.keep.mul(headMask)).mul(COUNT[name] * 0.16)))).add(B.mul(x.fine.mul(0.05).add(g.y.mul(naked)).add(sc.c.y.mul(sc.keep.mul(headMask)).mul(COUNT[name] * 0.12))))), hv).max(0), 30).mul({ kuhli: 0.15, oto: 0.2, cory: 0.25 }[name] ?? 0.5).mul(root.oneMinus()).mul(slimy);
+      const gl = normalize(Ng.add(T.mul(s.sub(0.45).mul(0.9).add(sc.raw.sub(0.5).mul(0.34).mul(sc.keep)).add(sc.c.x.mul(COUNT[name] * 0.22)))).add(B.mul(id2.sub(0.5).mul(0.26).mul(sc.keep)))), gh = dot(gl, hv).max(0).toVar();
+      const run = mix(pow(gh, 40).mul(0.3), pow(gh, 160), sc.keep).mul(smoothstep(0.15, 0.55, N.y)).mul(smoothstep(0.16, 0.26, s)).mul(plated ? 1 : headMask).mul(smoothstep(1, 0.88, s)).mul(sc.shade.oneMinus()).mul({ cory: 0.5, oto: 0.3, kuhli: 0.3 }[name] ?? 3);
       e2.addAssign(sky.mul(mix(vec3(1, 0.97, 0.88), spectrum(GP.x).mul(1.3), 0.3).mul(run).add(coat)).mul(body).mul(gape.oneMinus()));
       // Light that has gone through the flesh. Blue and green are lost within millimetres, so thin places glow warm against a lamp: the edge of the
       // belly, the root of the tail, and the free rear edge of the gill cover, which is only a plate. Pigment holds it back. The far side of a fish
@@ -373,10 +412,14 @@ export function bodySurface(name, sp, rig, base) {
       // The wet cornea mirrors the water around it and carries one small window of light, whatever the lamps do.
       const Re = V.negate().reflect(normalize(N.add(vec3(0, 0.12, 0)))).toVar(), glass = pow(float(1).sub(dot(N, V).max(0)), 3).mul(0.35).add(0.03);
       const win = dot(Re, normalize(V.mul(0.75).add(vec3(0.12, 1, 0.1)))).toVar(); // the bright window, a soft sheen of the surface around it, and a faint second image from the back of the lens
-      const wet = ambientAt(positionWorld, Re).mul(glass).add(sky.mul(smoothstep(0.965, 0.995, win).pow(2).mul(9).add(smoothstep(0.55, 0.95, win).mul(0.05)).add(smoothstep(0.985, 0.996, dot(Re, normalize(V.mul(0.75).add(vec3(-0.35, -0.55, -0.1))))).mul(0.25)))).add(seen.max(sky.mul(0.5)).mul(iris).mul(metal).mul(1.1));
-      const ao = mix(0.42, 1, smoothstep(-0.95, 0.5, N.y)).mul(slit.mul(0.6).oneMinus()).mul(gape.mul(0.7).oneMinus()).mul(smoothstep(1.3, 1.0, socket).mul(0.4).mul(flat).oneMinus());
+      // The three lamps, small and hard, high on the dome, and between them the bright rippled surface.
+      const Rl = V.negate().reflect(N).toVar(), spark = float(0).toVar();
+      for (const at of lampPos) { const d = dot(Rl, normalize(vec3(at).sub(positionWorld))).toVar(), e = fwidth(d).min(0.02); spark.addAssign(smoothstep(float(0.9935).sub(e), 0.9975, d).add(smoothstep(0.96, 1, d).pow(3).mul(0.04))); }
+      const swell = smoothstep(-0.05, 0.35, n3(Rl.x.mul(5), Rl.z.mul(5).add(U.time.mul(0.25)), 3)).mul(smoothstep(0.45, 0.85, Rl.y)).mul(0.3);
+      const wet = ambientAt(positionWorld, Re).mul(glass).add(sky.mul(smoothstep(0.955, 1, win).pow(2).mul(1.5).add(spark.mul(7)).add(swell).add(smoothstep(0.55, 0.95, win).mul(0.05)).add(smoothstep(0.985, 0.996, dot(Re, normalize(V.mul(0.75).add(vec3(-0.35, -0.55, -0.1))))).mul(0.25)))).add(seen.max(sky.mul(0.5)).mul(iris).mul(metal).mul(1.1));
+      const ao = mix(0.42, 1, smoothstep(-0.95, 0.5, N.y)).mul(slit.mul(0.6).oneMinus()).mul(gape.mul(0.7).oneMinus()).mul(smoothstep(1.3, 1.0, socket).mul(0.22).mul(flat).oneMinus());
       return { c: mix(select(isBarbel, sucker, c), ec, eye), n: nn, r: mix(r, 0.045, eye), m: mix(m, 0, eye), e: e2.mul(flat).add(wet.add(sheen).mul(eye)), ao: ao.mul(crease.mul(0.3).oneMinus()), sp: mix(float(0.16), 0, eye), a: smoothstep(0, 0.002, float(CUT).add(sc.raw.sub(0.5).mul(0.012)).add(x.fine.mul(plated ? 0.035 : 0.01)).add(x.dust.mul(plated ? 0.02 : 0)).sub(plated ? 0.012 : 0).sub(s.sub(sc.c.x.mul(0.8)))).mul(select(s.greaterThan(CUT - 0.08).and(dot(N, V).lessThan(0)), 0, 1)).add(eye).add(aux.x.greaterThan(4).select(1, 0)), // the last scales end one by one, and the far side does not show between them
-        gn: normalize(mix(normalize(N.add(T.mul(glint.x.mul(2.4))).add(B.mul(glint.y.mul(2.4))).add(T.mul(sc.grad.x.mul(0.16))).add(vec3(0, 1, 0).mul(k.lift || 0.4))), irisN, eye)), gp: GP, tr: thru.mul(flat).add(FLESHY[name] && smoothstep(0.72, 1.0, s).mul(flat).mul(color(FLESHY[name]).mul(0.25))) };
+        gn: normalize(mix(normalize(Ng.add(T.mul(glint.x.mul(2.4))).add(B.mul(glint.y.mul(2.4))).add(T.mul(sc.grad.x.mul(0.16))).add(vec3(0, 1, 0).mul(k.lift || 0.4))), irisN, eye)), gp: GP, tr: thru.mul(flat).add(FLESHY[name] && smoothstep(0.72, 1.0, s).mul(flat).mul(color(FLESHY[name]).mul(0.25))) };
     });
   };
 }
@@ -441,7 +484,7 @@ export function finSurface(name, sp, rig, base) {
         c.assign(mix(he, hers, she));
         const tar = select(med, smoothstep(mix(float(3.4), 2.6, she), mix(float(2.4), 1.8, she), u).mul(mix(smoothstep(0.95, 0.6, v), 1, she)), select(pel, smoothstep(1.3, 0.5, u).mul(she.mul(brood.mul(0.5).add(0.5))), 0)).toVar();
         c.assign(mix(c, vec3(0.005), tar.mul(0.94)));
-        a.addAssign(select(pec, -0.2, mix(select(caudal, lobe.mul(0.4), 0.22), brood.mul(0.2).add(0.02), she))); a.assign(max(a, tar.max(eyeSpot).mul(0.94)));
+        a.addAssign(select(pec, -0.2, mix(select(caudal, lobe.mul(0.4), 0.22), brood.mul(0.2).add(0.02), she))); a.assign(select(pec, mix(0.03, 0.34, ray).mul(mix(1, 0.6, v)), a)); c.assign(mix(c, mix(color(0xa9ada0), color(0xb39a60), she), select(pec, 0.7, 0))); a.assign(max(a, tar.max(eyeSpot).mul(0.94)));
       }
       if (name === 'cory' && !SC.fins?.[name]) {
         const spine = smoothstep(0.9, 0.3, u).mul(select(is(PART.pectoral).or(is(PART.pelvic)), 1, 0));
@@ -462,6 +505,7 @@ export function finSurface(name, sp, rig, base) {
       const lead = max(smoothstep(0.075, 0.02, t).mul(select(caudal, 0, 1)), smoothstep(0.88, 0.96, m).mul(select(caudal, 1, 0))).mul(smoothstep(1, 0.75, v).mul(0.4).add(0.6)).toVar();
       a.assign(max(a, lead.mul(0.6))); c.mulAssign(lead.mul(0.3).oneMinus());
       if (she) a.mulAssign(smoothstep(1.0, 0.985, v)); // the fin of the female ends here, inside the mesh of the male
+      if (name === 'ram' && !SC.fins?.ram) { const stump = select(is(PART.pectoral), smoothstep(0.26, 0.1, v.sub(ray.mul(0.1))), 0).toVar(); c.assign(mix(c, mix(vec3(0.085, 0.07, 0.042), vec3(0.2, 0.13, 0.04), she), stump)); a.assign(mix(a, 0.97, stump)); a.mulAssign(select(is(PART.pectoral), smoothstep(-0.005, 0.075, v.sub(m.pow(4).mul(0.05))), 1)); } // the muscle that moves the fin
       const flesh = select(caudal, smoothstep(END_V + 0.3, END_V - 0.06, v.sub(ray.mul(0.1))), 0); // the muscle of the tail base runs a little way into the fin, furthest along the rays
       c.assign(mix(c, she ? mix(color(FLESH.ram), color(FLESH.she), she) : color(FLESH[name]), flesh)); a.assign(mix(a, 1, flesh));
       return vec4(c, a.clamp(0, 0.98));
