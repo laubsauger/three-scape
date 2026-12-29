@@ -13,6 +13,7 @@ import { createRig } from './ui/camera.js';
 import { createOpening } from './ui/opening.js';
 import { createUI } from './ui/ui.js';
 import { createSound } from './ui/sound.js';
+import { createTanks } from './ui/tanks.js';
 import { SCAPE as layout } from './scapes/index.js';
 
 const q = new URLSearchParams(location.search);
@@ -83,6 +84,7 @@ scene.add(createGlass({ env, fresnel: water.fresnel, mirrorTex: water.uni.mirror
 frame.ui.headroom.value = hdr ? 1 : 0;
 const rig = createRig({ camera, canvas, world, layout, frame, veil: (on) => veil.classList.toggle('on', on) });
 const sound = createSound();
+createTanks();
 const ui = createUI({ rig, world, lights, camera, canvas, sound, tierName, frame });
 let manual = shotMode, scale = 1, ratio = 0;
 function setView(name) { rig.view(name, true); rig.update(0); }

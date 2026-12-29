@@ -59,6 +59,7 @@ html,body{margin:0;height:100%;background:#000;overflow:hidden;color:var(--ink);
   <button class="i" id="track" data-label="Follow my head" data-icon="track" hidden></button>
   <button class="i" id="sound" data-label="Music" data-icon="mute" data-key="M"></button>
   <button class="i" id="full" data-label="Full screen" data-icon="full" data-key="Enter"></button>
+  <button class="i" id="tank" data-label="Change the tank" data-icon="tank" data-key="T" aria-controls="tanks" hidden></button>
   <button class="i" id="hide" data-label="Hide everything" data-icon="hide" data-key="H"></button>
   <button class="i" id="more" data-label="Adjust" data-icon="more" data-key="O" aria-controls="panel"></button>
 </div>
@@ -100,7 +101,9 @@ const load = document.querySelector('#load'), d = new Date(), h = Number(new URL
 if (load.glow) {
   const g = load.glow, a = innerWidth / innerHeight, k = Math.max(1, 1.5 / a / 2.2), t = Math.tan(Math.atan(10.125 / 40) * (a < 1.5 ? Math.min(2.2, 1.5 / a) : 1)) * k, i = load.firstChild.style;
   n = h < 5.9 || h > 20 ? 4 : h < 9 ? 1 : h < 16.6 ? 2 : h < 20 ? 3 : 4, u = load.firstChild.firstChild, im = new Image();
-  i.backgroundImage = `url(${g.tiny[n]})`; im.onload = () => { u.style.backgroundImage = `url(${im.src})`; u.style.opacity = 1; }; im.src = `stills/${n}.webp`;
+  let tank = null; try { tank = new URLSearchParams(location.search).get('tank') ?? localStorage.dioTank; } catch { /* private window */ } // another tank has stills of its own, three of them: day, evening, night
+  if (/^[a-z]+$/.test(tank ?? '') && tank !== 'bank') { g.tiny = []; n = `${tank}-${n === 1 ? 2 : n || 4}`; }
+  if (g.tiny[n]) i.backgroundImage = `url(${g.tiny[n]})`; im.onload = () => { u.style.backgroundImage = `url(${im.src})`; u.style.opacity = 1; }; im.src = `stills/${n}.webp`;
   u.style.backgroundSize = i.backgroundSize = `auto ${(g.wide[1] / t / 1.12) * 100}%`;
 }
 if (/[?&]shot\b/.test(location.search)) load.style.display = 'none'; else document.body.classList.add('opening');
