@@ -32,14 +32,65 @@ const share = (g, idx) => { const h = new BufferGeometry(); for (const k in g.at
 const dress = (c, m) => {
   c.matrixAutoUpdate = false; c.matrix.copy(m.matrixWorld); c.matrixWorld.copy(m.matrixWorld);
   c.name = m.name; c.receiveShadow = true; c.frustumCulled = false; c.visible = false; c.renderOrder = m.renderOrder;
+  c.static = true; // see restStill
   c.layers.mask = m.layers.mask & ~((1 << LAYER.SHADOW) | 1);
 };
+
+/**
+ * Things that stand still need no upkeep. three.js goes through every uniform and texture of every object in every pass, because it cannot know what a node
+ * material does, and that was half the time of a frame. For meshes marked `static` this answers for it: the first one of each program in a pass brings what they
+ * all share (camera, path, time, lamps) up to date, the others are drawn as they are. One is gone through in full when its buffers changed, or
+ * when a texture or an own uniform of its program did.
+ */
+export function restStill(renderer) {
+  const NONE = 0, SHARED = 1, FULL = 2, nodes = renderer._nodes, ask = nodes.needsRefresh.bind(nodes), programs = new WeakMap(), known = new WeakMap();
+  let round = 0;
+  const number = (v) => (typeof v === 'number' ? v : v?.isColor ? v.r + v.g * 7.3 + v.b * 53.9 : v?.isVector2 || v?.isVector3 || v?.isVector4 ? v.x + v.y * 7.3 + (v.z ?? 0) * 53.9 + (v.w ?? 0) * 397 : 0);
+  const program = (ro) => {
+    const state = ro.getNodeBuilderState(); let p = programs.get(state);
+    if (!p) {
+      const textures = [], own = []; let loose = false;
+      for (const g of state.bindings) for (const b of g.bindings) {
+        if (b.textureNode) textures.push(b.textureNode);
+        else if (b.groupNode?.shared) continue;
+        else if (b.uniforms) own.push(...b.uniforms);
+        else if (b.isNodeUniformBuffer && b.nodeUniform.value !== ro.object.instanceMatrix?.array) loose = true;
+      }
+      programs.set(state, p = { textures, own, loose, last: new Float64Array(textures.length * 2 + own.length), pass: -1, version: 0 });
+    }
+    return p;
+  };
+  const changed = (p) => {
+    let k = 0, c = false; const see = (v) => { if (p.last[k] !== v) { p.last[k] = v; c = true; } k++; };
+    for (const t of p.textures) { see(t.value?.id ?? -1); see(t.value?.version ?? 0); }
+    for (const u of p.own) see(number(u.getValue()));
+    return c;
+  };
+  const buffers = (ro) => { let n = ro.object.instanceMatrix?.version ?? 0; for (const a of ro.getAttributes()) n += a.isInterleavedBufferAttribute ? a.data.version : a.version; return n + (ro.getIndex()?.version ?? 0); };
+  const api = {
+    on: true,
+    /** Everything once in full, for instance after the picture changed its size. */
+    renew() { round++; },
+  };
+  nodes.needsRefresh = (ro) => {
+    if (!api.on || !ro.object.static) return ask(ro);
+    const p = program(ro), id = nodes.nodeFrame.renderId, first = p.pass !== id;
+    if (first) { p.pass = id; if (changed(p)) p.version++; }
+    const n = buffers(ro), k = known.get(ro);
+    if (!k) { known.set(ro, { n, version: p.version, round }); return FULL; }
+    if (p.loose || k.n !== n || k.version !== p.version || k.round !== round) { k.n = n; k.version = p.version; k.round = round; return FULL; }
+    return first ? SHARED : NONE;
+  };
+  return api;
+}
+
+const rest = () => {};
 
 export async function createCuller(scene, occ) {
   await MeshoptSimplifier.ready; await MeshoptEncoder.ready;
   const spheres = Array.from({ length: CELLS }, () => new Sphere(new Vector3(), -1));
   const grow = (c, x, y, z, r) => { const s = new Sphere(new Vector3(x, y, z), r); if (spheres[c].radius < 0) spheres[c].copy(s); else spheres[c].union(s); };
-  const slots = Array.from({ length: SLOTS }, () => { const group = new Group(); group.visible = false; scene.add(group); return { group, items: [], surfaces: [], state: new Uint16Array(CELLS), next: new Uint16Array(CELLS), away: new Float32Array(CELLS), ray: new Uint8Array(CELLS) }; });
+  const slots = Array.from({ length: SLOTS }, () => { const group = new Group(); group.visible = false; scene.add(group); group.updateMatrixWorld = rest; return { group, items: [], surfaces: [], state: new Uint16Array(CELLS), next: new Uint16Array(CELLS), away: new Float32Array(CELLS), ray: new Uint8Array(CELLS) }; });
   const list = [], v = new Vector3(), m4 = new Matrix4();
   scene.traverse((m) => { if (m.isMesh && !m.userData.noLod && !m.geometry.isInstancedBufferGeometry && (bit(m, LAYER.WET) || bit(m, LAYER.DRY) || bit(m, LAYER.MIRROR))) list.push(m); });
   let before = 0, after = 0;
@@ -136,6 +187,8 @@ export async function createCuller(scene, occ) {
     // The mesh itself stays behind as the shadow caster.
     if (far) m.geometry = share(g, far);
     const casts = bit(m, LAYER.SHADOW);
+    if (!m.children.length) m.updateMatrixWorld = rest;
+    m.static = true;
     m.layers.disableAll(); if (casts) m.layers.enable(LAYER.SHADOW); else m.visible = false;
   }
   console.log(`lod: ${(before / 1e6).toFixed(2)}M to ${(after / 1e6).toFixed(2)}M triangles`);
