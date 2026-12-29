@@ -1,7 +1,7 @@
 // GPU rig shared by all animals. The CPU writes a few vec4s per animal into one storage buffer (this frame and last
 // frame); every species has its own vertex pose function that reads them, so an animal costs no matrices or bones.
-import { InstancedBufferGeometry, InstancedBufferAttribute, Mesh, StorageBufferAttribute, BufferAttribute } from 'three/webgpu';
-import { Fn, vec3, vec4, float, storage, uint, normalLocal, varyingProperty, cross, attribute, struct, mrt, normalize, cameraViewMatrix } from 'three/tsl';
+import { BlendMode, CustomBlending, ZeroFactor, OneMinusSrcAlphaFactor, InstancedBufferGeometry, InstancedBufferAttribute, Mesh, StorageBufferAttribute, BufferAttribute } from 'three/webgpu';
+import { Fn, vec3, vec4, float, storage, uint, normalLocal, varyingProperty, cross, attribute, struct, mrt, normalize, cameraViewMatrix, select, positionWorld } from 'three/tsl';
 import { MeshoptSimplifier } from 'meshoptimizer';
 import { tankMaterial } from '../core/material.js';
 import { LAYER } from '../config.js';
@@ -73,11 +73,16 @@ export function createRig(world) {
       const material = (part) => {
         const o = surface(T);
         if (part) o.mask = o.mask.and(part === 'solid' ? o.alpha.greaterThan(0.65) : o.alpha.lessThanEqual(0.65));
-        const m = tankMaterial({ name, position, prevWorld, ...o });
+        const m = tankMaterial({ name, position, prevWorld: o.tints ? select(o.tints, positionWorld, prevWorld) : prevWorld, ...o });
         if (o.plates) addPlatelets(m, ...o.plates);
         if (o.alpha) { m.transparent = true; m.depthWrite = !!o.depthWrite && part !== 'clear'; m.outputNode = vec4(m.outputNode.xyz, o.alpha); }
         // What lies behind something clear keeps its own shade: a normal that leans down and to the viewer takes no contact shadow.
         if (part === 'clear') m.mrtNode = mrt({ ...m.mrtNode.outputNodes, normal: vec4(normalize(vec3(0, 0, 1).sub(cameraViewMatrix.transformDirection(vec3(0, 1, 0)).mul(0.5))).mul(0.5).add(0.5), 0) });
+        // Where it only tints what it lies on, that keeps its own normal and rests as it did: else its outline shows in every later pass.
+        if (o.tints) {
+          const keep = new BlendMode(CustomBlending); keep.blendSrcAlpha = ZeroFactor; keep.blendDstAlpha = OneMinusSrcAlphaFactor; // colour by alpha, and the mark for moving things (alpha 0) likewise
+          m.mrtNode = mrt({ ...m.mrtNode.outputNodes, normal: vec4(m.mrtNode.outputNodes.normal.xyz, select(o.tints, 0, 1)) }); m.mrtNode.setBlendMode('normal', keep);
+        }
         m.airy = !!o.airy; return m;
       };
       // The light in the water is added later, as far as the depth goes. Something clear must leave the depth alone, or it cuts

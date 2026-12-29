@@ -14,7 +14,8 @@ export const platelets = (n, gp, V, L) => {
   const h = dot(n, normalize(V.add(L))).max(0).toVar();
   // Path difference between neighbouring plates: light travels it once on the way in and once on the way out.
   const inside = (d) => sqrt(float(1).sub(float(1).sub(d.mul(d)).mul(0.7)));
-  const l = gp.x.mul(inside(dot(n, V).max(0)).add(inside(dot(n, L).max(0))).mul(0.5));
+  const l = gp.x.mul(inside(dot(n, V).max(0)).add(inside(dot(n, L).max(0))).mul(0.5)).toVar();
+  l.assign(l.min(l.sub(505).mul(mix(float(1), 0.35, gp.y.smoothstep(0.7, 0.85))).add(505))); // the pure blue stacks of a tetra stop at turquoise green
   const lobe = pow(h, mix(float(20), 7, gp.y)).mul(gp.z).add(pow(h, 110).mul(gp.w));
   return mix(vec3(1, 0.96, 0.88), spectrum(l).mul(1.5), gp.y).mul(lobe).mul(0.24);
 };

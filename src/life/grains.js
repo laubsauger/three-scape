@@ -5,7 +5,7 @@ import { clamp, quat } from './brain.js';
 
 /** The colours of the fine pebbles in scene/substrate.js, linear, as sandColor() gives them. */
 const lin = (h) => [16, 8, 0].map((s) => { const c = ((h >> s) & 255) / 255; return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4; });
-const [DARK, GREY, OCHRE, BUFF, CREAM, PALE] = [0x4d463e, 0x8f8a80, 0x9c7a52, 0xa38a68, 0xcbbb9c, 0xddd4c2].map(lin);
+const [DARK, GREY, OCHRE, BUFF, CREAM, PALE] = [0x685d50, 0x8f8a80, 0xa08059, 0xa98f6d, 0xc6b595, 0xd2c6af].map(lin), MEAN = [0.47, 0.355, 0.225];
 const tone = (id) => { if (id < 0.012) return DARK; if (id < 0.09) return GREY; if (id < 0.24) return OCHRE; if (id > 0.9) return PALE; const k = clamp((id - 0.24) / 0.56, 0, 1); return BUFF.map((v, i) => v + (CREAM[i] - v) * k); };
 
 export function createGrains(M, base, count) {
@@ -13,11 +13,12 @@ export function createGrains(M, base, count) {
   const list = Array.from({ length: count }, (_, i) => {
     const rad = 0.007 + 0.012 * r() ** 2, shade = (0.8 + r() * 0.35) * 0.7; let x = 3, z = 2;
     for (let t = 0; t < 200; t++) { x = -HALF.x + r() * 2 * HALF.x; z = (r() * 2 - 1) * HALF.z; if (open(x, z) && Math.hypot(x - 3, z - 1.4) < 1 + r() * 6) break; }
-    return { slot: base + i, x, y: 0, z, vx: 0, vy: 0, vz: 0, s: rad * 2, yaw: r() * 6.28, pitch: r() * 6.28, roll: 0, turn: 0, awake: false, c: tone(r()).map((v) => v * shade), q: [0, 0, 0, 1], seed: r() };
+    return { slot: base + i, x, y: 0, z, vx: 0, vy: 0, vz: 0, s: rad * 2, yaw: r() * 6.28, pitch: (r() - 0.5) * 0.5, roll: 0, turn: 0, awake: false, c: tone(0.08 + 0.9 * r()).map((v, i) => (v * 0.75 + MEAN[i] * 0.25) * shade), sunk: 1, q: [0, 0, 0, 1], seed: r() };
   });
-  const floor = (g) => nav.bedTop(g.x, g.z) + g.s * 0.22;
+  const floor = (g) => nav.bedTop(g.x, g.z) + g.s * (0.22 - 0.24 * g.sunk); // at rest it beds in by more than half
+  let turn = 0;
   for (const g of list) { g.y = floor(g); quat(g.yaw, g.pitch, 0, g.q); }
-  const throwIt = (g, dx, dz, up, out) => { const a = Math.atan2(dz, dx) + (r() - 0.5) * 1.9, v = out * (0.4 + r() * 0.8) * (1.3 - g.s * 8); g.vx = Math.cos(a) * v; g.vz = Math.sin(a) * v; g.vy = up * (0.5 + r() * 0.7) * (1.3 - g.s * 8); g.turn = (r() - 0.5) * 22; g.awake = true; };
+  const throwIt = (g, dx, dz, up, out) => { const a = Math.atan2(dz, dx) + (r() - 0.5) * 1.9, v = out * (0.4 + r() * 0.8) * (1.3 - g.s * 8); g.vx = Math.cos(a) * v; g.vz = Math.sin(a) * v; g.vy = up * (0.5 + r() * 0.7) * (1.3 - g.s * 8); g.turn = (r() - 0.5) * 22; g.awake = true; g.sunk = 0; };
   return {
     /** Shoves the stones within reach aside. */
     push(x, z, reach, force) {
@@ -31,6 +32,12 @@ export function createGrains(M, base, count) {
       for (const g of near) throwIt(g, dx, dz, force * 1.1, force);
     },
     update(dt) {
+      // Those at rest ride on the ground, which others dig and heap. A few take their turn in each frame.
+      for (let k = 0; k < 40; k++) {
+        const g = list[turn = (turn + 1) % count]; if (g.awake) continue;
+        if (g.sunk < 1) { const flat = Math.round(g.pitch / Math.PI) * Math.PI; g.sunk = Math.min(1, g.sunk + 0.05); g.pitch += (flat - g.pitch) * 0.2; quat(g.yaw, g.pitch, 0, g.q); }
+        g.y += (floor(g) - g.y) * 0.4;
+      }
       for (const g of list) if (g.awake) {
         const f = floor(g), drag = Math.exp(-dt * 2.6); g.vy = g.vy * drag - 1.9 * dt; g.vx *= drag; g.vz *= drag;
         g.x += g.vx * dt; g.y += g.vy * dt; g.z += g.vz * dt; g.pitch += g.turn * dt;

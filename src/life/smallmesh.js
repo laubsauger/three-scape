@@ -351,7 +351,10 @@ export const bitPose = (st) => {
   const rag = sin(a.mul(3).add(seed.mul(40))).mul(0.14).add(sin(a.mul(5).add(seed.mul(17))).mul(0.12)).add(1);
   const s = select(flake, vec3(rag, 0.07, rag.mul(0.8)), select(is(BIT.wafer), vec3(1, 0.36, 1), select(is(BIT.insect), vec3(1, 0.5, 0.45), select(is(BIT.springtail), vec3(1, 0.42, 0.42), vec3(1)))));
   const p = select(is(BIT.shade), vec3(P.x, 0, P.z.mul(st(2).z)), P.mul(s)).toVar(); p.y.addAssign(select(flake, sin(P.x.mul(5).add(seed.mul(9))).mul(0.06), 0));
-  return place(st, p, N.div(s.max(0.05)));
+  const o = place(st, p, N.div(s.max(0.05)));
+  // The dark place lies flat on ground that is not: a little nearer to the eye, no single grain cuts through it.
+  o.p = o.p.add(normalize(cameraPosition.sub(o.p)).mul(select(is(BIT.shade), st(0).w.mul(0.045), 0)));
+  return o;
 };
 export const bitSurface = (rig, base) => () => {
   const s2 = varying(rig.state(base)(2)), s5 = varying(rig.state(base)(5)), P = varying(attribute('position', 'vec3')), { N, s } = facing(), V = normalize(cameraPosition.sub(positionWorld));
@@ -360,7 +363,7 @@ export const bitSurface = (rig, base) => () => {
   const c = select(is(BIT.flake), flake, select(is(BIT.wafer), color(0x4a5a2c).mul(n3(P.x.mul(22), P.y.mul(22), P.z.mul(22)).mul(0.4).add(0.8)), select(is(BIT.insect), color(0x17130f), select(is(BIT.sand), color(0xc9b48e), select(is(BIT.springtail), color(0xece9e0), vec3(0.8))))));
   const rim = pow(float(1).sub(abs(dot(N, V))), 2.2);
   const shade = is(BIT.shade), soft = P.x.mul(P.x).add(P.z.mul(P.z)).mul(4).oneMinus().max(0); // the dark place under a small animal
-  return { color: select(shade, vec3(0), c), specular: select(shade, 0, 1), alpha: select(shade, soft.mul(soft).mul(s2.y), select(is(BIT.bubble), rim.mul(0.85).add(0.06), select(is(BIT.sand), s2.y.mul(0.8), 1))), depthWrite: false, roughness: select(is(BIT.bubble), 0.05, 0.6), translucency: select(is(BIT.flake), c.mul(0.5), select(is(BIT.bubble), vec3(0.4), vec3(0))), normal: N };
+  return { color: select(shade, vec3(0), c), specular: select(shade, 0, 1), alpha: select(shade, soft.mul(soft).mul(s2.y), select(is(BIT.bubble), rim.mul(0.85).add(0.06), select(is(BIT.sand), s2.y.mul(0.8), 1))), depthWrite: false, tints: shade, roughness: select(is(BIT.bubble), 0.05, 0.6), translucency: select(is(BIT.flake), c.mul(0.5), select(is(BIT.bubble), vec3(0.4), vec3(0))), normal: N };
 };
 
 // ================= loose stones =================
@@ -374,5 +377,5 @@ export const grainPose = (st) => {
 export const grainSurface = (rig, base) => () => {
   const c = varying(rig.state(base)(2)), h = varying(rig.state(base)(5)), P = varying(attribute('position', 'vec3')), N = normalize(normalWorldGeometry);
   const mott = n3(P.x.mul(9), P.z.mul(9).add(P.y.mul(5)), h.w.mul(30));
-  return { color: c.xyz.mul(mott.mul(0.35).add(1)), roughness: float(0.55), specular: float(0.35), ao: smoothstep(-0.9, 0.5, N.y).mul(0.7).add(0.3), normal: normalize(N.add(vec3(mott, 0, mott.negate()).mul(0.12))), solid: true };
+  return { color: c.xyz.mul(mott.mul(0.35).add(1)), roughness: float(0.55), specular: float(0.35), ao: smoothstep(-0.9, 0.5, N.y).mul(0.45).add(0.55), normal: normalize(mix(N, vec3(0, 1, 0), 0.35).add(vec3(mott, 0, mott.negate()).mul(0.12))), solid: true };
 };

@@ -288,7 +288,7 @@ export function bodySurface(name, sp, rig, base) {
       c.assign(mix(c, mix(vec3(0.03, 0.008, 0.006), vec3(0.006, 0.002, 0.002), inMouth), gape.mul(0.85)));
       const socket = length(vec2(s.sub(sp.eye[0]), y.sub(sp.eye[1]))).div(sp.eye[2] * 0.5);
       c.mulAssign(float(1).sub(smoothstep(1.16, 0.98, socket).mul(0.8).mul(body)));
-      const g = (k.g ? vec2(k.g).add(sc.grad.mul(k.relief)) : sc.grad.mul(k.relief)).add(glint).mul(headMask).toVar();
+      const g = (k.g ? vec2(k.g).mul(root.oneMinus()).add(sc.grad.mul(k.relief)) : sc.grad.mul(k.relief)).add(glint).mul(headMask).toVar();
       g.x.addAssign(slit.mul(0.5)); g.y.addAssign(gape.mul(inMouth.oneMinus()).mul(arc.sign()).mul(0.3));
       // Nostrils, the crease of the preopercle and small sunken scales on the cheek.
       const no = vec2(s.sub(sp.eye[0] - sp.eye[2] * 0.74), y.sub(sp.eye[1] + sp.eye[2] * 0.12)), nr = length(name === 'cory' ? vec3(no, abs(P.z).sub(0.062)) : no).div(sp.eye[2] * 0.095); // on a broad head they need a place across it too
@@ -343,22 +343,23 @@ export function bodySurface(name, sp, rig, base) {
       if (k.thru) e2.addAssign(thru.mul(ambientAt(positionWorld, V.negate()))); // light that comes through the fish
       // Polished gill cover, and the ring of the iris, are guanine too.
       const oper = smoothstep(sp.eye[0] + sp.eye[2] * 0.45, sp.eye[0] + sp.eye[2] * 0.8, s).mul(headMask.oneMinus()).mul(smoothstep(-0.13, -0.07, y)).mul(smoothstep(sp.U[3] * 0.75, sp.U[3] * 0.2, y)).mul({ rummynose: 0.35, kuhli: 0, cory: 0.25 }[name] ?? 1);
-      const GP = mix(vec4(k.gp).add(vec4(0, 0, oper.mul(0.05), oper.mul(0.35))), vec4(mot.mul(45).add(name === 'cardinal' ? 540 : 720), 0.5, inner.mul(0.1).add(0.12).mul(metal), metal.mul(0.7)), eye).toVar(); GP.zw.mulAssign(root.oneMinus()); GP.zw.mulAssign(gape.max(nostril).max(smoothstep(1.3, 1.05, socket).mul(body)).mul(0.9).oneMinus());
+      const GP = mix(vec4(k.gp).add(vec4(0, 0, oper.mul(0.05), oper.mul(0.35))), vec4(mot.mul(45).add(name === 'cardinal' ? 540 : 720), 0.5, inner.mul(0.1).add(0.12).mul(metal), metal.mul(0.7)), eye).toVar(); GP.w.addAssign(smoothstep(0.08, 0.5, N.y).mul(mix(float(0.4), sc.raw.mul(0.45).add(0.18), sc.keep)).mul(body).mul({ cory: 0.5, oto: 0.3, kuhli: 0.3 }[name] ?? 1.3)); GP.zw.mulAssign(root.oneMinus()); // single scales of the back flash under the lamps
+      GP.zw.mulAssign(gape.max(nostril).max(smoothstep(1.3, 1.05, socket).mul(body)).mul(0.9).oneMinus());
       const sky = ambientAt(positionWorld, vec3(0, 1, 0)).max(U.skyColor.mul(0.5)).toVar(), // in the shade of a leaf a wet skin still mirrors the bright surface further off
         sheen = platelets(GN0(k, N), GP, V, vec3(0, 1, 0)).mul(sky).toVar();
       e2.addAssign(sheen.mul(1.6).mul(root.oneMinus()));
       // The wet coat carries a soft light along the back. Under it every scale is tilted its own way, and the back is curved from head to tail:
       // while the fish turns, a bright spot runs along it from scale to scale.
-      const hv = normalize(V.add(vec3(0, 1, 0))).toVar(), coat = pow(dot(normalize(N.add(T.mul(x.wave.mul(0.06).add(sc.c.x.mul(sc.keep).mul(COUNT[name] * 0.16)))).add(B.mul(x.fine.mul(0.05).add(sc.c.y.mul(sc.keep).mul(COUNT[name] * 0.12))))), hv).max(0), 30).mul({ kuhli: 0.15, oto: 0.2, cory: 0.25 }[name] ?? 0.34).mul(root.oneMinus());
+      const hv = normalize(V.add(vec3(0, 1, 0))).toVar(), coat = pow(dot(normalize(N.add(T.mul(x.wave.mul(0.06).add(sc.c.x.mul(sc.keep).mul(COUNT[name] * 0.16)))).add(B.mul(x.fine.mul(0.05).add(sc.c.y.mul(sc.keep).mul(COUNT[name] * 0.12))))), hv).max(0), 30).mul({ kuhli: 0.15, oto: 0.2, cory: 0.25 }[name] ?? 0.5).mul(root.oneMinus());
       const gl = normalize(N.add(T.mul(s.sub(0.45).mul(0.9).add(sc.raw.sub(0.5).mul(0.34).mul(sc.keep)).add(sc.c.x.mul(COUNT[name] * 0.22)))).add(B.mul(id2.sub(0.5).mul(0.26).mul(sc.keep)))), gh = dot(gl, hv).max(0).toVar();
-      const run = mix(pow(gh, 40).mul(0.3), pow(gh, 160), sc.keep).mul(smoothstep(0.15, 0.55, N.y)).mul(smoothstep(0.16, 0.26, s)).mul(smoothstep(1, 0.88, s)).mul(sc.shade.oneMinus()).mul({ cory: 0.5, oto: 0.3, kuhli: 0.3 }[name] ?? 1.8);
+      const run = mix(pow(gh, 40).mul(0.3), pow(gh, 160), sc.keep).mul(smoothstep(0.15, 0.55, N.y)).mul(smoothstep(0.16, 0.26, s)).mul(smoothstep(1, 0.88, s)).mul(sc.shade.oneMinus()).mul({ cory: 0.5, oto: 0.3, kuhli: 0.3 }[name] ?? 3);
       e2.addAssign(sky.mul(mix(vec3(1, 0.97, 0.88), spectrum(GP.x).mul(1.3), 0.3).mul(run).add(coat)).mul(body).mul(gape.oneMinus()));
       // The wet cornea mirrors the water around it and carries one small window of light, whatever the lamps do.
       const Re = V.negate().reflect(normalize(N.add(vec3(0, 0.12, 0)))).toVar(), glass = pow(float(1).sub(dot(N, V).max(0)), 3).mul(0.35).add(0.03);
       const win = dot(Re, normalize(V.mul(0.75).add(vec3(0.12, 1, 0.1)))).toVar(); // the bright window, a soft sheen of the surface around it, and a faint second image from the back of the lens
       const wet = ambientAt(positionWorld, Re).mul(glass).add(sky.mul(smoothstep(0.965, 0.995, win).pow(2).mul(9).add(smoothstep(0.55, 0.95, win).mul(0.05)).add(smoothstep(0.985, 0.996, dot(Re, normalize(V.mul(0.75).add(vec3(-0.35, -0.55, -0.1))))).mul(0.25)))).add(seen.max(sky.mul(0.5)).mul(iris).mul(metal).mul(1.1));
       const ao = mix(0.42, 1, smoothstep(-0.95, 0.5, N.y)).mul(slit.mul(0.6).oneMinus()).mul(gape.mul(0.7).oneMinus()).mul(smoothstep(1.3, 1.0, socket).mul(0.4).mul(flat).oneMinus());
-      return { c: mix(select(isBarbel, sucker, c), ec, eye), n: nn, r: mix(r, 0.045, eye), m: mix(m, 0, eye), e: e2.mul(flat).add(wet.add(sheen).mul(eye)), ao: ao.mul(crease.mul(0.3).oneMinus()), sp: mix(float(0.16), 0, eye), a: smoothstep(0, 0.002, float(CUT).add(sc.raw.sub(0.5).mul(0.012)).add(x.fine.mul(0.01)).sub(s.sub(sc.c.x.mul(0.8)))).add(eye).add(aux.x.greaterThan(4).select(1, 0)), // the last scales end one by one
+      return { c: mix(select(isBarbel, sucker, c), ec, eye), n: nn, r: mix(r, 0.045, eye), m: mix(m, 0, eye), e: e2.mul(flat).add(wet.add(sheen).mul(eye)), ao: ao.mul(crease.mul(0.3).oneMinus()), sp: mix(float(0.16), 0, eye), a: smoothstep(0, 0.002, float(CUT).add(sc.raw.sub(0.5).mul(0.012)).add(x.fine.mul(plated ? 0.035 : 0.01)).add(x.dust.mul(plated ? 0.02 : 0)).sub(plated ? 0.012 : 0).sub(s.sub(sc.c.x.mul(0.8)))).mul(select(s.greaterThan(CUT - 0.08).and(dot(N, V).lessThan(0)), 0, 1)).add(eye).add(aux.x.greaterThan(4).select(1, 0)), // the last scales end one by one, and the far side does not show between them
         gn: normalize(mix(normalize(N.add(T.mul(glint.x.mul(2.4))).add(B.mul(glint.y.mul(2.4))).add(T.mul(sc.grad.x.mul(0.16))).add(vec3(0, 1, 0).mul(k.lift || 0.4))), irisN, eye)), gp: GP, tr: thru.mul(flat).add(FLESHY[name] && smoothstep(0.72, 1.0, s).mul(flat).mul(color(FLESHY[name]).mul(0.25))) };
     });
   };
@@ -445,7 +446,7 @@ export function finSurface(name, sp, rig, base) {
       const lead = max(smoothstep(0.075, 0.02, t).mul(select(caudal, 0, 1)), smoothstep(0.88, 0.96, m).mul(select(caudal, 1, 0))).mul(smoothstep(1, 0.75, v).mul(0.4).add(0.6)).toVar();
       a.assign(max(a, lead.mul(0.6))); c.mulAssign(lead.mul(0.3).oneMinus());
       if (she) a.mulAssign(smoothstep(1.0, 0.985, v)); // the fin of the female ends here, inside the mesh of the male
-      const flesh = select(caudal, smoothstep(END_V + 0.2, END_V - 0.08, v.sub(ray.mul(0.1))), 0); // the muscle of the tail base runs a little way into the fin, furthest along the rays
+      const flesh = select(caudal, smoothstep(END_V + 0.3, END_V - 0.06, v.sub(ray.mul(0.1))), 0); // the muscle of the tail base runs a little way into the fin, furthest along the rays
       c.assign(mix(c, she ? mix(color(FLESH.ram), color(FLESH.she), she) : color(FLESH[name]), flesh)); a.assign(mix(a, 1, flesh));
       return vec4(c, a.clamp(0, 0.98));
     })().toVar();
