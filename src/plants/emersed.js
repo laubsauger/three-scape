@@ -67,7 +67,7 @@ function falling(world, tips, feet, wetAt, material) {
 }
 
 export async function buildEmersed(world) {
-  if (world.layout.openFloor) return world.layout.dry ? (await world.layout.dry(world)) : undefined;
+  if (world.layout.openFloor) { await world.layout.dry?.(world); world.litter?.lay(world.layout.loose); return; }
   const { ground, tier, layout } = world, r = rng(layout.seed * 131 + 5), D = tier.density, few = (n) => Math.max(3, Math.round(n * (0.3 + 0.7 * D))); // fewer fronds per plant on lower tiers
   const UP = [0, 1, 0];
   let tris = 0;

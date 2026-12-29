@@ -1,4 +1,5 @@
 // Small things the scapes share: fallen leaves that really lie on each other, and hand-built little bodies.
+import { litterOf } from '../life/litter.js';
 import { BufferGeometry, BufferAttribute, Matrix4, Vector3, Quaternion, Color } from 'three/webgpu';
 import * as T from 'three/tsl';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
@@ -42,7 +43,7 @@ export function deadLeaf(shape, r, { curl = 1, cup = 1, n = 14, m = 6 } = {}) {
   let lo = 1e9; for (let i = 1; i < P.length; i += 3) lo = Math.min(lo, P[i]); for (let i = 1; i < P.length; i += 3) P[i] -= lo;
   return mesh(P, I, U);
 }
-export function litterMaterial(pal, name = 'fallen') {
+export function litterMaterial(pal, name = 'fallen', moving = false) {
   const s = T.attribute('iSeed', 'vec4'), uv = T.varying(T.uv()), v = uv.y.sub(0.5).abs().mul(2), n1 = stone.face.sample(uv.mul(T.vec2(0.5, 0.3)).add(s.xy)).toVar(), n2 = stone.face.sample(uv.mul(T.vec2(1.9, 1.1)).add(s.zw)).toVar();
   const rib = T.smoothstep(0.09, 0.0, v), side = T.smoothstep(0.16, 0.0, T.fract(uv.x.mul(9).sub(v.mul(1.6))).sub(0.5).abs()).mul(T.smoothstep(0.05, 0.2, uv.x)), K = pal.map((h) => T.color(h));
   let c = T.mix(K[0], K[1], T.smoothstep(0.1, 0.5, s.x)); c = T.mix(c, K[2], T.smoothstep(0.55, 0.8, s.x)); c = T.mix(c, K[3], T.smoothstep(0.86, 0.97, s.x));
@@ -50,13 +51,14 @@ export function litterMaterial(pal, name = 'fallen') {
   const N = T.normalize(T.normalWorldGeometry.add(T.vec3(n2.y.sub(0.5), 0, n2.z.sub(0.5)).mul(0.5)));
   // Eaten to a skeleton between the ribs, more on old leaves.
   const hole = n1.y.add(n2.y.mul(0.4)).greaterThan(T.mix(1.25, 0.86, s.w.pow(3))).and(rib.add(side).lessThan(0.4));
-  return tankMaterial({ name, color: c, normal: N, roughness: T.float(0.5).add(n2.x.mul(0.3)), specular: T.float(0.4), translucency: c.mul(0.45), mask: hole.not() });
+  const m = tankMaterial({ name, color: c, normal: N, roughness: T.float(0.5).add(n2.x.mul(0.3)), specular: T.float(0.4), translucency: c.mul(0.45), mask: hole.not(), ...(moving && { prevWorld: T.positionWorld.add(T.attribute('iSlide', 'vec3')).add(T.cross(T.attribute('iTurn', 'vec3'), T.positionWorld)) }) });
+  let twin; m.userData.moving = () => (twin ||= litterMaterial(pal, `${name} loose`, true)); // for the ones that animals push about, see life/litter.js
+  return m;
 }
 /** Lets leaves fall one by one. Each lies on what fell before it. density(x, z) 0..1, size(r) in units. */
-export function fall(world, { count, density, size, variants, material, seed = 3, X = 11.7, Z = 4.35, lift = 0.02, where = 'wet', top = 1e9, tilt = 0.25 }) {
-  const D = 0.08, NX = Math.ceil(24 / D), NZ = Math.ceil(9 / D), H = new Float32Array(NX * NZ), r = rng(seed), it = variants.map(() => []);
-  for (let k = 0; k < NZ; k++) for (let i = 0; i < NX; i++) H[k * NX + i] = world.ground.bed(i * D - 12, k * D - 4.5);
-  const at = (x, z) => H[cl(Math.round((z + 4.5) / D), 0, NZ - 1) * NX + cl(Math.round((x + 12) / D), 0, NX - 1)], q = new Quaternion(), q2 = new Quaternion(), n = new Vector3(), Y = new Vector3(0, 1, 0);
+export function fall(world, { count, density, size, variants, material, seed = 3, X = 11.7, Z = 4.35, lift = 0.02, where = 'wet', top = 1e9, tilt = 0.25, loose = true }) {
+  const D = 0.08, NX = Math.ceil(24 / D), NZ = Math.ceil(9 / D), r = rng(seed), L0 = litterOf(world), b = L0.batch({ variants, material, where, seed: 60, loose: loose && where === 'wet' });
+  const at = L0.at, q = new Quaternion(), q2 = new Quaternion(), n = new Vector3(), Y = new Vector3(0, 1, 0);
   let left = count;
   for (let t = 0; t < count * 40 && left > 0; t++) {
     const x = (r() * 2 - 1) * X, z = (r() * 2 - 1) * Z; if (r() > density(x, z, r)) continue;
@@ -67,11 +69,11 @@ export function fall(world, { count, density, size, variants, material, seed = 3
     const gu = cl(su / uu, -0.5, 0.5) + (r() - 0.5) * tilt, gv = cl(sv / vv, -0.5, 0.5) + (r() - 0.5) * tilt; let y = -1e9; for (const p of smp) y = Math.max(y, lerp(m, p[2], 0.7) - gu * p[0] - gv * p[1]); if (y > top) continue;
     // Plane slopes back to world axes: local u is (c, -s), local v is (s, c).
     const gx = gu * c + gv * s, gz = -gu * s + gv * c; q.setFromUnitVectors(Y, n.set(-gx, 1, -gz).normalize()).multiply(q2.setFromAxisAngle(Y, yaw));
-    it[(r() * variants.length) | 0].push(new Matrix4().compose(new Vector3(x, y + lift, z), q, new Vector3(L, L * (0.7 + r() * 0.5), L * (0.85 + r() * 0.4))));
-    for (let u = -L * 0.45; u <= L * 0.45; u += D * 0.9) { const w = W * Math.sqrt(1 - (u / (L * 0.5)) ** 2); for (let v = -w; v <= w; v += D * 0.9) { const px = x + u * c + v * s, pz = z - u * s + v * c, k = cl(Math.round((pz + 4.5) / D), 0, NZ - 1) * NX + cl(Math.round((px + 12) / D), 0, NX - 1); H[k] = Math.max(H[k], y + gu * u + gv * v + 0.035 * L + 0.012); } }
+    const f = { b, v: (r() * variants.length) | 0, p: new Vector3(x, y + lift, z), q: q.clone(), s: new Vector3(L, L * (0.7 + r() * 0.5), L * (0.85 + r() * 0.4)), w: W }, cells = [];
+    for (let u = -L * 0.45; u <= L * 0.45; u += D * 0.9) { const w = W * Math.sqrt(1 - (u / (L * 0.5)) ** 2); for (let v = -w; v <= w; v += D * 0.9) { const px = x + u * c + v * s, pz = z - u * s + v * c; cells.push(cl(Math.round((pz + 4.5) / D), 0, NZ - 1) * NX + cl(Math.round((px + 12) / D), 0, NX - 1), y + gu * u + gv * v + 0.035 * L + 0.012); } }
+    L0.put(f, cells);
     if (left % 3 === 0) world.occ.splat(x, y + 0.05, z, L * 0.35, 0.2, [0.07, 0.035, 0.015]); left--;
   }
-  variants.forEach((g, i) => it[i].length && world.place(world.instances(g, material, it[i], null, 60 + i), where));
   return { height: at };
 }
 export function perch(world, { count, seed, accept, size, variants, material, where = 'wet' }) { // things that landed on wood or stone

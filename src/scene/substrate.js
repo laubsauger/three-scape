@@ -173,7 +173,7 @@ function materials(renderer, dug) {
     c = mix(c, color(0x3d4a1c), smoothstep(0.2, 0.0, below).mul(smoothstep(0.45, 0.65, w.y)).mul(m0.y.mul(-0.33).add(0.35)).mul(under));
     c = c.mul(cloud.sample(P2.mul(vec2(0.23, 0.6))).x.sub(0.5).mul(0.8).add(1));
     // Light sinks a finger deep into pale sand, less into soil.
-    if (layout0.sand) { // A whole bed of sand lies in the shade of what grows and falls on it: little light sinks in, and old leaves lie buried in dark, broken seams.
+    if (layout0.sand && layout0.litter > 20) { // A whole bed of sand lies in the shade of what grows and falls on it: little light sinks in, and old leaves lie buried in dark, broken seams.
       c = c.mul(exp(below.max(0).mul(-9)).mul(0.7).add(0.75));
       const lay = cloud.sample(vec2(P2.x.mul(0.21), P2.y.mul(1.9).add(w.x.mul(0.9)))).toVar(), bits = cloud.sample(P2.mul(vec2(1.7, 5.5))).toVar();
       const mould = smoothstep(0.5, 0.62, lay.y.mul(0.6).add(bits.x.mul(0.4))).mul(smoothstep(0.02, 0.1, below)).mul(Math.min(1, (layout0.litter ?? 0) / 60));

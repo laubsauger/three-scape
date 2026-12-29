@@ -53,8 +53,8 @@ export default base({
     // Near black where they have lain long, a few big brown ones in front, single yellow ones that fell today
     const vs = ['ovate', 'lance', 'ovate', 'broad', 'lance', 'ovate'].map((s) => P.deadLeaf(s, r)), old = P.litterMaterial([0x15110d, 0x2a2019, 0x43331f, 0x5e4126]), big = P.litterMaterial([0x4a321d, 0x6a4826, 0x7a5630, 0x8a6a3a], 'fallen big'), fresh = P.litterMaterial([0x9a7a24, 0xa88a2c, 0x8a8a34, 0xa05a24], 'fallen fresh');
     P.fall(world, { count: 1500, variants: vs, material: old, seed: 8, tilt: 0.45, size: (r) => 0.3 + 0.65 * r() ** 1.6, density: (x, z) => { const d = world.solid(x, g.bed(x, z) + 0.2, z), heap = P.ss(1.2, 0.1, d); return P.cl(P.ss(-0.1, 0.5, pe(x, z)) * 0.65 + 0.7 * heap + 0.4 * P.ss(0.56, 0.7, P.noise3(x * 0.6, z * 0.8, 4)) + 0.02); } });
-    P.fall(world, { count: 34, variants: vs, material: big, seed: 18, tilt: 0.5, lift: 0.1, size: (r) => 0.9 + 0.6 * r(), density: (x, z) => P.ss(0.5, 3.8, z) });
-    P.fall(world, { count: 22, variants: vs, material: fresh, seed: 28, tilt: 0.3, lift: 0.1, size: (r) => 0.35 + 0.35 * r(), density: () => 1 });
+    P.fall(world, { count: 34, variants: vs, material: big, seed: 18, tilt: 0.5, size: (r) => 0.9 + 0.6 * r(), density: (x, z) => P.ss(0.5, 3.8, z) });
+    P.fall(world, { count: 22, variants: vs, material: fresh, seed: 28, tilt: 0.3, size: (r) => 0.35 + 0.35 * r(), density: () => 1 });
     // Bird's nest ferns on the trunks above the water, as in every wet forest there
     const nest = plantMaterial({ name: 'nest fern', move: { lean: 0.12, give: 18, most: 0.12 }, wax: 0.5, sat: 0.95, dark: 0x2f5420, mid: 0x4a7a2c, light: 0x6a9a3c, young: 0x86b048, old: 0x7a6a34, back: 0x86a85a, stem: 0x3a2a1c, trans: 0.75, rough: 0.35, vein: 'parallel', veinN: 13, veinAmt: 0.1 });
     P.perch(world, { count: 7, seed: 41, variants: [0, 1].map((i) => E.rosette(r, { leaves: 13 + i * 3, petiole: 0.06, len: 1.15, w: 0.17, prof: 'strap', rise: 1.5, droop: 1.0, ruf: 0.08, creep: 0.03 })), material: nest, size: (r) => 0.7 + 0.5 * r(), accept: (p, n) => p.y > 8.9 && p.y < 11.5 && n.z > 0.2, where: 'dry' });
