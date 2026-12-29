@@ -173,7 +173,12 @@ function materials(renderer, dug) {
     c = mix(c, color(0x3d4a1c), smoothstep(0.2, 0.0, below).mul(smoothstep(0.45, 0.65, w.y)).mul(m0.y.mul(-0.33).add(0.35)).mul(under));
     c = c.mul(cloud.sample(P2.mul(vec2(0.23, 0.6))).x.sub(0.5).mul(0.8).add(1));
     // Light sinks a finger deep into pale sand, less into soil.
-    c = c.mul(exp(below.max(0).mul(-7)).mul(mix(float(0.7), 1.9, m0.y)).add(exp(below.max(0).mul(-26)).mul(m0.y).mul(3)).add(1));
+    if (layout0.sand) { // A whole bed of sand lies in the shade of what grows and falls on it: little light sinks in, and old leaves lie buried in dark, broken seams.
+      c = c.mul(exp(below.max(0).mul(-9)).mul(0.7).add(0.75));
+      const lay = cloud.sample(vec2(P2.x.mul(0.21), P2.y.mul(1.9).add(w.x.mul(0.9)))).toVar(), bits = cloud.sample(P2.mul(vec2(1.7, 5.5))).toVar();
+      const mould = smoothstep(0.5, 0.62, lay.y.mul(0.6).add(bits.x.mul(0.4))).mul(smoothstep(0.02, 0.1, below)).mul(Math.min(1, (layout0.litter ?? 0) / 60));
+      c = mix(c, c.mul(vec3(0.3, 0.22, 0.16)), mould.mul(0.85));
+    } else c = c.mul(exp(below.max(0).mul(-7)).mul(mix(float(0.7), 1.9, m0.y)).add(exp(below.max(0).mul(-26)).mul(m0.y).mul(3)).add(1));
     c = c.mul(m0.y.oneMinus().mul(smoothstep(0.03, 0.12, hN)).mul(vec3(1.5, 1.2, 0.95)).add(1)); // under the path the pellets are dusted with sand
     // Faint settling bands, and a few pale roots that found the glass and followed it.
     const band = cloud.sample(vec2(P2.x.mul(0.045), P2.y.mul(0.62).add(w.x.mul(0.12)))).toVar();
