@@ -167,14 +167,17 @@ function materials(renderer, dug) {
     const seam = g.w.add(cloud.sample(P2.mul(0.45)).y.sub(0.5).mul(1.3)).add(cloud.sample(P2.mul(1.3).add(0.3)).x.sub(0.5).mul(0.7)).toVar(); // where sand and soil interfinger
     const mixed = smoothstep(0.85, 0.1, abs(seam)).toVar();
     const weigh = (p) => {
-      const id = soil.c(p).w.sub(0.55).toVar(), peb = pum.c(p).w;
+      const id = soil.c(p).w.sub(0.55).toVar(), peb = pum.c(p).w.toVar(), one = pum.m(p).w; // one: the number of the stone, the same all over it
       if (layout0.sand) return vec3(0, 1, 0); // sand all the way down
-      const wp = max(over(p.y.add(id.mul(0.1)), hP), over(float(1).sub(mixed.mul(0.4)), peb)).toVar(), sunk = below.sub(ragS).max(0), wn = max(max(over(below.sub(p.y.sub(P2.y)).add(id.mul(0.24)), ragS), step(sand.m(p).w, exp(sunk.mul(-10)).mul(0.8).sub(0.03))).mul(step(0.02, hN)), 0), wc = over(below.add(id.mul(0.1)), hC);
+      // Gravel comes in rounded stones, never in chips: the layer thins out to the caps of its highest stones, and the strays above it are
+      // single ones that lie clear of their neighbours.
+      const cap = smoothstep(0, 0.05, peb.sub(smoothstep(-0.16, 0.16, p.y.sub(hP)).mul(0.95)).sub(0.02)), stray = step(one, mixed.mul(0.42)).mul(smoothstep(0.6, 0.65, peb));
+      const wp = max(cap, stray).toVar(), sunk = below.sub(ragS).max(0), wn = max(max(over(below.sub(p.y.sub(P2.y)).add(id.mul(0.24)), ragS), step(sand.m(p).w, exp(sunk.mul(-10)).mul(0.8).sub(0.03))).mul(step(0.02, hN)), 0), wc = over(below.add(id.mul(0.1)), hC);
       return vec3(wp, wn.mul(wp.oneMinus()), wc.mul(wn.oneMinus()).mul(wp.oneMinus()));
     };
     const pick = (k, p, m) => layered({ pum, sand, powder, soil }, k, p, m);
     const m0 = weigh(P2).toVar();
-    const hit = march(P2, vec3(dot(toEye, across), toEye.y, dot(toEye, N).max(0)), mix(DEPTH, 0.013, m0.y).mul(m0.x.add(1)), 8, fade, (p) => pick('c', p, m0).w).toVar();
+    const hit = march(P2, vec3(dot(toEye, across), toEye.y, dot(toEye, N).max(0)), mix(DEPTH, 0.013, m0.y).mul(m0.x.mul(-0.75).add(1)), 8, fade, (p) => pick('c', p, m0).w).toVar();
     const p = P2.add(hit.xy).toVar(), t = pick('c', p, m0).toVar(), tm = pick('m', p, m0).toVar();
     const blur = blurred(px).toVar();
     const under_path = smoothstep(0.03, 0.12, hN).toVar(), nc = next.c(P2).toVar(), nm = next.m(P2).toVar(), clump = cloud.sample(P2.mul(vec2(0.9, 1.7))).toVar();
@@ -208,8 +211,10 @@ function materials(renderer, dug) {
     // the pale grains themselves. So it carries their colour, and the neutral light of the room steps back behind it.
     // Only the amount is read from the volume: its colour is that of the green all around, not of the sand the light comes through.
     const lamp = U.keyColor.mul(vec3(1, 0.96, 0.9)).mul(dot(sampleLampBounce(vec3(P.x, g.z.add(0.3), P.z.sub(N.z.mul(0.5)).sub(N.x.mul(0.5)))), vec3(0.3, 0.4, 0.3)));
-    const lit = lamp.mul(U.gi).mul(face.glow).mul(m0.y.mul(0.88).add(0.12)).mul(mix(exp(below.max(0).mul(-2.2)), 1, 0.2)), rim = exp(below.max(0).mul(-14)).mul(m0.y).toVar();
-    return tankMaterial({ name: 'section', solid: true, emissive: c.mul(lit).mul(tm.z.mul(0.7).add(0.3)), mask: P2.y.sub(g.z).lessThan(sand.c(P2).w.sub(0.62).mul(0.09)) /* the top row stands up grain by grain */, color: c, normal: normalize(N.add(across.mul(nn.x)).add(vec3(0, nn.y.add(rim.mul(2.2)), 0))), ao: tm.z.mul(mix(face.room, 1, rim)), roughness: mix(float(0.92), 0.6, deep), specular: mix(float(0.1), 0.35, deep) });
+    // In the evening the sand behind lies in long shadows, so the face steps back a little too.
+    const even = max(smoothstep(1, 11, dot(U.keyColor, vec3(0.3, 0.6, 0.1))).mul(0.45).add(0.55), U.moon.mul(1.5)).toVar();
+    const lit = lamp.mul(U.gi).mul(face.glow).mul(m0.y.mul(0.88).add(0.12)).mul(mix(exp(below.max(0).mul(-2.2)), 1, U.moon.mul(0.4).add(0.2))).mul(even), rim = exp(below.max(0).mul(-14)).mul(m0.y).toVar();
+    return tankMaterial({ name: 'section', solid: true, emissive: c.mul(lit).mul(tm.z.mul(0.7).add(0.3)), mask: P2.y.sub(g.z).lessThan(sand.c(P2).w.sub(0.62).max(-0.2).mul(0.09)) /* the top row stands up grain by grain */, color: c, normal: normalize(N.add(across.mul(nn.x)).add(vec3(0, nn.y.add(rim.mul(2.2)), 0))), ao: tm.z.mul(mix(face.room.add(U.moon.mul(0.35)), 1, rim)), roughness: mix(float(0.92), 0.6, deep), specular: mix(float(0.1), 0.35, deep) });
   })();
 
   // ---- the bank behind the rear and left panes: aS = (u along the pane, height, top of the ground, depth behind the glass) ----
