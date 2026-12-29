@@ -16,7 +16,7 @@ wood.push({ id: 'D1', wander: 0.5, gnarl: 1, pts: [[108, -2, 34, 6.2], [104, 24,
 wood.push({ id: 'L1', wander: 0.4, gnarl: 1.1, pts: [[-122, 27, 6, 6], [-96, 21, 10, 5.6], [-70, 15, 17, 5], [-47, 12, 21, 4.2], [-33, 9, 22, 2.6]] }); // a fallen one, propped up, with a hollow under it
 export default base({
   name: 'Black Tea', water: 7.0, hour: 13,
-  views: { near: { p: [-30, 26, 185], t: [-38, 26, 15], mm: 56, f: 165 } },
+  views: { near: { p: [-30, 26, 185], t: [-38, 26, 15], mm: 56, f: 165 }, inside: { p: [-66, 25, 36], t: [24, 27, -8], mm: 24, f: 85 } },
   bed: { x: [-120, -80, -40, 0, 40, 80, 120], z: [45, 20, 0, -22, -45], y: [[0.5, 0.6, 0.5, 0.6, 0.5, 0.6, 0.8], [6, 5, 5, 5, 6, 7, 8], [9, 7, 7, 9, 11, 13, 13], [13, 11, 10, 13, 16, 19, 20], [18, 16, 14, 17, 21, 25, 27]] },
   path: [[-119, 0, 70], [119, 0, 70]],
   rocks: [], wood, sand: true, rubble: 0, litter: 60, leaves: 1, floaters: 0, frogbit: 0, pearls: 0, woodTint: [0.58, 0.47, 0.38], bark: 1, soft: 0.92,
