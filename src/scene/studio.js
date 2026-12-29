@@ -76,7 +76,7 @@ function solidMaterial(renderer) {
   const edge = smoothstep(0.1, 0.95, r.y).mul(0.5).add(smoothstep(0.6, 0.97, dot(r, normalize(vec3(-0.75, 0.3, 0.55)))));
   const room = U.skyColor.add(U.keyColor.mul(0.05)).toVar(), lit = mix(vec3(luminance(room)), room, 0.35).toVar(), // the night sky is too blue for stone
     dy = p.y.sub(LAMPS.y);
-  const lip = smoothstep(0.1, 0, dy).mul(is(KIND.lamp)).mul(mix(0.12, 1, smoothstep(EMITTER.w / 2 + 0.12, EMITTER.w / 2 + 0.06, p.z.sub(LAMPS.z).abs())));
+  const lip = smoothstep(0.1, 0, dy).mul(is(KIND.lamp)).mul(mix(0.12, 1, smoothstep(EMITTER.w / 2 + 0.12, EMITTER.w / 2 + 0.06, (LAMPS.zs ?? [LAMPS.z]).map((z) => p.z.sub(z).abs()).reduce((a, b) => a.min(b)))));
   const pane = smoothstep(-0.05, -0.012, p.y).mul(0.10).add(smoothstep(-0.11, -0.155, p.y).mul(0.05)).add(0.012).mul(is(KIND.pane));
   m.emissiveNode = lit.mul(vec3(0.07, 0.10, 0.075)).mul(seen).mul(F)
     .add(albedo.mul(lit).mul(vec3(0.42, 0.92, 0.62)).mul(0.25).mul(exp(gap(HALF.x, HALF.z).mul(-0.62))).mul(onTop))
@@ -109,8 +109,9 @@ const wire = (r, y0, y1, x, z, look) => piece(new CylinderGeometry(r, r, y1 - y0
 
 // ---- The lamps: a matt black bar each, two hair-thin wires and a cable that vanish upwards ----
 function buildFixture(solid) {
-  const g = new Group(), parts = [], faces = [], body = [0.014, 0.42, 0, KIND.lamp], { l, w } = EMITTER, W = l + 0.24, D = w + 0.24, H = 0.34, y = LAMPS.y, z = LAMPS.z;
+  const g = new Group(), parts = [], faces = [], body = [0.014, 0.42, 0, KIND.lamp], { l, w } = EMITTER, W = l + 0.24, D = w + 0.24, H = 0.34, y = LAMPS.y;
   LAMPS.x.forEach((x, i) => {
+    const z = LAMPS.zs?.[i] ?? LAMPS.z;
     // The rim stands a little below the luminous face, so the light seems to come from inside.
     const rim = 0.05;
     parts.push(box(W, H, D, x, y + 0.02 + H / 2, z, 0.045, body));
