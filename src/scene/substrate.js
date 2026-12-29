@@ -190,7 +190,7 @@ function materials(renderer, dug) {
     c = mix(c, color(0xa08c68).mul(0.62), root.mul(0.8));
     if (layout0.mud) { // one body of fine mud: a brown skin where air and water reach it, blue-grey below, with dark rotten seams and old roots
       const skin = smoothstep(0.62, 0.12, below.add(w2.x.sub(0.5).mul(0.5)).add(vein.z.sub(0.5).mul(0.35))), rot = smoothstep(0.52, 0.68, cloud.sample(vec2(P2.x.mul(0.16), P2.y.mul(1.1).add(w.x))).y);
-      const body = mix(mix(color(0x4b4d49), color(0x5f5f58), w2.y), color(0x6b5336), skin).toVar(); body.mulAssign(rot.mul(skin.oneMinus()).mul(-0.45).add(1)); body.mulAssign(t.w.mul(0.35).add(0.75));
+      const body = mix(mix(color(0x4b4d49), color(0x5f5f58), w2.y), color(0x6b5336), skin).mul(rot.mul(skin.oneMinus()).mul(-0.45).add(1)).mul(t.w.mul(0.35).add(0.75));
       c = mix(body, color(0x3a2618), root.mul(0.8));
     }
     const nn = tm.xy.sub(0.5).mul(2).mul(root.mul(-0.7).add(1));
