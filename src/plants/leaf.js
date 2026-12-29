@@ -25,6 +25,7 @@ import { touchAt } from '../core/touch.js';
 import { current } from '../life/brain.js';
 import { U } from '../core/env.js';
 import { WATER_Y } from '../config.js';
+import { GAP, KNEE, pressed, pressedAt, slack } from './pane.js';
 
 // ---- small vector helpers on plain arrays ----
 export const V = {
@@ -256,9 +257,13 @@ export function placeMatrix(p, up = [0, 1, 0], yaw = 0, scale = 1) {
 // Vertex stage: resting place, displacement and turn of this vertex, set in `position` and read again for motion vectors and light.
 const leafRest = property('vec3', 'leafRest'), leafMoved = property('vec3', 'leafMoved'), leafTurn = property('float', 'leafTurn');
 const leafPixel = property('float', 'leafPixel'), leafTip = property('float', 'leafTip');
+const leafHeld = property('vec3', 'leafHeld'); // where it ends up, pressed against the glass
 const giveNode = (f, soft, half) => f.mul(soft).div(f.add(half));
 const hex = (h) => uniform(new Color(h));
 const lfN = attribute('lf', 'vec4'), auxN = attribute('aux', 'vec4'), seedN = attribute('iSeed', 'vec4');
+// iSeed.w carries two things: whole part = room to the glass * 100 (0: far away, see pane.js), fraction = shelter * 0.99.
+export const packRoom = (shelter, room) => Math.round(Math.min(room, GAP + KNEE) * 100) + shelter * 0.99;
+const shelterN = fract(seedN.w).div(0.99), roomN = floor(seedN.w).div(100), leafRoom = roomN.lessThan(0.005).select(GAP + KNEE, roomN);
 export const leafAttributes = { lf: lfN, aux: auxN, seed: seedN };
 
 /** Noise worked out only where `on` holds, else 0. It costs more than the rest of a leaf, and most pixels do not need it. */
@@ -329,6 +334,7 @@ export function perchAt(perch, u, t, out) {
   const cx = _c[0] * shelter, cy = _c[1] * shelter, cz = _c[2] * shelter;
   const dx = cx * g + Math.sin(beat * 1.7 + ph) * flutter, dz = cz * g + Math.cos(beat * 1.9 + ph) * flutter;
   out.x = x + dx; out.y = y + cy * g + Math.sin(beat * 2.3 + ph * 1.7) * flutter - (dx * dx + dz * dz) * 0.45; out.z = z + dz;
+  [out.x, out.y, out.z] = pressedAt([out.x, out.y, out.z], perch.room);
   const turn = u * (2 - u) * drag * (cx * Math.sin(ph) + cz * Math.cos(ph) + Math.sin(beat * 1.3 + ph * 2.1) * shelter * 0.35), l = Math.hypot(tx, ty, tz) || 1;
   // Turning about the stalk tips the normal towards one edge: n - turn * (T x n).
   const ax = nx - (turn * (ty * nz - tz * ny)) / l, ay = ny - (turn * (tz * nx - tx * nz)) / l, az = nz - (turn * (tx * ny - ty * nx)) / l, m = Math.hypot(ax, ay, az) || 1;
@@ -342,7 +348,7 @@ export function perchAt(perch, u, t, out) {
  * veins: side veins per half, 0 for none.  slope: how far veins sweep forward.  veinAmount 0..1.  blister: relief height in units.  parallel: long veins (grasses).
  * trans: 0 opaque .. 0.7 thin glowing blade.  rough: roughness.  gloss: specular under water (dry parts always get full gloss * dryGloss).
  * vary: per-plant brightness spread.  damage: share of yellowed or eaten leaves.  holes: punch them out (big leaves only).
- * sway: false for still parts.  flutter: tip movement in units.  drag, soft, half: see swayAt and giveOf. iSeed.w is the plant's shelter from the current.  ceiling: highest y vertices may reach (surface-trailing leaves).
+ * sway: false for still parts.  flutter: tip movement in units.  drag, soft, half: see swayAt and giveOf. iSeed.w holds the plant's shelter from the current, see packRoom.  ceiling: highest y vertices may reach (surface-trailing leaves).
  * surf: (xz) => water height node; with `float` the plant rides on it, with `ceiling` blades trail just under it.  whip: extra ripple running down ribbons.  drift: slow wandering of floaters.
  * depth: how much baked ao darkens the colour.  algae: dark film on old leaves.  comb: cuts a blade into a moss frond, value = branches per half width.  sori: fern spore dots.
  * broad: large leaves seen close: hue spread, tone gradients and veins that show against the light.
@@ -438,7 +444,7 @@ export function leafMaterial(o) {
     ...o.extra,
   };
   if (blister) { // slope of the quilted surface, worked out directly: screen derivatives would leave a row of dots along every vein
-    const N = normalize(normalWorldGeometry), A = side.div(sideL), rib = exp(au.mul(-14)).mul(broad ? 6.5 : 5).sub(broad ? smoothstep(0.74, 1, au).mul(4) : 0).mul(fwidth(u).mul(6).clamp(0, 1).oneMinus()); // a groove along the midrib, and a rim that rolls under
+    const N = normalize(normalWorldGeometry), A = side.div(sideL), rib = exp(au.mul(-14)).mul(broad ? 6.5 : 5).sub(broad ? smoothstep(0.74, 1, au).mul(4) : 0).mul(fwidth(u).mul(6).clamp(0, 1).oneMinus()).add(broad ? fwidth(u).mul(6).clamp(0, 1).mul(au.mul(2.5).min(1)).mul(5) : 0); // a groove along the midrib, and a rim that rolls under; from afar only the fold is left, one half lighter than the other
     const du = sign(u).mul(slopeS.mul(au.max(0.01).pow(0.25)).mul(-1.25 * slope).add(rib)), dt = slopeS;
     const relieved = N.sub(A.mul(du.div(halfW)).add(cross(N, A).mul(dt.div(sideL))).mul(stem.oneMinus()).mul(blister));
     opts.normal = normalize(sway && drag ? relieved.sub(A.mul(varying(leafTurn))) : relieved);
@@ -456,7 +462,7 @@ export function leafMaterial(o) {
     const blade = auxN.w.oneMinus().max(0), along = lfN.y.mul(blade), size = tangentLocal.length(), arm = lfN.x.mul(blade).mul(attribute('tangent', 'vec4').w); // arm: from the midrib to here, in blade lengths
     const calm = (a) => smoothstep(0.5, 2, float(a).div(leafPixel)); // a flutter smaller than a pixel would only make it flicker
     const at = (t, last) => {
-      const s = swayAt({ t, last, p: leafRest, f: auxN.x, ph: auxN.z.mul(43).add(seedN.y.mul(6.28)), along, size, shelter: seedN.w, give: giveNode(auxN.x, soft, half), tip: along.mul(along).mul(flutter).mul(calm(flutter)), drag, whip: whip ? calm(whip * 0.5).mul(whip) : 0, drift });
+      const s = swayAt({ t, last, p: leafRest, f: auxN.x, ph: auxN.z.mul(43).add(seedN.y.mul(6.28)), along, size, shelter: shelterN, give: giveNode(auxN.x, soft, half), tip: along.mul(along).mul(flutter).mul(calm(flutter)), drag, whip: whip ? calm(whip * 0.5).mul(whip) : 0, drift });
       return { turn: s.turn, d: drag ? s.d.add(normalize(normalLocal).mul(arm).mul(size).mul(s.turn)).sub(tangentLocal.mul(arm).mul(s.turn.mul(s.turn).mul(0.5))) : s.d };
     };
     opts.position = Fn(() => {
@@ -465,17 +471,18 @@ export function leafMaterial(o) {
       leafMoved.assign(s.d); if (drag) leafTurn.assign(s.turn);
       let q = leafRest.add(leafMoved);
       const wave = surf ? surf(q.xz).x : float(0);
-      if (ceiling !== null) { // near the surface it rides on the ripples, and what would break through is bent under softly
-        const roof = wave.add(ceiling), y = q.y.add(wave.mul(smoothstep(WATER_Y - 0.8, WATER_Y - 0.12, q.y))), h = max(float(0.06).sub(abs(y.sub(roof))), 0).toVar();
+      if (ceiling !== null) { // near the surface it rides on the ripples, and what would break through is bent under softly; what lies afloat stays up however hard the current pulls
+        const roof = wave.add(ceiling), afloat = smoothstep(WATER_Y - 0.4, WATER_Y - 0.08, leafRest.y), y = q.y.sub(leafMoved.y.mul(afloat)).add(wave.mul(smoothstep(WATER_Y - 0.8, WATER_Y - 0.12, leafRest.y))), h = max(float(0.06).sub(abs(y.sub(roof))), 0).toVar();
         q = vec3(q.x, min(y, roof).sub(h.mul(h).div(0.24)), q.z);
       }
       else if (surf) q = q.add(vec3(0, wave, 0));
-      return q.add(swell(gone(leafPixel), spread, fine));
+      leafHeld.assign(pressed(q.add(swell(gone(leafPixel), spread, fine)).toVar(), leafRoom));
+      return leafHeld;
     })();
     // Last frame's place keeps moving leaves sharp in the temporal filter. From afar the sway of one frame is a small part of a pixel.
-    opts.prevWorld = positionWorld.sub(leafMoved).add(Fn(() => { const d = leafMoved.toVar(); If(leafPixel.lessThan(0.0035), () => { d.assign(at(U.time.sub(U.dt), true).d); }); return d; })());
+    opts.prevWorld = positionWorld.add(Fn(() => { const d = leafMoved.toVar(); If(leafPixel.lessThan(0.0035), () => { d.assign(at(U.time.sub(U.dt), true).d); }); return d.sub(leafMoved).mul(slack(leafHeld, leafRoom)); })());
   }
-  if (!sway) opts.position = Fn(() => { leafPixel.assign(halfPixel(positionLocal)); return positionLocal.add(swell(gone(leafPixel), spread, fine)); })();
+  if (!sway) opts.position = Fn(() => { leafPixel.assign(halfPixel(positionLocal)); return pressed(positionLocal.add(swell(gone(leafPixel), spread, fine)).toVar(), leafRoom); })();
   const m = tankMaterial(opts);
   m.shortAt = shortAt;
   // See-through by chance: a changing share of the pixels is left out and the temporal filter melts it into real transparency. Never in shadows.
@@ -498,6 +505,6 @@ export function pearlMaterial() {
   return tankMaterial({
     name: 'pearl', color: vec3(0.05, 0.06, 0.055).add(f.pow(2.5).mul(0.55)), roughness: float(0.08), specular: float(1), solid: true,
     emissive: U.skyColor.mul(smoothstep(0.55, 0.95, n.y).mul(0.22).add(f.pow(4).mul(0.05))),
-    position: Fn(() => { leafRest.assign(positionLocal); leafMoved.assign(at(U.time, false)); return leafRest.add(leafMoved); })(), prevWorld: positionWorld.sub(leafMoved).add(at(U.time.sub(U.dt), true)),
+    position: Fn(() => { leafRest.assign(positionLocal); leafMoved.assign(at(U.time, false)); leafHeld.assign(pressed(leafRest.add(leafMoved).toVar())); return leafHeld; })(), prevWorld: positionWorld.add(at(U.time.sub(U.dt), true).sub(leafMoved).mul(slack(leafHeld))),
   });
 }

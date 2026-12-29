@@ -4,7 +4,8 @@ import { HALF, LAYER, TANK, WATER_Y } from '../config.js';
 import { VOL } from '../core/medium.js';
 import { U } from '../core/env.js';
 import { rng, fbm3 } from '../core/noise.js';
-import { giveOf, perchAt, placeMatrix, turner, V } from './leaf.js';
+import { giveOf, packRoom, perchAt, placeMatrix, turner, V } from './leaf.js';
+import { pressedAt, roomOf } from './pane.js';
 import { cushionField, onCoat } from './em_moss.js';
 import * as S from './aq_species.js';
 
@@ -198,11 +199,19 @@ export function buildAquatic(world) {
   // Leaves that carry a shrimp, and the tops of the carpets.
   const leaves = [], CX = 0.1, cn = Math.round((2 * HALF.x) / CX), cm = Math.round((2 * HALF.z) / CX), top = new Float32Array(cn * cm).fill(-1), mossTop = new Float32Array(cn * cm).fill(-1);
   const raise = (map, x, y, z) => { const i = Math.floor((x + HALF.x) / CX), j = Math.floor((z + HALF.z) / CX); if (i >= 0 && j >= 0 && i < cn && j < cm) map[i + cn * j] = Math.max(map[i + cn * j], y); };
-  const _v = new Vector3(), _n = new Vector3(), _k = new Vector3();
+  const _m = new Matrix4(), _v = new Vector3(), _n = new Vector3(), _k = new Vector3();
+  const room = (it) => roomOf(it.m.elements[12], it.m.elements[14]), packed = (list) => list.map((q) => [q.s[0], q.s[1], q.s[2], packRoom(q.s[3], room(q))]);
+  /** A plant whose leaves reach far beyond the glass turns about its stem to where they reach least, and shrinks if that is not enough. */
+  const past = (f, m) => { let o = 0; for (let k = 0; k < f.p.length; k += 9) { _k.set(f.p[k], f.p[k + 1], f.p[k + 2]).applyMatrix4(m); o = Math.max(o, Math.abs(_k.x) - HALF.x, Math.abs(_k.z) - HALF.z); } return o; };
+  const inward = (f, it) => {
+    const far = past(f, it.m); if (far < 0.35) return;
+    const best = Array.from({ length: 12 }, (_, i) => { const m = it.m.clone().multiply(_m.makeRotationY((i * Math.PI) / 6)); return [past(f, m), m]; }).sort((a, b) => a[0] - b[0])[0];
+    it.m = best[1]; for (let k = 0; k < 4 && past(f, it.m) > 0.45; k++) it.m.scale(_k.set(0.85, 0.85, 0.85));
+  };
   const tread = (name, motion, f, it) => {
     const own = f.ribs.map((b) => {
       const pts = b.pts.map((q) => _v.set(...q).applyMatrix4(it.m).toArray()), n = b.n.map((q) => _n.set(...q).transformDirection(it.m).toArray()), k = _k.setFromMatrixColumn(it.m, 0).length();
-      return { kind: name, pts, n, w: b.w * k, flex: b.flex, ph: b.rnd * 43 + it.s[1] * 6.28, size: b.L * k, shelter: it.s[3], tip: motion.flutter, drag: motion.drag, foot: it.foot };
+      return { kind: name, pts, n, w: b.w * k, flex: b.flex, ph: b.rnd * 43 + it.s[1] * 6.28, size: b.L * k, shelter: it.s[3], room: room(it), tip: motion.flutter, drag: motion.drag, foot: it.foot };
     });
     for (const q of own) {
       const m = q.pts[2], n = q.n[2], over = V.add(m, n, 0.1), flat = Math.min(q.n[1][1], n[1], q.n[3][1]);
@@ -217,7 +226,7 @@ export function buildAquatic(world) {
     const k = _k.setFromMatrixColumn(it.m, 0).length();
     for (const { pts, w, chain, up } of f.hard) {
       if (!chain && 2 * k * Math.max(...w) < 0.11) continue;
-      const q = pts.map((x) => _a.set(...x).applyMatrix4(it.m).toArray()); let long = 0; for (let i = 1; i < q.length; i++) long += Math.hypot(q[i][0] - q[i - 1][0], q[i][1] - q[i - 1][1], q[i][2] - q[i - 1][2]);
+      const q = pts.map((x) => pressedAt(_a.set(...x).applyMatrix4(it.m).toArray(), room(it))); let long = 0; for (let i = 1; i < q.length; i++) long += Math.hypot(q[i][0] - q[i - 1][0], q[i][1] - q[i - 1][1], q[i][2] - q[i - 1][2]);
       for (const x of q) x[1] = Math.min(x[1], WATER_Y - 0.04);
       const n = Math.min(q.length - 1, chain ? Math.ceil(long / 0.45) : Math.max(1, Math.min(3, Math.round(long / 0.16)))), at = (i) => Math.round((i / n) * (q.length - 1));
       for (let i = 0; i < n; i++) {
@@ -233,6 +242,7 @@ export function buildAquatic(world) {
   const taken3 = new Set(), press = (p, n) => { const k = p.map((x) => Math.round(x / 0.05)).join(); if (!taken3.has(k)) { taken3.add(k); skins.add(p, p, [p, n]); } };
   const beds = new Map(), bedNear = (x, z) => { const i = Math.round(x * 16), k = Math.round(z * 16), q = i * 4096 + k; let y = beds.get(q); if (y === undefined) beds.set(q, (y = ground.bed(i / 16, k / 16))); return y; };
   const buried = (p) => {
+    if (Math.abs(p[0]) > HALF.x + 0.1 || Math.abs(p[2]) > HALF.z + 0.1) return true; // would only be squashed on the glass
     if (p[1] < bedNear(p[0], p[2]) - 0.02) return true;
     let d = 0.0144, side = 1; const lo = p.map((x) => x - 0.12), hi = p.map((x) => x + 0.12);
     skins.some(lo, hi, ([q, n]) => { const x = p[0] - q[0], y = p[1] - q[1], z = p[2] - q[2], e = x * x + y * y + z * z; if (e < d) { d = e; side = x * n[0] + y * n[1] + z * n[2]; } return false; });
@@ -301,7 +311,7 @@ export function buildAquatic(world) {
   const pearl = (variants, items, count, motion) => {
     const r = beadRng, q = new Vector3();
     for (let n = 0; n < count && items.length;) {
-      const it = items[Math.floor(r() * items.length)], f = variants[it.v], N = f.p.length / 3, start = Math.floor(r() * N);
+      const it = items[Math.floor(r() * items.length)]; if (room(it) < 0.32 && n++ < count) continue; const f = variants[it.v], N = f.p.length / 3, start = Math.floor(r() * N);
       for (let k = 0, got = 0, want = 3 + Math.floor(r() * 6); k < N && got < want; k++) {
         const i = (start + k * 3) % N, al = f.l[i * 4 + 1];
         if (Math.abs(f.l[i * 4]) < 0.9 || f.a[i * 4 + 3] > 0.5 || al < 0.15 || f.a[i * 4 + 1] < 0.45 || r() < 0.55) continue;
@@ -325,7 +335,7 @@ export function buildAquatic(world) {
       all += (short.length / 3) * list.length; if (!some.length) continue;
       const used = Uint32Array.from(new Set(short)), to = new Map(Array.from(used, (v, i) => [v, i])); // only the vertices the short index needs
       for (const k of ['position', 'normal', 'lf', 'aux', 'tangent']) { const a = m.geometry.attributes[k], n = a.itemSize, b = new Float32Array(used.length * n); used.forEach((v, i) => { for (let j = 0; j < n; j++) b[i * n + j] = a.array[v * n + j]; }); g.setAttribute(k, new BufferAttribute(b, n)); }
-      g.setAttribute('iSeed', new InstancedBufferAttribute(new Float32Array(some.flatMap((q) => q.s)), 4)); g.setIndex(new BufferAttribute(short.map((v) => to.get(v)), 1));
+      g.setAttribute('iSeed', new InstancedBufferAttribute(new Float32Array(packed(some).flat()), 4)); g.setIndex(new BufferAttribute(short.map((v) => to.get(v)), 1));
       const c = new InstancedMesh(g, m.material, some.length), name = m.name.replace(/_\d+$/, ''); some.forEach((q, i) => c.setMatrixAt(i, q.m));
       if (!kinds.has(name)) kinds.set(name, []); kinds.get(name).push(c); kept += (short.length / 3) * some.length;
     }
@@ -335,6 +345,7 @@ export function buildAquatic(world) {
   /** Splits placements over geometry variants. items: [{ m: Matrix4, v: variant index, s: seed vec4 }] */
   const plant = (name, variants, material, items, opts = {}) => {
     let tris = 0, n = 0;
+    for (const q of items) inward(variants[q.v], q);
     if (opts.fit) { [variants, items] = fit(variants, items, opts.shade); opts = { ...opts, shade: false }; }
     material.shortAt.value = opts.shortAt ?? 0.0028;
     const few = opts.fit || variants.length > 5 && items.reduce((s, q) => s + variants[q.v].tris, 0) < 115000 && items.length < 22 * variants.length, baked = [[], []];
@@ -347,7 +358,7 @@ export function buildAquatic(world) {
         const y0 = q.m.elements[13], N = f.p.length / 3, hop = Math.max(1, Math.floor(N / 40));
         for (let k = 0; k < N; k += hop) { _k.set(f.p[k * 3], f.p[k * 3 + 1], f.p[k * 3 + 2]).applyMatrix4(q.m); raise(top, _k.x, y0 + (_k.y - y0) * opts.carpet, _k.z); }
       }
-      const m = world.instances((opts.shade === false ? f : f.shade(opts.shade)).build(opts.shortAt), material, list.map((q) => q.m), list[0].s ? list.map((q) => q.s) : null, 11 + i * 7 + name.length);
+      const m = world.instances((opts.shade === false ? f : f.shade(opts.shade)).build(opts.shortAt), material, list.map((q) => q.m), list[0].s ? packed(list) : null, 11 + i * 7 + name.length);
       m.name = `aq_${name}_${i}`;
       const mirror = opts.mirror ? opts.mirror(list[0].from ?? i) : true;
       if (few) baked[mirror ? 1 : 0].push(m); else world.place(m, opts.where || 'wet', { mirror, shadow: false });
@@ -509,7 +520,7 @@ export function buildAquatic(world) {
       world.occ.splat(p.x, p.y + 0.3 * s, p.z, 0.4 * s, 0.14, [0.09, 0.12, 0.03]);
     }
     // Small ones left and right of the cave, clear of its mouth.
-    if (world.cave) for (const [x, z, s] of [[-3.3, 0.75, 0.8], [-3.45, 1.55, 0.95], [-0.05, 0.75, 0.7], [0.15, 1.35, 0.6]]) {
+    if (world.cave) for (const [x, z, s] of [[-4.15, 0.65, 0.8], [-4.1, 1.45, 0.9], [-1.0, 0.3, 0.6], [-0.95, -0.35, 0.75]]) {
       const y = ground.bed(x, z);
       if (free(x, y + 0.15, z, 0.1)) items.push({ green: x < -1, foot: [x, y, z], m: placeMatrix([x, y - 0.01, z], [x < -1 ? -0.12 : 0.12, 1, 0.15], r() * 6.28, s), v: 4 + Math.floor(r() * 3), s: seeds(r) });
     }
@@ -518,17 +529,17 @@ export function buildAquatic(world) {
     wait('cryptGreen', vs, S.MAT.cryptGreen(), items.filter((q) => q.green), { tread: true, fit: true, hard: true, motion: S.MOTION.crypt, shortAt: 0.0028, mirror: (i) => i % 3 === 0 });
   }
 
-  // ---- Vallisneria: a few separate crowns behind the valley, fountains that lie down and trail along the surface ----
+  // ---- Vallisneria: a few separate crowns behind the valley, ribbons that lie over and trail downstream ----
   {
-    const r = rng(14), HS = [4.0, 4.8, 5.6], vs = HS.flatMap((h, i) => many(3, (k) => S.makeVallisneria(500 + i * 10 + k, h))), crowns = [];
-    for (const p of sow([-3.6, 1.2, -HALF.z, -3], 0.16, 15, (x, z) => step(-0.75, -0.3, Z.ribbons(x, z)) * step(0.3, 0.6, ground.pathEdge(x, z)), 0.3).sort((a, b) => a.r - b.r)) {
+    const r = rng(14), crowns = [];
+    for (const p of sow([-2.3, 1.2, -HALF.z, -3], 0.16, 15, (x, z) => step(-0.75, -0.3, Z.ribbons(x, z)) * step(0.3, 0.6, ground.pathEdge(x, z)), 0.3).sort((a, b) => a.r - b.r)) {
       if (crowns.length < 8 && free(p.x, p.y + 1, p.z, 0.12) && crowns.every((q) => Math.hypot(q.x - p.x, (q.z - p.z) * 1.4) > 0.52)) crowns.push(p);
     }
+    const vs = crowns.map((p, i) => S.makeVallisneria(500 + i, WATER_Y - p.y, (x, y, z) => world.solid(p.x + x, p.y + y, p.z + z) - 0.06)); // each grown for its own place
     plant('vallisneria', vs, S.MAT.vallisneria(world.water.surfAt), crowns.map((p, i) => {
-      const h = WATER_Y - p.y; let k = 0; HS.forEach((q, j) => { if (Math.abs(q - h) < Math.abs(HS[k] - h)) k = j; });
-      for (let t = 0.1; t < 1; t += 0.05) world.occ.splat(p.x + t * t * 0.4, p.y + h * t, p.z, 0.3, 0.05, [0.1, 0.2, 0.04]);
-      const w = 0.85 + r() * 0.35;
-      return { m: placeMatrix([p.x, p.y, p.z], [0, 1, 0], (r() - 0.5) * 0.7, [w, h / HS[k], 1]), v: k * 3 + (i % 3), s: seeds(r) };
+      const h = WATER_Y - p.y;
+      for (let t = 0.1; t < 1; t += 0.05) world.occ.splat(p.x - t * t * 0.8, p.y + h * t, p.z, 0.3, 0.05, [0.1, 0.2, 0.04]);
+      return { m: placeMatrix([p.x, p.y, p.z], [0, 1, 0], 0), v: i, s: seeds(r) };
     }), { hard: true });
   }
 
@@ -571,7 +582,7 @@ export function buildAquatic(world) {
       if (!lit(q)) continue;
       const { x, y, z } = q.p, onWall = wall.has(q.id), w = isWood(q.id), seat = q.n.y > 0.1;
       if (bare(q) || (onWall && (cleft(q) < 0.22 || !airy(q)))) continue;
-      if (q.id === 'C1') { if (roof < 5 && q.n.y > 0.6 && z < -0.35 && settle(q, 0.6)) (roof++ % 2 ? anub : buce).push(q); continue; } // the lip and the sides of the cave roof stay bare
+      if (q.id === 'C1') { if (roof < 5 && q.n.y > 0.6 && z < 0.35 && settle(q, 0.6)) (roof++ % 2 ? anub : buce).push(q); continue; } // the lip and the sides of the cave roof stay bare
       const thin = onWall && r() < low(q) * 0.85;
       if (fern.length < 17 && onWall && !thin && y < 6.1 && q.n.y > -0.1 && Math.max(blob(q, -10.5, 5.0, 1.5, 1.8), blob(q, -5.7, 6.0, 0.7, 0.6)) > 0 && cleft(q) > 0.45 && settle(q, 0.72)) fern.push(q);
       else if (fernS.length < 26 && onWall && !thin && y > 1.6 && q.n.y > -0.2 && Math.max(blob(q, -9.6, 2.6, 1.9, 0.95), blob(q, -3.2, 4.9, 0.8, 1.2)) > 0 && settle(q, 0.36)) fernS.push(q);
@@ -617,7 +628,7 @@ export function buildAquatic(world) {
       }
     };
     cushion(bark, 25, 0.42, 0.33, 0.12, (q) => q.n.y > 0.45 && q.n.z > -0.5 && colony(q.p.x * 1.6, q.p.y * 1.6, q.p.z * 1.6, 21) > -0.06);
-    cushion(stone, 20, 0.7, 0.26, 0.09, (q) => q.n.y > 0.4 && (q.id !== 'C1' || q.p.z < -0.5) && colony(q.p.x * 1.6, q.p.y * 1.6, q.p.z * 1.6, 23) > 0.0);
+    cushion(stone, 20, 0.7, 0.26, 0.09, (q) => q.n.y > 0.4 && (q.id !== 'C1' || q.p.z < 0.2) && colony(q.p.x * 1.6, q.p.y * 1.6, q.p.z * 1.6, 23) > 0.0);
     cushion(bark, 6, 0.6, 0.3, 0.11, (q) => q.n.z < -0.4 && q.n.y > 0 && colony(q.p.x * 1.6, q.p.y * 1.6, q.p.z * 1.6, 27) > 0);
     cushion(pool, 6, 0.8, 0.28, 0.09, (q) => !isWood(q.id) && !lit(q) && q.p.x > 2 && q.n.y > 0.1 && colony(q.p.x * 1.6, q.p.y * 1.6, q.p.z * 1.6, 29) > 0);
     const body = mossBody(world.hard, spots, (x, y, z) => y < WATER_Y - 0.1 && ground.inside(x, z, 0.1) && y > ground.bed(x, z));
@@ -650,7 +661,7 @@ export function buildAquatic(world) {
       moss.push({ m: placeMatrix(V.add(q.p, q.n, -0.008), V.norm([q.n[0] + (r() - 0.5) * 0.8, q.n[1] + 0.1, q.n[2] + (r() - 0.5) * 0.8]), r() * 6.28, 0.28 + 0.3 * q.t * r()), v: seq(5), s: [clamp(0.3 + r() * 0.3), r(), r(), r()] });
     }
     // Close to the camera the film between them is closed by small ones.
-    for (const q of onCoat(film, Math.round(3000 * D), r).points) {
+    for (const q of onCoat(film, Math.round(4600 * D), r).points) {
       if (q.t < 0.35 + r() * 0.25) continue;
       moss.push({ m: placeMatrix(V.add(q.p, q.n, -0.004), V.norm([q.n[0] + (r() - 0.5) * 0.7, q.n[1] + 0.15, q.n[2] + (r() - 0.5) * 0.7]), r() * 6.28, 0.6 + r() * 0.6), v: 8 + seq(2), s: [clamp(0.3 + r() * 0.35), r(), r(), r()] });
     }
