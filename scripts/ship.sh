@@ -10,7 +10,7 @@ t=$(mktemp -d); git checkout-index -a --prefix="$t/"; ln -s "$PWD/node_modules" 
 tree=$(git write-tree)
 (cd "$t" && npx vite build 2>&1 | tail -1)
 mkdir "$t/site"; ln -s "$t/dist" "$t/site/three-scape"
-(cd "$t/site" && exec python3 -m http.server 5313 >/dev/null 2>&1) & srv=$!
+(cd "$t/site" && exec python3 -c "import http.server as h; h.ThreadingHTTPServer.request_queue_size = 128; h.ThreadingHTTPServer(('', 5313), h.SimpleHTTPRequestHandler).serve_forever()" >/dev/null 2>&1) & srv=$!
 trap 'kill $srv 2>/dev/null' EXIT
 sleep 1
 scripts/gpu.sh node scripts/shot.mjs --url http://localhost:5313/three-scape/ --views hero,inside --hour 13 --out shots/ship --timeout 150 | grep -v NonIndexed | tee "$t/log"

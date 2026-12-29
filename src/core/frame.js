@@ -182,12 +182,14 @@ export function createFrame({ renderer, scene, camera, tier, water, lights, cull
   const fromY = Fn(([c]) => vec3(c.x.add(c.y).sub(c.z), c.x.add(c.z), c.x.sub(c.y).sub(c.z)));
   const squash = (c) => c.div(luminance(c).add(1));
   const unsquash = (c) => c.div(float(1).sub(luminance(c)).max(0.002));
-  const uSlip = uniform(1), uGo = uniform(8), uC = uniform(0.075), uK = uniform(-0.65), uS = uniform(0.35), uBeam = uniform(6); // how much slip between neighbours still counts as one movement, in pixels
+  const uSlip = uniform(1), uGo = uniform(8), uC = uniform(0.075), uK = uniform(-0.65), uS = uniform(0.35), uBeam = uniform(6), uThin = uniform(1); // how much slip between neighbours still counts as one movement, in pixels
   const taaQuad = quad('taa', Fn(() => {
     const px = vec2(1).div(uIn);
-    const best = vec3(0, 0, 2).toVar();
+    const eyeZ = (z) => near.mul(far).div(far.sub(far.sub(near).mul(z)));
+    const best = vec3(0, 0, 2).toVar(), alive = float(0).toVar(), ds = [];
     for (const [x, y] of [[0, 0], [1, 1], [-1, 1], [1, -1], [-1, -1]]) {
-      const o = vec2(x, y).mul(px), d = tDepth.sample(screenUV.add(o)).level(0).x.toVar();
+      const o = vec2(x, y).mul(px), d = tDepth.sample(screenUV.add(o)).level(0).x.toVar(); ds.push(eyeZ(d));
+      alive.assign(max(alive, step(tNrm.sample(screenUV.add(o)).level(0).w, 0.5).mul(step(d, 0.99999))));
       best.assign(select(d.lessThan(best.z), vec3(o, d), best));
     }
     const v = tVel.sample(screenUV.add(best.xy)).level(0).xy;
@@ -202,13 +204,19 @@ export function createFrame({ renderer, scene, camera, tier, water, lights, cull
     // 1 where everything around moves along together, 0 at the rim of something that moves on its own: that rim would stay behind.
     const pace = length(v.mul(uSize)).toVar(), steady = smoothstep(uSlip.mul(24), uSlip.mul(6), pace).toVar();
     for (const [x, y] of [[4, 0], [-4, 0], [0, 4], [0, -4], [3, 3], [-3, 3], [3, -3], [-3, -3]]) steady.mulAssign(smoothstep(uSlip.mul(1.4), uSlip.mul(0.4), length(tVel.sample(screenUV.add(vec2(x, y).mul(px))).level(0).xy.sub(v).mul(uSize))));
+    // Only fine things in front of others, leaves and grass, need their history defended. On open ground it would keep the shadow
+    // of whoever has just passed.
+    const thin = smoothstep(0.0015, 0.006, max(abs(ds[1].add(ds[4]).sub(ds[0].mul(2))), abs(ds[2].add(ds[3]).sub(ds[0].mul(2)))).div(ds[0])).mul(alive.oneMinus()).mul(uThin).add(uThin.oneMinus()).toVar();
     const m1 = vec3(0).toVar(), m2 = vec3(0).toVar();
+    // The new picture alone, smoothly drawn between its samples: what shows where there is no history to trust.
+    const soft = vec3(0).toVar(), softW = float(0).toVar();
     for (let y = -1; y <= 1; y++) for (let x = -1; x <= 1; x++) {
       const s = load(cuv.add(vec2(x, y).mul(px))).toVar();
       m1.addAssign(s); m2.addAssign(s.mul(s));
+      const e = cell.add(vec2(x, y)).add(uJit).sub(at), w = exp(dot(e, e).mul(-2.2)).toVar(); soft.addAssign(s.mul(w)); softW.addAssign(w);
     }
-    m1.divAssign(9);
-    const sd = m2.div(9).sub(m1.mul(m1)).max(0).sqrt().mul(mix(float(1.2), 2.6, steady)).toVar();
+    m1.divAssign(9); soft.divAssign(softW);
+    const sd = m2.div(9).sub(m1.mul(m1)).max(0).sqrt().mul(mix(float(1.5), 2.6, steady.mul(thin))).toVar();
     // A cubic a little sharper than Catmull-Rom: a gliding camera resamples the history dozens of times, and each time costs detail.
     const hpx = vec2(1).div(uSize);
     const sp = huv.mul(uSize), tc = sp.sub(0.5).floor().add(0.5).toVar(), f = sp.sub(tc).toVar();
@@ -223,19 +231,21 @@ export function createFrame({ renderer, scene, camera, tier, water, lights, cull
     // A tip of grass thinner than a pixel is hit by few of the jittered samples. Where nothing moves, its history is trusted
     // even when the present samples miss it, or it would flicker.
     // What counts is movement against the surroundings, not that of the camera.
-    const still = steady.mul(0.82).toVar();
+    const still = steady.mul(thin).mul(0.82).toVar();
     h.assign(select(mx.greaterThan(1), mix(m1.add(off.div(mx)), h, still), h));
     // Ground that was hidden a moment ago: the history there still shows whatever stood in front of it.
-      const eyeZ = (z) => near.mul(far).div(far.sub(far.sub(near).mul(z)));
-      const bare = smoothstep(0.02, 0.05, eyeZ(best.z).sub(tHist.sample(huv).level(0).w).div(eyeZ(best.z))).toVar();
-      h.assign(mix(h, m1, bare));
+      const bare = smoothstep(0.02, 0.05, eyeZ(best.z).sub(tHist.sample(huv).level(0).w.abs()).div(eyeZ(best.z))).toVar();
+      // An animal leaves nothing behind: what it covered a frame ago (marked by a negative depth) starts afresh, and so does what it covers now.
+      const was = step(tHist.load(ivec2(huv.mul(uSize))).w, 0);
+      bare.assign(max(bare, abs(was.sub(alive)).mul(uThin)));
+      h.assign(mix(h, soft, max(bare, smoothstep(2, 6, mx).mul(thin.oneMinus()).mul(0.12).mul(uThin))));
       const speed = length(v.mul(uSize)).mul(0.5);
     const inb = huv.greaterThan(0).all().and(huv.lessThan(1).all()).and(uReset.lessThan(0.5));
     const a = select(inb, mix(uC, float(0.24), saturate(speed.div(24))).mul(near1.mul(0.92).add(0.08)), 1);
     cur.assign(select(inb, cur, load(screenUV.sub(uJit.mul(px)))));
-    // Eye depth travels in alpha for the lens.
+    // Eye depth travels in alpha for the lens, negative where an animal is.
     const dz = tDepth.sample(screenUV).level(0).x;
-    return vec4(unsquash(fromY(mix(h, cur, a))).max(0), near.mul(far).div(far.sub(far.sub(near).mul(dz))));
+    return vec4(unsquash(fromY(mix(h, cur, a))).max(0), near.mul(far).div(far.sub(far.sub(near).mul(dz))).mul(alive.mul(-2).add(1)));
   })());
 
   // ---- lens and film ----
@@ -319,7 +329,7 @@ export function createFrame({ renderer, scene, camera, tier, water, lights, cull
       for (let i = 3; i < px.length; i += 4) d.push(DataUtils.fromHalfFloat(px[i]));
       return d.sort((a, b) => a - b);
     },
-    tune: { slip: uSlip, go: uGo, c: uC, k: uK, s: uS, beam: uBeam }, ui, targets: { main, mirror, vol, comp }, skip, reset() { uReset.value = 1; },
+    tune: { slip: uSlip, go: uGo, c: uC, k: uK, s: uS, beam: uBeam, thin: uThin }, ui, targets: { main, mirror, vol, comp }, skip, reset() { uReset.value = 1; },
     render() {
       resize();
       const old = renderer.autoClear;
