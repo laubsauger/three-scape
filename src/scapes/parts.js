@@ -43,7 +43,7 @@ export function deadLeaf(shape, r, { curl = 1, cup = 1, n = 14, m = 6 } = {}) {
   let lo = 1e9; for (let i = 1; i < P.length; i += 3) lo = Math.min(lo, P[i]); for (let i = 1; i < P.length; i += 3) P[i] -= lo;
   return mesh(P, I, U);
 }
-export function litterMaterial(pal, name = 'fallen', moving = false) {
+export function litterMaterial(pal, name = 'fallen', moving = false, glow = 0.45) {
   const s = T.attribute('iSeed', 'vec4'), uv = T.varying(T.uv()), v = uv.y.sub(0.5).abs().mul(2), n1 = stone.face.sample(uv.mul(T.vec2(0.5, 0.3)).add(s.xy)).toVar(), n2 = stone.face.sample(uv.mul(T.vec2(1.9, 1.1)).add(s.zw)).toVar();
   const rib = T.smoothstep(0.09, 0.0, v), side = T.smoothstep(0.16, 0.0, T.fract(uv.x.mul(9).sub(v.mul(1.6))).sub(0.5).abs()).mul(T.smoothstep(0.05, 0.2, uv.x)), K = pal.map((h) => T.color(h));
   let c = T.mix(K[0], K[1], T.smoothstep(0.1, 0.5, s.x)); c = T.mix(c, K[2], T.smoothstep(0.55, 0.8, s.x)); c = T.mix(c, K[3], T.smoothstep(0.86, 0.97, s.x));
@@ -51,8 +51,8 @@ export function litterMaterial(pal, name = 'fallen', moving = false) {
   const N = T.normalize(T.normalWorldGeometry.add(T.vec3(n2.y.sub(0.5), 0, n2.z.sub(0.5)).mul(0.5)));
   // Eaten to a skeleton between the ribs, more on old leaves.
   const hole = n1.y.add(n2.y.mul(0.4)).greaterThan(T.mix(1.25, 0.86, s.w.pow(3))).and(rib.add(side).lessThan(0.4));
-  const m = tankMaterial({ name, color: c, normal: N, roughness: T.float(0.5).add(n2.x.mul(0.3)), specular: T.float(0.4), translucency: c.mul(0.45), mask: hole.not(), ...(moving && { prevWorld: T.positionWorld.add(T.attribute('iSlide', 'vec3')).add(T.cross(T.attribute('iTurn', 'vec3'), T.positionWorld)) }) });
-  let twin; m.userData.moving = () => (twin ||= litterMaterial(pal, `${name} loose`, true)); // for the ones that animals push about, see life/litter.js
+  const m = tankMaterial({ name, color: c, normal: N, roughness: T.float(0.5).add(n2.x.mul(0.3)), specular: T.float(0.4), translucency: c.mul(glow), mask: hole.not(), ...(moving && { prevWorld: T.positionWorld.add(T.attribute('iSlide', 'vec3')).add(T.cross(T.attribute('iTurn', 'vec3'), T.positionWorld)) }) });
+  let twin; m.userData.moving = () => (twin ||= litterMaterial(pal, `${name} loose`, true, glow)); // for the ones that animals push about, see life/litter.js
   return m;
 }
 /** Lets leaves fall one by one. Each lies on what fell before it. density(x, z) 0..1, size(r) in units. */

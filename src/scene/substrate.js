@@ -190,9 +190,10 @@ function materials(renderer, dug) {
     c = mix(c, color(0xa08c68).mul(0.62), root.mul(0.8));
     if (layout0.mud) { // one body of fine mud: a brown skin where air and water reach it, blue-grey below, with dark rotten seams and old roots
       const skin = smoothstep(0.62, 0.12, below.add(w2.x.sub(0.5).mul(0.5)).add(vein.z.sub(0.5).mul(0.35))), rot = smoothstep(0.52, 0.68, cloud.sample(vec2(P2.x.mul(0.16), P2.y.mul(1.1).add(w.x))).y);
-      const body = mix(mix(color(0x4b4d49), color(0x5f5f58), w2.y), color(0x6b5336), skin).mul(rot.mul(skin.oneMinus()).mul(-0.45).add(1)).mul(t.w.mul(0.35).add(0.75));
+      const body = mix(mix(color(0x2f2b26), color(0x3d3931), w2.y), color(0x54402a), skin).mul(rot.mul(skin.oneMinus()).mul(-0.45).add(1)).mul(t.w.mul(0.35).add(0.75));
       c = mix(body, color(0x3a2618), root.mul(0.8));
     }
+    if (layout0.paneTint) c = c.mul(vec3(...layout0.paneTint)); // the bed behind the glass in the tone of the ground on top of it, where the lamps do not reach the pane
     const nn = tm.xy.sub(0.5).mul(2).mul(root.mul(-0.7).add(1));
     return tankMaterial({ name: 'section', solid: true, mask: P2.y.sub(g.z).lessThan(sand.c(P2).w.sub(0.62).mul(0.09)) /* the top row stands up grain by grain */, color: c, normal: normalize(N.add(U.mul(nn.x)).add(vec3(0, nn.y, 0))), ao: tm.z, roughness: float(0.92), specular: float(0.1) });
   })();

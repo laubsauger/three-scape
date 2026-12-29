@@ -251,7 +251,7 @@ function woodMaterial(renderer, feet) {
   const m = tankMaterial({
     name: 'wood', solid: true, position: positionLocal.add(normalLocal.mul(halfPixel.mul(1.1))), color: c.max(0.003), normal, ao,
     roughness: mix(mix(float(0.9).sub(fibre.mul(0.24)), 0.42, soak), 0.92, foot.w), specular: mix(mix(float(0.3), 0.45, dry), 0.8, soak),
-    clearcoat: soak.mul(smoothstep(0.3, 0.55, h)), clearcoatRoughness: float(0.14).add(h.oneMinus().mul(0.2)),
+    clearcoat: soak.mul(smoothstep(0.3, 0.55, h)).mul(1 - (SC.soft ?? 0) * 0.85), clearcoatRoughness: float(0.14).add(h.oneMinus().mul(0.2)),
   });
   m.clearcoatNormalNode = normalize(cameraViewMatrix.transformDirection(normalize(mix(N, normal, 0.5))));
   return m;

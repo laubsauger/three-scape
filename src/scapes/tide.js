@@ -28,10 +28,10 @@ export default base({
   rocks: [], wood, rubble: 0, litter: 30, leaves: 1, floaters: 0, pearls: 0, woodTint: [0.56, 0.5, 0.44], bark: 1, soft: 0.85, flood: 5.3,
   epi: { anub: 0, buce: 0, bolb: 0, wood: 0, stone: 0, tufts: 0, sprigs: 0 }, noEpi: true,
   chemistry: { absorb: [0.05, 0.014, 0.03], scatter: 0.0036, haze: [0.2, 0.3, 0.2] },
-  look: kelvinLook(0.35, 1.3, (U) => { U.halo.value = 0.4; U.mist.value = 0.00035; U.godray.value = 1.5; U.backSky.value = 1; U.backPool.value.setRGB(0.3, 0.235, 0.15); U.backAt.value.set(-3.5, 6.6, 0); U.backReach.value.set(15, 5.5, 0); /* a pale, misty evening */ }),
+  look: kelvinLook(0.35, 1.3, (U) => { U.halo.value = 0.4; U.mist.value = 0.00008; U.godray.value = 1.5; U.backSky.value = 1; U.backPool.value.setRGB(0.3, 0.235, 0.15); U.backAt.value.set(-3.5, 6.6, 0); U.backReach.value.set(15, 5.5, 0); /* a pale, misty evening */ }),
   rig: { lamps: [
     { x: -17, z: -7, power: 3.6, aim: [0, 3.6, 1], cone: [17, 34], tint: [1.25, 0.92, 0.55] }, // the low sun, behind the leaves
-    { x: 9, z: 5, power: 0.75, aim: [1, 3, 0], cone: [20, 40], tint: [1.0, 0.98, 0.95] },
+    { x: 9, z: 5, power: 1.3, aim: [1, 2.4, 0], cone: [20, 40], tint: [1.0, 0.98, 0.95] },
     { x: 13, z: -6, power: 0.9, aim: [6, 3, 0], cone: [12, 30], tint: [1.2, 0.9, 0.6] }] },
   plant() {},
   twigs({ twig, r, ground, Vector3 }) { // breathing roots stand in fields, dense near the trees
@@ -45,7 +45,7 @@ export default base({
       for (let i = 0; i < n; i++) { const a = r() * 6.28, b = Math.acos(1 - 1.7 * r()), q = R * (0.35 + 0.65 * Math.sqrt(r())), d = [Math.sin(b) * Math.cos(a), Math.cos(b) * 0.85, Math.sin(b) * Math.sin(a) * 0.8], p = [cx + d[0] * q, cy + d[1] * q - 0.25 * q * q, cz + d[2] * q]; if (p[1] < 5.35 + 0.12 * r() || Math.abs(p[2]) > 4.25 || Math.abs(p[0]) > 11.7) continue; items[(r() * 4) | 0].push(placeMatrix(p, [d[0] * 0.8, 0.8 + d[1], d[2] * 0.8 + 0.1], r() * 6.28, sc * (0.75 + r() * 0.5))); if (i % 4 === 0) world.occ.splat(...p, 0.35, 0.16, [0.09, 0.16, 0.03]); }
       if (k > 0.5) for (let i = 0; i < 3; i++) if (r() < 0.6) pods.push(new M4().compose(new V(cx + (r() - 0.5) * R, cy - 0.12, cz + (r() - 0.5) * R), new Q().setFromAxisAngle(new V(1, 0, 0), (r() - 0.5) * 0.2), new V(1, 0.7 + r() * 0.6, 1).multiplyScalar(sc))); }
     // The back wall is planted all the way up: leaves in drifts, thin where the sun stands, down to the line the high tide allows
-    for (let i = 0, t = 0; i < 1700 && t < 20000; t++) { const x = (r() * 2 - 1) * 11.7, y = 5.4 + 5.7 * r(), z = -4.25 + 1.5 * r() ** 2, sun = Math.exp(-(((x + 3) / 3.2) ** 2) - ((y - 7.6) / 2.2) ** 2), n = P.noise3(x * 0.55, y * 0.75, z * 0.5) * 0.65 + P.noise3(x * 1.7, y * 1.9, 5) * 0.35; if (n < 0.4 + 0.3 * sun + 0.03 * (y - 6)) continue; items[i % 4].push(placeMatrix([x, y, z], [(r() - 0.5) * 0.9, 0.7, 0.35 + r() * 0.5], r() * 6.28, 0.42 + r() * 0.4)); if (i % 5 === 0) world.occ.splat(x, y, z, 0.4, 0.14, [0.07, 0.12, 0.03]); i++; }
+    for (let i = 0, t = 0; i < 1700 && t < 20000; t++) { const x = (r() * 2 - 1) * 11.7, y = 5.4 + 5.7 * r(), z = -4.25 + 1.5 * r() ** 2, sun = Math.exp(-(((x + 3) / 3.2) ** 2) - ((y - 7.6) / 2.2) ** 2), n = P.noise3(x * 0.55, y * 0.75, z * 0.5) * 0.65 + P.noise3(x * 1.7, y * 1.9, 5) * 0.35; if (n < 0.4 + 0.3 * sun + 0.03 * (y - 6) + 0.14 * Math.max(0, Math.abs(x) - 9.6)) continue; items[i % 4].push(placeMatrix([x, y, z], [(r() - 0.5) * 0.9, 0.7, 0.35 + r() * 0.5], r() * 6.28, 0.42 + r() * 0.4)); if (i % 5 === 0) world.occ.splat(x, y, z, 0.4, 0.14, [0.07, 0.12, 0.03]); i++; }
     for (let i = 0, t = 0; i < 60 && t < 2000; t++) { const x = (r() * 2 - 1) * 11.3, z = (r() * 2 - 1) * 4, y = g.bed(x, z); if (y < 3.7 || world.solid(x, y + 0.2, z) < 0.12) continue; items[i % 4].push(placeMatrix([x, y + 0.02, z], [0.1, 1, 0.15], r() * 6.28, 0.5 + r() * 0.6)); i++; } // seedlings
     vs.forEach((v, i) => world.place(world.instances(v, mat, items[i], null, 40 + i), 'both'));
     const wet = (n, o) => P.painted(n, { rough: 0.32, spec: 0.7, ...o });

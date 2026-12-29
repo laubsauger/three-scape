@@ -381,7 +381,7 @@ export function bodySurface(name, sp, rig, base) {
   };
 }
 
-const FLESH = { cardinal: 0x9c1410, rummynose: 0x5c6150, ram: 0x565f58, she: 0x9c7a34, cory: 0x5c5642, oto: 0x564833, hatchet: 0x5e573f, kuhli: 0x2a170e };
+const FLESH = { cardinal: 0x9c1410, rummynose: 0x5c6150, ram: 0x565f58, she: 0x9c7a34, cory: 0x5c5642, oto: 0x564833, hatchet: 0x5e573f, kuhli: 0x2a170e , ...SC.flesh };
 const FIN = { // membrane colour, ray colour, membrane alpha, ray alpha
   cardinal: [0x74808a, 0x9ca29c, 0.05, 0.36], rummynose: [0x7c827c, 0xa2a69c, 0.05, 0.36], ram: [0x8a8f7c, 0x6e6a50, 0.34, 0.8],
   cory: [0x857a66, 0x6d5b3e, 0.42, 0.8], oto: [0x9a937e, 0xa89a74, 0.045, 0.5], hatchet: [0x858068, 0x8a8466, 0.05, 0.38], kuhli: [0xa08a78, 0xa88468, 0.06, 0.42],

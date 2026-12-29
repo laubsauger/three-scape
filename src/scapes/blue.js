@@ -7,17 +7,18 @@ const topAt = (x, z) => rocks.reduce((h, k) => { const d = ((x - k.p[0]) / k.s[0
 const lay = (x, z, s, tilt, sink = 0.32) => rocks.push({ id: `K${rocks.length}`, p: [x, topAt(x, z) + s[1] * (0.5 - sink), z], s, r: [(q() - 0.5) * 180, (q() - 0.5) * tilt, (q() - 0.5) * 2 * tilt], fill: 0.72 + 0.08 * q(), tone: 0.35 + 0.45 * q() });
 lay(-78, -20, [74, 58, 44], 16, 0.2); lay(-36, -28, [46, 44, 34], 22, 0.2); lay(94, -28, [52, 46, 34], 18, 0.2); // a few huge ones
 [[-104, 10, 38], [-66, 12, 34], [-94, -26, 40], [-58, -26, 32], [-28, 0, 27], [-2, -30, 28], [64, -34, 26], [110, -4, 25], [-46, 22, 20]].forEach(([x, z, s]) => lay(x, z, [s * (0.9 + 0.5 * q()), s * (0.6 + 0.3 * q()), s * (0.65 + 0.3 * q())], 30, 0.3));
-for (let i = 0, t = 0; i < 34 && t < 600; t++) { const x = i % 4 === 3 ? 56 + 58 * q() : -114 + 122 * q() ** 0.9, z = -34 + 70 * q(), s = 7 + 9 * q() ** 1.5; if (x > -12 && x < 60 && z > -6 || z > 30 && x > -40) continue; lay(x, z, [s * (1 + 0.5 * q()), s * (0.6 + 0.35 * q()), s * (0.7 + 0.35 * q())], 40, 0.3); i++; } // many the size of a head
+for (let i = 0, t = 0; i < 74 && t < 2600; t++) { const x = i % 4 === 3 ? 56 + 58 * q() : -114 + 122 * q() ** 0.9, z = -34 + 70 * q(), s = 4.5 + 10 * q() ** 1.7, near = Math.min(...rocks.slice(0, 12).map((k) => Math.hypot((x - k.p[0]) / k.s[0], (z - k.p[2]) / k.s[2]))); if (near > 0.85 || topAt(x, z) > bedAt(x, z) + s * 0.7 && s < 9) continue; if (x > -12 && x < 60 && z > -6 || z > 30 && x > -40) continue; lay(x, z, [s * (1 + 0.5 * q()), s * (0.6 + 0.35 * q()), s * (0.7 + 0.35 * q())], 40, 0.3); i++; } // many the size of a head, heaped at the feet of the big ones
+[[2, -40, 20], [22, -41, 13], [47, -40, 24]].forEach(([x, z, s]) => lay(x, z, [s * 1.4, s * 0.9, s * 0.6], 20, 0.3)); // far ones, half lost in the blue
 export default base({
   name: 'The Blue Shore', water: 9.4, hour: 12,
   views: { near: { p: [54, 30, 165], t: [40, 21, 18], mm: 56, f: 145 } },
   bed: { x: BX, z: BZ, y: BY },
-  path: [[-119, 0, 70], [119, 0, 70]], rocks, crisp: 0.5, round: 0.3, worn: 0.6, sand: true, rubble: 620, litter: 0, leaves: 0.5, floaters: 0, pearls: 0, stoneTint: [1.75, 1.6, 1.35],
+  path: [[-119, 0, 70], [119, 0, 70]], rocks, crisp: 0.5, round: 0.3, worn: 0.6, sand: true, rubble: 620, paneTint: [1.7, 1.95, 2.3], litter: 0, leaves: 0.5, floaters: 0, pearls: 0, stoneTint: [1.75, 1.6, 1.35],
   epi: { anub: 0, buce: 0, bolb: 0, wood: 0, stone: 0, tufts: 0, sprigs: 0 }, noEpi: true,
   chemistry: { absorb: [0.08, 0.016, 0.005], scatter: 0.0035, haze: [0.1, 0.27, 0.42] },
-  look: kelvinLook(-0.5, 1.35, (U) => { U.halo.value = 0.35; U.godray.value = 1.25; U.backPool.value.setRGB(0.05, 0.13, 0.15); U.backAt.value.set(4.5, 6.6, 0); U.backReach.value.set(7, 2.2, 0); U.backWash.value.setRGB(0.004, 0.035, 0.1); }),
+  look: kelvinLook(-0.5, 1.35, (U) => { U.halo.value = 0.35; U.godray.value = 1.1; U.mist.value = 0.00007; U.backPool.value.setRGB(0.05, 0.13, 0.15); U.backAt.value.set(4.5, 6.6, 0); U.backReach.value.set(7, 2.2, 0); U.backWash.value.setRGB(0.004, 0.035, 0.1); }),
   rig: { lamps: [
-    { x: 9, z: -4, power: 3.4, aim: [3.6, 0.5, 1.4], cone: [8, 22] }, // one sun, on the town of shells
+    { x: 9, z: -4, power: 3.4, aim: [0.4, 2.2, 1], cone: [9, 24] }, // one sun, from the right shoulder of the pile down to the town of shells
     { x: -11, z: -4, power: 1.5, aim: [-5.5, 5, 0.5], cone: [9, 24], tint: [0.96, 1, 1.04] }, // skims the boulder tops
     { x: 0, z: 6, power: 0.3, aim: [-1, 3, 0], cone: [25, 44], tint: [0.9, 1, 1.06] }] },
   plant() {},
@@ -33,7 +34,7 @@ export default base({
   },
   // Tanganyika: sardine cichlids stream past in open water, shell dwellers each keep to their snail shell, a pair of Julidochromis has the cleft in the rocks.
   shoals: 2, amano: 0, cherry: 0, snails: 0,
-  shoalAt: [[3, 6.4, 0.5], [-3, 6.8, 0], [4.4, 0, 2.2], [0, 0, 3]],
+  shoalAt: [[-2, 5.6, 1.6], [0.5, 6.8, 0.4], [4.4, 0, 2.2], [0, 0, 3]],
   bands: { cardinal: [4.2, 8], rummynose: [0, 2.6] },
   fish(F, MOTION, BODY, NAMES) {
     const st = (t) => t.trim().split(/\s+/).map(Number);
@@ -72,5 +73,6 @@ export default base({
       c.assign(mix(c, vec3(0.02, 0.014, 0.01), ink.mul(0.93))); c.mulAssign(light.mul(0.3).add(0.7)); return { c, ink, gp: vec4(560, 0.4, 0.03, 0.35), m: float(0) };
     },
   },
+  flesh: { cardinal: 0x5a5a72, rummynose: 0x8a7a5c, ram: 0x4a3a20 },
   fins: { cardinal: [0x4a5a90, 0xb89a40, 0.35, 0.65], rummynose: [0xa89a80, 0xb0a080, 0.3, 0.6], ram: [0x8a7a50, 0xb8a060, 0.3, 0.7] },
 });

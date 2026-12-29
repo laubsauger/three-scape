@@ -378,7 +378,7 @@ export const MOTION = {
 export const MAT = {
   pearl: pearlMaterial,
   monteCarlo: () => leafMaterial({ ...MOTION.monteCarlo, name: 'monteCarlo', see: 0.4, old: 0x5b6e2a, mid: 0x5f9034, young: 0x93b852, back: 0x94b272, stem: 0x7f9a45, veinAmount: 0.2, trans: 0.42, damage: 0.03, algae: 0 }),
-  hairgrass: () => leafMaterial({ ...MOTION.hairgrass, name: 'hairgrass', fine: true, wide: 1.2, whip: 0.012, old: 0xa98f55, mid: 0x557f31, young: 0x86ad4e, back: 0x7aa046, veinAmount: 0, trans: 0.45, damage: 0, vary: 0.4, algae: 0, edge: 0 }),
+  hairgrass: (o) => leafMaterial({ ...MOTION.hairgrass, name: 'hairgrass', fine: true, wide: 1.2, whip: 0.012, old: 0xa98f55, mid: 0x557f31, young: 0x86ad4e, back: 0x7aa046, veinAmount: 0, trans: 0.45, damage: 0, vary: 0.4, algae: 0, edge: 0 , ...o }),
   rotala: () => leafMaterial({ ...MOTION.rotala, name: 'rotala', see: 0.8, wide: 1.2, old: 0x4a5a26, mid: 0x55782a, young: 0x729430, back: 0x7d9058, stem: 0x8f8a45, veins: 4, slope: 0.6, veinAmount: 0.3, trans: 0.5, damage: 0.03, depth: 0.85, blister: 0.002, algae: 0.3, edge: 0.12 }),
   coral: () => leafMaterial({ ...MOTION.coral, name: 'coralRotala', see: 0.8, wide: 1.2, old: 0x55682c, mid: 0xb8702f, young: 0xb5301f, back: 0x9c5a58, stem: 0xa0503c, rib: 0xd09a6a, veins: 4, slope: 0.6, veinAmount: 0.35, trans: 0.42, damage: 0.03, depth: 0.82, blister: 0.002, algae: 0.3, edge: 0.12 }),
   pogostemon: () => leafMaterial({ ...MOTION.pogostemon, name: 'pogostemon', see: 0.7, fine: true, old: 0x586a30, mid: 0x6f9c3e, young: 0x9dbb58, back: 0x9dbb70, stem: 0x9aa65a, veinAmount: 0.2, trans: 0.55, damage: 0.02, depth: 0.75, algae: 0, edge: 0.1 }),
