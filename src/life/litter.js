@@ -86,7 +86,7 @@ export function litterOf(world) {
     };
     const weight = (a) => cl(a.len ** 3 / 0.1, 0.02, 1), near = [];
     L.awake = awake; L.wake = wake;
-    return (dt) => {
+    return L.step = (dt) => {
       t += dt; near.length = 0;
       for (const a of M.agents) if (!a.air && !a.gone && a.species !== 'frog' && a.y - soft[cell(a.x, a.z)] < a.len * 0.7 + 0.5) near.push(a);
       for (const a of near) {
