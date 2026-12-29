@@ -4,7 +4,7 @@ import {
   Scene, PMREMGenerator, BackSide, Color, Vector3,
 } from 'three/webgpu';
 import { Fn, vec3, float, positionWorld, positionLocal, uniform, mix, smoothstep, uv, fract, floor, length, min, dot, sin, step, select, hash } from 'three/tsl';
-import { LAMPS, LAYER } from '../config.js';
+import { LAMPS, LAYER, RIG } from '../config.js';
 import { U } from './env.js';
 import { lampAt, lampPos, windowAt } from './medium.js';
 
@@ -36,10 +36,10 @@ export function createLights(renderer, tier) {
   // Three pendants. Each is a real spot light with its own shadow; medium.js shapes the light and sends it through the water.
   const lamps = lampPos.map((p, i) => {
     const l = new SpotLight(0xffffff, 1, 0, 0.82, 0.5, 0);
-    l.position.copy(p); l.target.position.set(p.x * 0.96, 0, p.z);
+    l.position.copy(p); l.target.position.set(...(LAMPS.aim?.[i] ?? [p.x * 0.96, 0, p.z]));
     l.castShadow = true;
     l.shadow.mapSize.set(tier.shadow, tier.shadow);
-    Object.assign(l.shadow.camera, { near: 4.6, far: 21 });
+    Object.assign(l.shadow.camera, { near: LAMPS.aim ? 0.6 : 4.6, far: LAMPS.aim ? 30 : 21 });
     l.shadow.camera.layers.set(LAYER.SHADOW);
     l.shadow.bias = -0.0002; l.shadow.normalBias = 0.012; l.shadow.radius = 1.7;
     l.shadow.autoUpdate = false;
@@ -138,6 +138,7 @@ export function createLights(renderer, tier) {
       // Morning sun rakes along the tank, evening sun comes round to the front.
       const pm = Math.min(1, Math.max(0, (hour - 12) / 6));
       U.winDir.value.set(-0.9 + 0.25 * pm, -0.22 - 0.5 * e, -0.2 - 0.5 * pm).normalize();
+      if (RIG.sun) { U.winColor.value.copy(kelvin(RIG.sun.k, c)).multiplyScalar(RIG.sun.level * 9); U.winDir.value.set(...RIG.sun.dir).normalize(); }
       win.position.copy(win.target.position).addScaledVector(U.winDir.value, -30);
       if (Math.abs(hour - lastEnv) > 0.12) { pmrem.fromScene(room, 0.01, 0.1, 200, { renderTarget: envRT }); lastEnv = hour; return true; }
       return false;

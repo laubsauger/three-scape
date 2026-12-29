@@ -18,7 +18,7 @@ onmessage = ({ data: { dens, col, VOL, cell, half: H, waterY, lamps, absorb } })
   // Direct light: what each lamp sends into every cell.
   const E = new Float32Array(n * 3);
   lamps.x.forEach((lx, li) => {
-    const L = [(lx + H[0]) / cell[0], lamps.y / cell[1], (lamps.z + H[1]) / cell[2]];
+    const L = [(lx + H[0]) / cell[0], lamps.y / cell[1], ((lamps.zs?.[li] ?? lamps.z) + H[1]) / cell[2]];
     for (let k = 0, q = 0; k < Z; k++) for (let j = 0; j < Y; j++) for (let i = 0; i < X; i++, q++) {
       let x = i + 0.5, y = j + 0.5, z = k + 0.5;
       const wx = (L[0] - x) * cell[0], wy = (L[1] - y) * cell[1], wz = (L[2] - z) * cell[2], d2 = wx * wx + wy * wy + wz * wz, cos = wy / Math.sqrt(d2);
@@ -29,7 +29,9 @@ onmessage = ({ data: { dens, col, VOL, cell, half: H, waterY, lamps, absorb } })
         if (x < 0 || z < 0 || x >= X || z >= Z || y >= Y) break;
         tau += dens[(x | 0) + X * ((y | 0) + Y * (z | 0))] * sy;
       }
-      const e = (lamps.power[li] * cos ** 1.6 * 172) / (d2 + 60) * Math.exp(-tau), depth = Math.max(0, waterY - (j + 0.5) * cell[1]);
+      let shape = cos ** 1.6;
+      if (lamps.aim) { const A = lamps.aim[li], ax = A[0] - lx, ay = A[1] - lamps.y, az = A[2] - lamps.zs[li], c = -(wx * ax + wy * ay + wz * az) / Math.sqrt(d2 * (ax * ax + ay * ay + az * az)), [ci, co] = lamps.cone[li], t = Math.min(1, Math.max(0, (c - co) / (ci - co))); shape = t * t * (3 - 2 * t); }
+      const e = (lamps.power[li] * shape * 172) / (d2 + 60) * Math.exp(-tau), depth = Math.max(0, waterY - (j + 0.5) * cell[1]);
       for (let c = 0; c < 3; c++) E[q * 3 + c] += e * Math.exp(-absorb[c] * depth * 1.1);
     }
   });

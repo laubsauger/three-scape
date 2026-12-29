@@ -6,6 +6,7 @@ import { rng, noise3, hash1, hash2 } from '../core/noise.js';
 import { bake } from '../core/bake.js';
 import { tankMaterial, path } from '../core/material.js';
 import { HALF, WATER_Y } from '../config.js';
+import { SCAPE as layout0 } from '../scapes/index.js';
 import { createHollow } from './ground.js';
 import { createSand, SIZE } from './sand.js';
 import { vertexNormals, placeSplit, fb, sstep, toEye, march } from './meshkit.js';
@@ -157,6 +158,7 @@ function materials(renderer, dug) {
     const mixed = smoothstep(0.85, 0.1, abs(seam)).toVar();
     const weigh = (p) => {
       const id = soil.c(p).w.sub(0.55).toVar(), peb = pum.c(p).w;
+      if (layout0.sand) return vec3(0, 1, 0); // sand all the way down
       const wp = max(over(p.y.add(id.mul(0.1)), hP), over(float(1).sub(mixed.mul(0.4)), peb)).toVar(), sunk = below.sub(ragS).max(0), wn = max(max(over(below.sub(p.y.sub(P2.y)).add(id.mul(0.24)), ragS), step(sand.m(p).w, exp(sunk.mul(-10)).mul(0.8).sub(0.03))).mul(step(0.02, hN)), 0), wc = over(below.add(id.mul(0.1)), hC);
       return vec3(wp, wn.mul(wp.oneMinus()), wc.mul(wn.oneMinus()).mul(wp.oneMinus()));
     };
@@ -340,8 +342,8 @@ export function buildSubstrate(world) {
     world.feet = feet(false); world.feet.spare = feet(true); // spare: without the sand tile, for a surface short of samplers
   }
   const early = (mesh) => { mesh.renderOrder = -1; return mesh; }; // before the plants, after stone and wood
-  world.place(early(new Mesh(floor, M.ground)), 'wet');
-  world.place(early(new Mesh(grid(-X, -3.3, -Z, 1.0, 120, 76, landTop, (x, z) => G.landEdge(x, z) > -0.3 && !(z < -3.7 && x > -4.1) && !(x < -11.3 && z > 0.45), true), M.ground)), 'both');
+  world.place(early(new Mesh(floor, M.ground)), layout.shore ? 'both' : 'wet');
+  if (!layout.openFloor) world.place(early(new Mesh(grid(-X, -3.3, -Z, 1.0, 120, 76, landTop, (x, z) => G.landEdge(x, z) > -0.3 && !(z < -3.7 && x > -4.1) && !(x < -11.3 && z > 0.45), true), M.ground)), 'both');
 
   // Cross-section: strips from the floor to the surface on all four panes, plus the hidden face under the terrace edge.
   const parts = { pos: [], nrm: [], aS: [], idx: [] };
@@ -359,7 +361,7 @@ export function buildSubstrate(world) {
   const bedTop = (x, z) => frontBed(x, z) + 0.012 + noise3(x * 14, 2, z * 14) * 0.02;
   { // The bank's own face, set back from the glass by the hollows.
     const hollow = createHollow(layout, landTop), pos = [], aS = [], idx = [], rows = 96;
-    const runs = [[132, (t) => [-3.2 - (X - 3.2) * t, -Z, 0]], [82, (t) => [-X, -Z + (Z + 0.95) * t, 1]],
+    const runs = layout.openFloor ? [[150, (t) => [X - 2 * X * t, -Z, 2]], [82, (t) => [-X, -Z + 2 * Z * t, 3]], [120, (t) => [X, Z - 2 * Z * t, 4]]] : [[132, (t) => [-3.2 - (X - 3.2) * t, -Z, 0]], [82, (t) => [-X, -Z + (Z + 0.95) * t, 1]],
       [150, (t) => [X - (X + 3.2) * t, -Z, 2]], [48, (t) => [-X, 0.95 + (Z - 0.95) * t, 3]], [120, (t) => [X, Z - 2 * Z * t, 4]]]; // the last three only carry the soil of the bed
     for (const [n, at] of runs) {
       const rows = n === 132 || n === 82 ? 96 : 6, base = pos.length / 3;
@@ -370,7 +372,7 @@ export function buildSubstrate(world) {
       }
       for (let i = 0; i < n; i++) for (let k = 0; k < rows; k++) { const a = base + i * (rows + 1) + k, b = a + rows + 1; idx.push(a, b, a + 1, a + 1, b, b + 1); }
     }
-    const p = Float32Array.from(pos), ix = Uint32Array.from(idx), nr = vertexNormals(p, ix), out = nr[2] > 0 || nr[(40 * (rows + 1) + 40) * 3 + 2] > 0 ? -1 : 1;
+    const p = Float32Array.from(pos), ix = Uint32Array.from(idx), nr = vertexNormals(p, ix), out = nr[2] > 0 || nr[(40 * ((layout.openFloor ? 6 : rows) + 1) + (layout.openFloor ? 3 : 40)) * 3 + 2] > 0 ? -1 : 1;
     if (out < 0) for (let i = 0; i < nr.length; i++) nr[i] = -nr[i];
     const g = new BufferGeometry();
     g.setAttribute('position', new BufferAttribute(p, 3)); g.setAttribute('normal', new BufferAttribute(nr, 3)); g.setAttribute('aS', new BufferAttribute(Float32Array.from(aS), 4)); g.setIndex(new BufferAttribute(ix, 1));
@@ -406,12 +408,12 @@ export function buildSubstrate(world) {
     put(fine, x, z, ed > 0 ? 0.008 + 0.016 * r() ** 2 : 0.006 + 0.008 * r() ** 2, ed <= 0);
   }
   for (let t = 0, n = 0; t < 90000 && n < 1900; t++) { // the ragged border of the path, with strays rolled onto the sand
-    const x = -4 + r() * 12.4, z = (r() * 2 - 1) * Z, d = G.pathEdge(x, z);
+    const x = layout.openFloor ? (r() * 2 - 1) * X : -4 + r() * 12.4, z = (r() * 2 - 1) * Z, d = G.pathEdge(x, z);
     if (d < -0.03 - 0.3 * r() ** 14 || d > 0.3 * r()) continue;
     put(fine, x, z, 0.008 + 0.018 * r() ** 3, false); n++;
   }
   for (let t = 0, n = 0; t < 90000 && n < 8600; t++) { // stones of the path: loose patches, gathered along its edges and against whatever stands in it
-    const x = -4 + r() * 13, z = (r() * 2 - 1) * Z, d = G.pathEdge(x, z); if (d > -0.02) continue;
+    const x = layout.openFloor ? (r() * 2 - 1) * X : -4 + r() * 13, z = (r() * 2 - 1) * Z, d = G.pathEdge(x, z); if (d > -0.02) continue;
     const near = world.solid(x, G.bed(x, z), z); if (near < 0.01) continue;
     if (r() > 0.25 + 0.6 * sstep(0.42, 0.62, noise3(x * 1.7, 6, z * 1.7)) + 0.4 * sstep(-0.5, -0.05, d) + 0.4 * sstep(0.35, 0, near)) continue;
     const lee = near < 0.22 || d > -0.16; // the few larger ones lie at the edge and against stone and wood
@@ -446,16 +448,16 @@ export function buildSubstrate(world) {
   for (let i = 0; i < 10; i++) for (let j = 0; j < 4; j++) { const a = i * 5 + j; li.push(a, a + 1, a + 5, a + 1, a + 6, a + 5); }
   lg.setAttribute('position', new BufferAttribute(Float32Array.from(lp), 3)); lg.setAttribute('normal', new BufferAttribute(Float32Array.from(ln), 3)); lg.setAttribute('uv', new BufferAttribute(Float32Array.from(lu), 2)); lg.setIndex(li); lg.computeVertexNormals();
   const wetL = [], dryL = [];
-  for (let t = 0; t < 4000 && wetL.length + dryL.length < 85; t++) {
+  for (let t = 0; t < (layout.leaves ? 60000 : 4000) && wetL.length + dryL.length < (layout.leaves ?? 85); t++) {
     const x = (r() * 2 - 1) * (X - 0.4), z = (r() * 2 - 1) * (Z - 0.4), land = G.landEdge(x, z) > 0.2, y = land ? G.land(x, z) : G.bed(x, z), d = world.solid(x, y + 0.1, z), pe = G.pathEdge(x, z);
     if (d < 0.04 || (!land && G.landEdge(x, z) > -0.2)) continue;
-    if (!land && (pe < -0.5 || d > 0.35 + 0.9 * r() ** 3 && Math.abs(pe) > 0.25)) continue;
-    if (land && dryL.length > 32 || !land && wetL.length > 48) continue;
+    if (!layout.leaves && !land && (pe < -0.5 || d > 0.35 + 0.9 * r() ** 3 && Math.abs(pe) > 0.25)) continue;
+    if (land && dryL.length > 32 || !land && wetL.length > (layout.leaves ?? 48)) continue;
     const n = G.normal(land ? G.land : G.bed, x, z), size = 0.18 + 0.4 * r() ** 1.6;
     q.setFromUnitVectors(new Vector3(0, 1, 0), v.set(n[0] + (r() - 0.5) * 0.5, n[1], n[2] + (r() - 0.5) * 0.5).normalize()).multiply(new Quaternion().setFromAxisAngle(new Vector3(0, 1, 0), r() * 6.283));
     (land ? dryL : wetL).push(new Matrix4().compose(v.set(x, y + 0.025, z), q, s.set(size, size * (0.5 + r()), size * (0.8 + r() * 0.5))));
   }
-  world.place(world.instances(lg, M.leaf, wetL, null, 5), 'wet');
+  if (wetL.length) world.place(world.instances(lg, M.leaf, wetL, null, 5), 'wet');
   if (dryL.length) world.place(world.instances(lg, M.leaf, dryL, null, 6), 'both');
 
   // Light volume: fill the ground, dark soil and bright sand.

@@ -1,0 +1,19 @@
+/* The row of tanks. The picture draws back a little, and the others stand below it. */
+.choosing #view{transform:translate(13vw,3vh) scale(.74)}
+#tanks{position:fixed;z-index:1;left:0;right:0;bottom:calc(84px + var(--b));display:flex;gap:clamp(12px,1.6vw,26px);justify-content:safe center;overflow-x:auto;overscroll-behavior-x:contain;scroll-snap-type:x proximity;scrollbar-width:none;padding:6px clamp(16px,3vw,48px) 8px;opacity:0;visibility:hidden;transform:translateY(16px);transition:opacity .7s,transform var(--soft),visibility .7s}
+.choosing #tanks{opacity:1;visibility:visible;transform:none}
+#tanks button{flex:0 1 206px;min-width:138px;scroll-snap-align:center;appearance:none;border:0;padding:0;background:none;color:var(--ink);cursor:pointer;opacity:.62;transition:opacity .4s}
+#tanks button:is(:hover,:focus-visible,[aria-checked=true]){opacity:1}
+#tanks button:focus-visible{outline:1px solid var(--dim);outline-offset:4px}
+#tanks button>span:first-child{display:block;aspect-ratio:2/1;overflow:hidden;background:#0b0d0d}
+#tanks img{display:block;width:100%;height:100%;object-fit:cover;animation:tank 16s ease-in-out infinite alternate}
+#tanks button:nth-child(2n) img{animation-delay:-9s}
+#tanks button>span+span{display:block;position:relative;padding:11px 0 10px;font:italic 16px/1.25 var(--serif);white-space:nowrap}
+#tanks button>span+span::after{content:"";position:absolute;left:50%;bottom:0;width:12px;height:1.5px;margin-left:-6px;background:var(--glow);transform:scaleX(0);transition:transform .45s}
+#tanks [aria-checked=true]>span+span::after{transform:none}
+.choosing #quiet{opacity:1;pointer-events:auto}
+.opening #tanks,.bare #tanks{display:none}
+@keyframes tank{from{transform:scale(1.04)}to{transform:scale(1.11) translateX(-1.5%)}}
+@media(max-aspect-ratio:1/1){.choosing #view{transform:translate(0,-9vh)}#tanks{bottom:calc(74px + var(--b));justify-content:flex-start}}
+@media(max-height:520px) and (min-aspect-ratio:1/1){#tanks{bottom:calc(50px + var(--b))}#tanks button{flex-basis:138px;min-width:118px}.choosing #view{transform:translate(21vw,0) scale(.58)}}
+@media(prefers-reduced-motion:reduce){#tanks,#tanks img{transition-duration:.01s;animation:none}}

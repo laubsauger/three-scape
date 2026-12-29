@@ -164,7 +164,10 @@ export function createFrame({ renderer, scene, camera, tier, water, lights, cull
       });
       k.mulAssign(hit.mul(ui.contact).mul(smoothstep(-0.35, 0.25, nw.y)).oneMinus());
     });
-    const bg = voidAt(uCam, normalize(worldAt(screenUV, 0.5).sub(uCam)));
+    const ray = normalize(worldAt(screenUV, 0.5).sub(uCam)), bg = voidAt(uCam, ray).toVar();
+    // What shines behind the tank crosses its water too. The back pane already dims it, so here it only takes on the colour.
+    const wet = waterEntry(uCam, ray).toVar(), dye = transmit(wet.w.sub(max(wet.x, max(wet.y, wet.z)).max(0)).max(0)).toVar();
+    bg.mulAssign(dye.div(dot(dye, vec3(0.3, 0.55, 0.15))));
     return vec4(c.rgb.mul(k).add(blurVol()).add(bg.mul(step(0.99999, tDepth.sample(screenUV).level(0).x))), 1);
   })(), { depthWrite: true, depthTest: true });
   resolveQuad.material.depthNode = tDepth.sample(screenUV).level(0).x;

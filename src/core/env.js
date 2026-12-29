@@ -23,14 +23,24 @@ export const U = {
   // Water medium, per unit (10 cm).
   absorb: uniform(new Vector3(0.0165, 0.0075, 0.0125)),
   scatter: uniform(0.0013),
+  veil: uniform(new Vector3(0.0022, 0.0032, 0.0036)), // how fast haze gathers along the way; follows scatter, see setWater
   fogColor: uniform(new Color(0.16, 0.36, 0.34)),
   godray: uniform(2.2),
   gi: uniform(1.15), // strength of bounced lamp light
   mist: uniform(0.0002), // light caught by the humid air under the lamps
   caustic: uniform(1.8),
+  // A light behind the tank: a soft pool (rgb, centre, reach) and an even wash behind the water, brighter towards the surface.
+  backPool: uniform(new Color(0, 0, 0)), backAt: uniform(new Vector3(0, 5, 0)), backReach: uniform(new Vector3(8, 5, 0)), backWash: uniform(new Color(0, 0, 0)),
   halo: uniform(1), // soft glow in the void behind the tank
   flow: uniform(1), // global current strength
   viewProj: uniform(new Matrix4()),
   prevViewProj: uniform(new Matrix4()),
   prevCamera: uniform(new Vector3()),
 };
+/** What is dissolved in the water of a tank. Everything seen or lit through water follows from it: absorb takes light away per unit (10 cm) in red, green
+ *  and blue, scatter makes beams and haze, haze is the colour of what floats in it. Read by transmit() and the light bake, so set it before the first picture. */
+export function setWater({ absorb, scatter, haze } = {}) {
+  if (absorb) U.absorb.value.set(...absorb);
+  if (haze) U.fogColor.value.setRGB(...haze);
+  if (scatter) { U.scatter.value = scatter; U.veil.value.set(0.0022, 0.0032, 0.0036).multiplyScalar(scatter / 0.0013); }
+}

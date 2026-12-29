@@ -5,6 +5,7 @@ import { rng, noise3, tnoise, hash2 } from '../core/noise.js';
 import { tankMaterial, path } from '../core/material.js';
 import { WATER_Y } from '../config.js';
 import { stone } from './rocks.js';
+import { SCAPE as SC } from '../scapes/index.js';
 import { clamp01, sstep, vertexNormals, relief, levels, mergeParts, placeSplit, proxy, fb, ridge, bakeSurface, surfaceGradient, march, toEye, cellular } from './meshkit.js';
 
 const crease = (n) => 1 - Math.abs(n * 2 - 1);
@@ -186,9 +187,9 @@ function woodMaterial(renderer, feet) {
   const a = attribute('aW', 'vec4'), t = attribute('aT', 'vec4');
   const N = normalize(normalWorldGeometry), Tn = normalize(t.xyz.sub(N.mul(dot(t.xyz, N)))), Un = cross(Tn, N);
   const px = max(length(dFdx(positionWorld)), length(dFdy(positionWorld))), stout = smoothstep(0.03, 0.45, t.w).toVar(); // twigs carry little relief
-  const gx = dFdx(a.xy).toVar(), gy = dFdy(a.xy).toVar(), eN = dot(toEye, N).toVar(), eF = toEye.sub(N.mul(eN)), eT = vec2(dot(eF, attribute('aU', 'vec4').xyz), dot(eF, Tn).div(2.1)); // smooth across triangles, or the grain would break at every edge
-  const hit = march(a.xy, vec3(eT, eN.max(0)), stout.mul(FURROW), mix(float(8), 18, smoothstep(0.005, 0.0015, px)), smoothstep(0.011, 0.004, px).mul(stout).mul(path.mirrorOn.oneMinus()), (p) => bark.a.sample(p).grad(gx, gy).w, 0.34).toVar();
-  const P = a.xy.add(hit.xy).toVar(), k2 = vec2(3, 2);
+  const kB = SC.bark ?? 1, aF = a.xy.mul(vec2(kB, 1)).toVar(), gx = dFdx(aF).toVar(), gy = dFdy(aF).toVar(), eN = dot(toEye, N).toVar(), eF = toEye.sub(N.mul(eN)), eT = vec2(dot(eF, attribute('aU', 'vec4').xyz), dot(eF, Tn).div(2.1)).mul(vec2(kB, 1)); // smooth across triangles, or the grain would break at every edge
+  const hit = march(aF, vec3(eT, eN.max(0)), stout.mul(FURROW / kB ** 0.5), mix(float(8), 18, smoothstep(0.005, 0.0015, px)), smoothstep(0.011, 0.004, px).mul(stout).mul(path.mirrorOn.oneMinus()), (p) => bark.a.sample(p).grad(gx, gy).w, 0.34).toVar();
+  const P = aF.add(hit.xy).toVar(), k2 = vec2(3, 2);
   const s1 = bark.a.sample(P).grad(gx, gy).toVar(), n1 = bark.b.sample(P).grad(gx, gy).toVar(), s2 = bark.a.sample(P.mul(k2).add(0.4)).grad(gx.mul(k2), gy.mul(k2)).toVar(), n2 = bark.b.sample(P.mul(k2).add(0.4)).grad(gx.mul(k2), gy.mul(k2)).toVar();
   // Slow, isotropic patches for stains and films, and a fuzz-sized texture, borrowed from the stone tiles.
   const pw = positionWorld, iso = vec2(pw.x.add(pw.z.mul(0.7)), pw.y.sub(pw.z.mul(0.5)));
@@ -244,6 +245,7 @@ function woodMaterial(renderer, feet) {
   const halfPixel = cameraPosition.sub(positionLocal).length().div(cameraProjectionMatrix.element(1).y.mul(screenSize.y)).min(0.03);
   // Capillary water: whole at the waterline, torn into patches higher up, and it leaves cracks and moss open.
   const soak = film.mul(smoothstep(0.34, 0.56, smoothstep(0.8, 0.05, y).add(blot2.x.sub(0.5).mul(0.7)).add(s1.x.sub(0.5).mul(0.35)))).mul(cover.oneMinus()).mul(crack.oneMinus()).toVar();
+  c = c.mul(vec3(...(SC.woodTint ?? [1, 1, 1])));
   const m = tankMaterial({
     name: 'wood', solid: true, position: positionLocal.add(normalLocal.mul(halfPixel.mul(1.1))), color: c.max(0.003), normal, ao,
     roughness: mix(mix(float(0.9).sub(fibre.mul(0.24)), 0.42, soak), 0.92, foot.w), specular: mix(mix(float(0.3), 0.45, dry), 0.8, soak),
@@ -264,20 +266,20 @@ export function buildWood(world) {
   const crownTop = (q) => { if (q.y > 13.2) q.y = 13.2 + (q.y - 13.2) * 0.3; };
   // Crown limbs start deep inside the trunk; an open end at the surface reads as a mouth.
   for (const w of limbs) if (/^W2/.test(w.id)) { const [a, b] = w.pts, l = Math.hypot(b[0] - a[0], b[1] - a[1], b[2] - a[2]); w.pts.unshift([0, 1, 2].map((i) => a[i] - ((b[i] - a[i]) / l) * 0.75).concat(a[3] * 0.8)); }
-  const main = limbs.filter((w) => w.id !== 'W5');
+  const main = limbs.filter((w) => w.id !== 'W5' && !w.solo);
   const damp = (q) => (q.y > WATER_Y && ground.isLand(q.x, q.z) ? 1 - sstep(0.05, 0.75, q.y - ground.land(q.x, q.z)) : 0);
-  const knot = cm4(layout.spots.knot), out = {};
+  const N2 = !!layout.openFloor, knot = cm4(layout.spots.knot), out = {};
   for (const w of limbs) {
     const R = w.pts[0][3], trunk = w.id === 'W1', L = w.pts.slice(1).reduce((a, b, i) => a + Math.hypot(b[0] - w.pts[i][0], b[1] - w.pts[i][1], b[2] - w.pts[i][2]), 0);
     const others = main.includes(w) ? main.filter((m) => m !== w).flatMap((m) => capsules(m.pts)) : null;
-    const knots = trunk ? [
+    const knots = N2 ? [{ at: V(w.pts[Math.min(1, w.pts.length - 1)]).add(new Vector3(0.1, 0.1, 0.5)), r: Math.max(0.1, R * 0.4), hole: 0.4 }] : trunk ? [
       { at: new Vector3(knot[0], knot[1], knot[2] + 0.3), r: 0.36, hole: 1.5 }, { at: new Vector3(-4.6, 7.6, -0.2), r: 0.42, hole: 0.35 },
       { at: new Vector3(3.6, 3.4, 1.4), r: 0.24, hole: 0.5 }, { at: new Vector3(-1.6, 6.5, 0.4), r: 0.3, hole: 0.1 },
       { at: new Vector3(2.6, 4.2, 1.2), r: 0.15, hole: 0.7 }, { at: new Vector3(4.5, 2.6, 1.7), r: 0.17, hole: -0.5 }, { at: new Vector3(4.2, 2.9, 0.6), r: 0.13, hole: 0.8 }, { at: new Vector3(0.2, 5.2, 0.8), r: 0.18, hole: 0.4 },
     ] : [{ at: V(w.pts[Math.min(1, w.pts.length - 1)]).add(new Vector3(0.1, 0.1, 0.5)), r: Math.max(0.12, R * 0.4), hole: 0.3 }];
     const part = makeLimb({ buried: world.buried,
       pts: w.pts, seed: layout.seed + w.i * 3 + 1, rings: Math.round(trunk ? L / 0.046 : L / 0.06), segs: trunk ? 164 : Math.round(24 + R * 84),
-      tip: w.tip === 'splintered' ? 'splintered' : 'taper', cap: trunk || w.id === 'W5', gnarl: trunk ? 1 : 1.15, wander: trunk ? 0.5 : 0.8, flare: trunk || w.id === 'W5' ? 0 : 0.45,
+      tip: w.tip === 'splintered' ? 'splintered' : w.tip === 'open' ? 'open' : 'taper', cap: trunk || w.id === 'W5', gnarl: w.gnarl ?? (trunk ? 1 : 1.15), wander: w.wander ?? (trunk ? 0.5 : 0.8), flare: trunk || w.id === 'W5' ? 0 : 0.45,
       twist: trunk ? 0.13 : 0.32, knots, others, damp, blend: trunk ? 0.5 : 0.42,
     });
     out[w.id] = part; parts.push(part);
@@ -303,7 +305,8 @@ export function buildWood(world) {
     parts.push(makeLimb({ buried: world.buried, pts, seed: 200 + parts.length * 1.37, rings: n * 3, segs: Math.max(5, Math.min(12, Math.round(4 + r0 * 50))), tip: 'taper', damp, wander: 0.6, gnarl: 0.8, twist: 1.2, flare: o.flare ?? 0.3, point: o.point, pale: o.pale }));
   };
   const from = (id, u, jitter = 0.6) => { const s = out[id].spine, k = Math.min(s.length - 2, Math.floor(u * s.length)); v.copy(s[k + 1].p).sub(s[k].p).normalize(); v.x += (r() - 0.5) * 2 * jitter; v.y += (r() - 0.3) * 2 * jitter; v.z += (r() - 0.5) * 2 * jitter; return [s[k].p.clone(), v.clone().normalize(), s[k].r]; };
-  const has = (id) => out[id];
+  const has = (id) => !N2 && out[id];
+  layout.twigs?.({ twig, from, out, r, v, ground, world, Vector3 });
   for (const id of ['W2a', 'W2b', 'W2c', 'W2d', 'W2e'].filter(has)) for (let i = 0; i < 5; i++) {
     const [p, d, R] = from(id, 0.3 + 0.62 * r(), 0.75);
     twig(p, d, 0.7 + r() * 1.3, Math.min(R * 0.55, 0.13), { depth: 2, fork: 0.28, kink: 0.36, lift: 0.4, stay: crownTop });
@@ -323,16 +326,16 @@ export function buildWood(world) {
   if (has('W1')) parts.push(makeLimb({ buried: world.buried, pts: [[-8.75, 9.9, -1.9, 0.17], [-8.3, 9.25, -1.42, 0.19], [-7.75, 8.6, -1.32, 0.16], [-7.55, 7.8, -1.45, 0.12], [-7.2, 7.0, -1.2, 0.06]], seed: 311, rings: 60, segs: 18, tip: 'taper', damp, wander: 0.9, gnarl: 1.1, twist: 0.6, flare: 0.3 }));
   // W7: roots reaching from the land edge down into the water.
   const edge = [[-3.7, -3.6], [-4.2, -2.7], [-5.0, -1.9], [-5.9, -0.35], [-7.0, 0.15], [-7.7, 0.45], [-8.4, 1.0], [-9.2, 1.75], [-10.0, 2.15]];
-  for (let i = 0; i < 16; i++) {
+  for (let i = 0; i < (N2 ? 0 : 16); i++) {
     const [x, z] = edge[(r() * edge.length) | 0], p = new Vector3(x + (r() - 0.5) * 0.6, 6.25 + r() * 0.35, z - 0.45);
     twig(p, v.set(0.2 + (r() - 0.5) * 0.5, -0.15, 1).clone(), 2.1 + r() * 1.3, 0.024 + r() * 0.036, {
       depth: 1, fork: 0.3, kink: 0.2, lift: -3.2, step: 0.2, flare: 0, stay: (q) => { for (let k = 0; k < 8 && world.solid(q.x, q.y, q.z) < 0.06; k++) { q.z += 0.06; q.x += 0.02; } q.z = Math.min(4.3, q.z); },
     });
   }
   // W6: five thin stems far back, for false distance.
-  for (let i = 0; i < 5; i++) { const x = 1.8 + r() * 2.2, z = -3.6 - r() * 0.7; twig(new Vector3(x, ground.bed(x, z) - 0.1, z), v.set((r() - 0.5) * 0.5, 1, 0).clone(), 1.2 + r() * 1.3, 0.04 + r() * 0.05, { depth: 2, fork: 0.25, kink: 0.18, lift: 0.5 }); }
+  for (let i = 0; i < (N2 ? 0 : 5); i++) { const x = 1.8 + r() * 2.2, z = -3.6 - r() * 0.7; twig(new Vector3(x, ground.bed(x, z) - 0.1, z), v.set((r() - 0.5) * 0.5, 1, 0).clone(), 1.2 + r() * 1.3, 0.04 + r() * 0.05, { depth: 2, fork: 0.25, kink: 0.18, lift: 0.5 }); }
   // Twig litter on the bed and terrace.
-  for (let i = 0, t = 0; i < 46 && t < 900; t++) {
+  for (let i = 0, t = 0; i < (layout.litter ?? 46) && t < 1500; t++) {
     const x = (r() - 0.5) * 23, z = (r() - 0.5) * 8.4, land = ground.isLand(x, z), e = ground.pathEdge(x, z);
     if (!land && (e < -0.35 || world.solid(x, ground.bed(x, z) + 0.1, z) > 0.5 + r())) continue;
     const y = (land ? ground.land(x, z) : ground.bed(x, z)) + 0.02, a = r() * 6.283;
@@ -346,7 +349,7 @@ export function buildWood(world) {
     parts.push(part); world.hard.push({ id: `W-back${i}`, kind: 'wood', mesh: proxy(part) });
     for (const q of part.spine) if (Math.round(q.s / 0.05) % 4 === 0) world.occ.splat(q.p.x, q.p.y, q.p.z, Math.max(0.1, q.r * 0.8), 1, [0.1, 0.062, 0.036]);
   });
-  if (world.hollow) for (let i = 0; i < 74; i++) {
+  if (world.hollow && !N2) for (let i = 0; i < 74; i++) {
     const left = i % 4 === 3, u = left ? -4.2 + r() * 4.7 : -11.7 + r() * 7.6, top = left ? ground.land(-11.95, u) : ground.land(u, -4.45);
     const y0 = r() < 0.6 ? top - 0.12 - r() * 0.5 : 2.5 + r() * (top - 3), wall = (q) => (left ? world.hollow(-11.988, q.y, q.z) : world.hollow(q.x, q.y, -4.488));
     const p = left ? new Vector3(-11.9, y0, u) : new Vector3(u, y0, -4.4), hug = 0.35 + 0.65 * r();
@@ -358,5 +361,5 @@ export function buildWood(world) {
     });
   }
   // One merged surface: one or two draws per optical path.
-  placeSplit(world, mergeParts(parts), woodMaterial(world.renderer, world.feet.spare), 'wood', { order: -2 });
+  if (parts.length) placeSplit(world, mergeParts(parts), woodMaterial(world.renderer, world.feet.spare), 'wood', { order: -2 });
 }

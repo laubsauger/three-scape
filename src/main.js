@@ -1,7 +1,8 @@
 import { WebGPURenderer, Scene, PerspectiveCamera, PCFShadowMap, NoToneMapping, LinearSRGBColorSpace, HalfFloatType } from 'three/webgpu';
-import { pmremTexture } from 'three/tsl';
+import { pmremTexture, positionWorld } from 'three/tsl';
+import { skyDown } from './core/medium.js';
 import { TIERS, LAYER } from './config.js';
-import { U } from './core/env.js';
+import { U, setWater } from './core/env.js';
 import { createWater } from './core/water.js';
 import { createGlass } from './core/glass.js';
 import { compileInBackground } from './core/pipelines.js';
@@ -14,7 +15,8 @@ import { createOpening } from './ui/opening.js';
 import { createUI } from './ui/ui.js';
 import { createSound } from './ui/sound.js';
 import { honourBlendModes } from './core/material.js';
-import layout from './scene/layout.js';
+import { createTanks } from './ui/tanks.js';
+import { SCAPE as layout } from './scapes/index.js';
 
 const q = new URLSearchParams(location.search);
 const canvas = document.querySelector('#view');
@@ -56,9 +58,9 @@ const scene = new Scene();
 const camera = new PerspectiveCamera(27, 1, 0.12, 260);
 const lights = createLights(renderer, tier);
 scene.add(lights.group);
-lights.setHour(Number(q.get('hour') ?? 13));
+setWater(layout.chemistry); layout.look?.(U, lights); lights.setHour(Number(q.get('hour') ?? layout.hour ?? 13));
 const env = (dir, rough) => pmremTexture(lights.env, dir, rough);
-scene.environment = lights.env;
+scene.environment = lights.env; scene.environmentNode = pmremTexture(lights.env).mul(skyDown(positionWorld)); // mirrored light has come down through the water as well
 scene.environmentIntensity = 0.35;
 
 const water = createWater(renderer, tier);
@@ -83,6 +85,7 @@ scene.add(createGlass({ env, fresnel: water.fresnel, mirrorTex: water.uni.mirror
 
 frame.ui.headroom.value = hdr ? 1 : 0;
 const rig = createRig({ camera, canvas, world, layout, frame, veil: (on) => veil.classList.toggle('on', on) });
+createTanks();
 const ui = createUI({ rig, world, lights, camera, canvas, sound, tierName, frame });
 let manual = shotMode, scale = 1, ratio = 0;
 function setView(name) { rig.view(name, true); rig.update(0); }

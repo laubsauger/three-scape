@@ -1,0 +1,89 @@
+import { base, kelvinLook, rng } from './common.js';
+// Low Tide: a mangrove strides over the waterline on stilts, a mud bank behind it, the sun low behind the leaves.
+const wood = [], crowns = [], cl = (v, m) => Math.max(-m, Math.min(m, v));
+// h: where trunk and stilts meet; reach of the stilts; n first roots, each of which forks again and again as it steps outwards.
+const tree = (id, x, z, r, h, n, reach, seed, lean, top, k) => {
+  const q = rng(seed), T = (t) => [x + lean * top * t + Math.sin(t * 4 + seed) * r * 0.8, h - 4 + (top + 4) * t, z - 7 * t];
+  wood.push({ id: `${id}T`, gnarl: 0.75, pts: [[...T(0), r * 0.92], [...T(0.22), r], [...T(0.5), r * 0.84], [...T(0.78), r * 0.62], [...T(1), r * 0.4]] });
+  for (let i = 0; i < n; i++) {
+    const a = (i / n) * 6.283 + q() * 0.6, l = reach * (0.45 + q() * 0.75), c = Math.cos(a), s = Math.sin(a) * 0.62, y0 = h + (q() - 0.3) * 26 * k, rr = r * (0.24 + q() * 0.16), X = (t) => cl(x + lean * (y0 - h) + c * l * t, 117), Z = (t) => cl(z + s * l * t, 43), b = 0.62 + q() * 0.2;
+    wood.push({ id: `${id}S${i}`, gnarl: 0.7, wander: 0.5, pts: [[X(0), y0, Z(0), rr * 1.15], [X(0.32), y0 + 2 * k, Z(0.32), rr], [X(b), y0 * 0.72, Z(b), rr * 0.8], [X(0.93), y0 * 0.36, Z(0.93), rr * 0.66], [X(1), -2, Z(1), rr * 0.6]] });
+    for (let j = 0, m = 1 + (q() * 2.6 | 0); j < m; j++) { const u = 0.35 + 0.5 * q(), e = u + 0.18 + 0.3 * q(), dz = (q() - 0.5) * 26 * k, y1 = y0 * (u < b ? 0.98 - 0.26 * (u / b) ** 2 : 0.6), w = rr * (0.3 + 0.35 * q());
+      wood.push({ id: `${id}U${i}${j}`, solo: true, gnarl: 0.7, wander: 0.5, pts: [[X(u), y1, Z(u), w], [X((u + e) / 2), y1 * 0.97, cl(Z((u + e) / 2) + dz * 0.5, 43), w * 0.95], [X(e), y1 * 0.55, cl(Z(e) + dz, 43), w * 0.85], [X(e + 0.05), -2, cl(Z(e) + dz * 1.1, 43), w * 0.75]] }); }
+  }
+  // Boughs carry the crown in separate layers, with air between them.
+  for (let i = 0, m = Math.round(9 * k + 3); i < m; i++) { const t = 0.42 + 0.58 * (i / (m - 1)), p = T(t), a = i * 2.4 + q(), l = (34 + 26 * q()) * k * (1.25 - 0.55 * t), e = [cl(p[0] + Math.cos(a) * l, 112), p[1] + (7 + 9 * q()) * k, cl(p[2] + Math.sin(a) * l * 0.55, 40)];
+    wood.push({ id: `${id}B${i}`, solo: true, gnarl: 0.6, pts: [[...p, r * 0.36], [(p[0] + e[0]) / 2 + 3 * q(), (p[1] + e[1]) / 2 + 3 * k, (p[2] + e[2]) / 2, r * 0.24], [...e, r * 0.09]] });
+    crowns.push([e[0], e[1] + 1, e[2], (12 + 7 * q()) * (0.45 + 0.55 * k), k], [(p[0] + 2 * e[0]) / 3, (p[1] + 2 * e[1]) / 3 + 5 * k, (p[2] + 2 * e[2]) / 3 + 4, (9 + 5 * q()) * (0.45 + 0.55 * k), k]); }
+  if (k > 0.8) for (let i = 0; i < 9; i++) { const u = 10 + 38 * q(), s = i % 2 ? 1 : -1, y = h + 34 + 22 * q(), z1 = cl(z + (q() - 0.5) * 34, 40); wood.push({ id: `${id}H${i}`, solo: true, gnarl: 0.5, wander: 0.4, pts: [[x + s * u, y, z1, 0.55], [x + s * u + 1.5, y * 0.75, z1 + 1, 0.6], [x + s * u + 0.5, 44 + 14 * q(), z1 + 2, 0.75]] }); }
+};
+tree('A', -34, -6, 7, 63, 15, 60, 5, 0.1, 84, 1); tree('B', 66, -26, 3.4, 53, 10, 30, 9, -0.12, 62, 0.62); tree('C', -101, -33, 2.4, 63, 7, 18, 12, 0.08, 46, 0.42); tree('D', 22, -41, 1.5, 47, 6, 12, 14, 0.05, 34, 0.27); tree('E', 104, -40, 1.7, 59, 6, 12, 17, -0.05, 36, 0.3);
+export default base({
+  name: 'Low Tide', water: 4.4, hour: 17.2, shore: true,
+  views: { near: { p: [40, 46, 200], t: [36, 38, 15], mm: 56, f: 175 }, mud: { p: [-66, 68, 118], t: [-73, 50, -4], mm: 62, f: 122 } },
+  bed: { x: [-120, -80, -40, 0, 40, 80, 120], z: [45, 20, 0, -22, -45], y: [[10, 8, 5, 4, 4, 5, 7], [26, 21, 11, 6, 6, 8, 14], [44, 38, 21, 10, 8, 15, 27], [55, 52, 36, 18, 14, 30, 45], [60, 58, 48, 34, 32, 46, 56]] },
+  path: [[118, 45, 24], [70, 38, 26], [20, 30, 20], [-20, 40, 14]],
+  rocks: [], wood, rubble: 0, litter: 120, leaves: 1, floaters: 0, pearls: 0, woodTint: [0.86, 0.78, 0.7], bark: 2,
+  epi: { anub: 0, buce: 0, bolb: 0, wood: 0, stone: 0, tufts: 0, sprigs: 0 }, noEpi: true,
+  look: kelvinLook(0.35, 1.3, (U) => { U.fogColor.value.setRGB(0.26, 0.32, 0.17); U.absorb.value.set(0.02, 0.012, 0.03); U.scatter.value = 0.0026; U.halo.value = 0.4; U.mist.value = 0.00035; U.godray.value = 1.5; U.backPool.value.setRGB(0.17, 0.078, 0.022); U.backAt.value.set(-3.5, 5.4, 0); U.backReach.value.set(12, 4.2, 0); }),
+  rig: { lamps: [
+    { x: -17, z: -7, power: 3.6, aim: [0, 3.6, 1], cone: [17, 34], tint: [1.25, 0.92, 0.55] }, // the low sun, behind the leaves
+    { x: 9, z: 5, power: 0.75, aim: [1, 3, 0], cone: [20, 40], tint: [1.0, 0.98, 0.95] },
+    { x: 13, z: -6, power: 0.9, aim: [6, 3, 0], cone: [12, 30], tint: [1.2, 0.9, 0.6] }] },
+  plant(k) { // a little sea grass on the sand
+    const { sow, plant, seeds, drift, step, S, placeMatrix, rng, box } = k, r = rng(6);
+    plant('hairgrass', [0.5, 0.7, 0.9].flatMap((h, i) => [S.makeHairgrass(200 + i, h, 9, 0.2)]), S.MAT.hairgrass(), sow(box, 0.17, 2, (x, z) => step(0.02, 0.2, drift(x + 3, z, 1.1)) * step(0.2, 1.5, x) * step(-0.4, 1.0, z) * 0.75).map((p) => ({ m: placeMatrix([p.x, p.y, p.z], [(r() - 0.5) * 0.4 - 0.2, 1, (r() - 0.5) * 0.4], r() * 6.28, 0.8 + r() * 0.5), v: (r() * 3) | 0, s: seeds(r, 0.4) })), { shadow: false, mirror: () => false });
+  },
+  twigs({ twig, r, ground, Vector3 }) { // breathing roots stand in fields, dense near the trees
+    for (let i = 0, t = 0; i < 420 && t < 9000; t++) { const x = (r() * 2 - 1) * 11.6, z = (r() * 2 - 1) * 4.2, y = ground.bed(x, z), f = Math.sin(x * 1.3) + Math.cos(z * 1.7 + x) + (x < 1 ? 0.5 : 0); if (y < 1.1 || f < 0.35 + 0.8 * r()) continue; twig(new Vector3(x, y - 0.12, z), new Vector3((r() - 0.5) * 0.25, 1, (r() - 0.5) * 0.25), 0.25 + r() * 0.6, 0.022 + r() * 0.022, { kink: 0.1, step: 0.12, flare: 0.3 }); i++; }
+  },
+  async dry(world) {
+    const P = await import('./parts.js'), E = await import('../plants/em_plants.js'), { plantMaterial } = await import('../plants/em_mat.js'), { placeMatrix } = await import('../plants/leaf.js'), r = rng(77), g = world.ground, { Matrix4: M4, Vector3: V, Quaternion: Q, hex } = P, UP = new V(0, 1, 0);
+    const mat = plantMaterial({ name: 'mangrove', dark: 0x1c3a1a, mid: 0x3a6428, light: 0x5c8434, young: 0x94a446, old: 0xb08a2c, back: 0x9aa860, stem: 0x7a4a30, trans: 0.75, rough: 0.42, vein: 'pinnate', veinN: 9, veinTint: 0x93a65a, veinAmt: 0.2, wax: 0.08 });
+    const vs = [0, 1, 2, 3].map(() => E.rosette(r, { leaves: 8, petiole: 0.07, len: 0.36, w: 0.085, prof: 'ovate', ruf: 0.02, fold: 0.2, rise: 1.2, droop: 0.3, creep: 0.1, stem: 0.008 })), items = [[], [], [], []], pods = [];
+    for (const [X, Y, Z, R0, k] of crowns) { const cx = X / 10, cy = Y / 10, cz = Z / 10, R = R0 / 10, sc = 0.55 + 0.45 * k, n = Math.round(46 * (R / sc) ** 1.6 / 1.6);
+      for (let i = 0; i < n; i++) { const a = r() * 6.28, b = Math.acos(1 - 1.7 * r()), q = R * (0.35 + 0.65 * Math.sqrt(r())), d = [Math.sin(b) * Math.cos(a), Math.cos(b) * 0.42, Math.sin(b) * Math.sin(a) * 0.8], p = [cx + d[0] * q, cy + d[1] * q, cz + d[2] * q]; if (Math.abs(p[2]) > 4.25 || Math.abs(p[0]) > 11.7) continue; items[(r() * 4) | 0].push(placeMatrix(p, [d[0] * 0.8, 0.8 + d[1], d[2] * 0.8 + 0.1], r() * 6.28, sc * (0.75 + r() * 0.5))); if (i % 4 === 0) world.occ.splat(...p, 0.35, 0.16, [0.09, 0.16, 0.03]); }
+      if (k > 0.5) for (let i = 0; i < 3; i++) if (r() < 0.6) pods.push(new M4().compose(new V(cx + (r() - 0.5) * R, cy - 0.12, cz + (r() - 0.5) * R), new Q().setFromAxisAngle(new V(1, 0, 0), (r() - 0.5) * 0.2), new V(1, 0.7 + r() * 0.6, 1).multiplyScalar(sc))); }
+    for (let i = 0, t = 0; i < 60 && t < 2000; t++) { const x = (r() * 2 - 1) * 11.3, z = (r() * 2 - 1) * 4, y = g.bed(x, z); if (y < 3.7 || world.solid(x, y + 0.2, z) < 0.12) continue; items[i % 4].push(placeMatrix([x, y + 0.02, z], [0.1, 1, 0.15], r() * 6.28, 0.5 + r() * 0.6)); i++; } // seedlings
+    vs.forEach((v, i) => world.place(world.instances(v, mat, items[i], null, 40 + i), 'both'));
+    const wet = (n, o) => P.painted(n, { rough: 0.32, spec: 0.7, ...o });
+    world.place(world.instances(P.tube([[0, 0, 0, 0.012], [0, -0.1, 0, 0.03], [0, -0.2, 0, 0.022], [0.01, -0.55, 0, 0.034], [0.03, -0.95, 0, 0.026], [0.04, -1.12, 0, 0.005]], 7, (s) => (s < 0.4 ? hex(0x5a3a24) : hex(0x6d8238))), wet('pods'), pods, null, 3), 'both');
+    // Fallen leaves, yellow first
+    P.fall(world, { count: 260, variants: ['ovate', 'broad', 'ovate'].map((s) => P.deadLeaf(s, r, { curl: 0.6, n: 8, m: 4 })), material: P.litterMaterial([0x3a2412, 0x7a4a1a, 0xb8862a, 0xc9a640], 'mangroveLitter'), seed: 8, size: (q) => 0.24 + 0.2 * q(), where: 'both', density: (x, z) => 0.05 + 0.6 * P.ss(1, 0.1, world.solid(x, g.bed(x, z) + 0.2, z)) });
+    // Oysters and barnacles hold on where the tide comes and goes
+    const shell = (s) => { const q = P.rng(s), rim = [], hub = []; for (let i = 0; i <= 12; i++) { const a = (i / 12) * 6.283, k = 0.85 + 0.35 * Math.sin(a * 3 + s) * 0.4 + q() * 0.12; rim.push([Math.cos(a) * k * 1.25, 0.12 + 0.35 * q(), Math.sin(a) * k * 0.8]); hub.push([0.2, 0.55, 0]); } rim[12] = rim[0]; return P.sheet(hub, rim, (u, t) => (t > 0.8 ? hex(0xb4ab98) : hex(t > 0.5 ? 0x8d8676 : 0x6a6456)), 4); };
+    const band = (p, n) => p.y > 2.5 && p.y < 5.3 && n.y < 0.75 && Math.abs(p.z) < 4.3;
+    P.perch(world, { count: 400, seed: 31, accept: (p, n) => band(p, n) && P.noise3(p.x * 1.1, p.y * 1.3, p.z) > 0.47, size: (q) => 0.05 + 0.09 * q(), variants: [1, 2, 3].map(shell), material: wet('oyster', { rough: 0.6, spec: 0.3 }), where: 'both' });
+    P.perch(world, { count: 900, seed: 33, accept: band, size: (q) => 0.02 + 0.025 * q(), variants: [P.tube([[0, 0, 0, 1], [0, 0.8, 0, 0.62], [0, 0.95, 0, 0.42], [0, 0.6, 0, 0.15]], 7, (s) => (s < 0.8 ? hex(0xb9b2a2) : hex(0x1a1712)))], material: wet('barnacle', { rough: 0.7, spec: 0.3 }), where: 'both' });
+    // Crab burrows with their chimneys of mud, and the pellets around them
+    const mud = wet('casts', { rough: 0.5, spec: 0.5, mottle: 1.6 }), hill = P.tube([[0, -0.1, 0, 1.5], [0, 0.25, 0, 0.95], [0, 0.62, 0, 0.62], [0, 0.7, 0, 0.42], [0, 0.5, 0, 0.26], [0, 0, 0, 0.2]], 12, (s) => (s < 0.65 ? hex(0x3a2a1a) : hex(0x080503))), pellet = P.ball(0, 0.4, 0, 0.55, 0.5, 0.5, hex(0x3d2c1c), 4), H = [], B = [], holes = [];
+    for (let i = 0, t = 0; i < 46 && t < 2000; t++) { const x = (r() * 2 - 1) * 11.2, z = (r() * 2 - 1) * 4, y = g.bed(x, z); if (y < 2.4 || world.solid(x, y + 0.1, z) < 0.2) continue; const k = 0.07 + 0.12 * r(), n = g.normal(g.bed, x, z), q = new Q().setFromUnitVectors(UP, new V(...n).lerp(UP, 0.4).normalize()); H.push(new M4().compose(new V(x, y, z), q, new V(k, k * (0.7 + r() * 0.7), k))); holes.push([x, z, k]); for (let j = 0; j < 26; j++) { const a = r() * 6.28, d = k * (1.6 + 3.4 * r()), px = P.cl(x + Math.cos(a) * d, -11.8, 11.8), pz = P.cl(z + Math.sin(a) * d, -4.4, 4.4), s = 0.018 + 0.026 * r(); B.push(new M4().compose(new V(px, g.bed(px, pz), pz), new Q().setFromAxisAngle(UP, a), new V(s, s, s))); } i++; }
+    world.place(world.instances(hill, mud, H, null, 4), 'both'); world.place(world.instances(pellet, mud, B, null, 5), 'both', { shadow: false });
+    // Fiddler crabs: one big claw, eyes on stalks
+    const leg = (s, i) => { const a = (i - 1.5) * 0.42, c = Math.cos(a) * s, d = Math.sin(a); return P.tube([[0.35 * c, 0.42, 0.35 * d + d * 0.3, 0.05], [0.95 * c, 0.78, d * 1.0, 0.055], [1.35 * c, 0.4, d * 1.35, 0.035], [1.5 * c, 0, d * 1.5, 0.012]], 5, () => hex(0x4a3324)); };
+    const crab = P.merge([P.tube([[0, 0.48, -0.42, 0.06, 0.2], [0, 0.5, -0.3, 0.22, 0.42], [0, 0.52, 0, 0.27, 0.6], [0, 0.52, 0.28, 0.22, 0.62], [0, 0.5, 0.42, 0.08, 0.5]], 14, (s, a) => (Math.sin(a) > 0.2 ? hex(0x35506a) : hex(0x5a4632))), ...[1, -1].flatMap((s) => [0, 1, 2, 3].map((i) => leg(s, i))),
+      ...[0.2, -0.2].flatMap((x) => [P.tube([[x, 0.62, 0.38, 0.025], [x * 1.1, 0.98, 0.42, 0.025]], 5, () => hex(0x8a6a44)), P.ball(x * 1.1, 1.02, 0.42, 0.05, 0.05, 0.05, hex(0x0a0806), 5)]),
+      P.tube([[0.42, 0.45, 0.4, 0.09], [0.75, 0.5, 0.72, 0.13], [0.55, 0.58, 1.0, 0.17], [0.1, 0.62, 1.08, 0.22, 0.14], [-0.28, 0.7, 1.05, 0.14, 0.08], [-0.75, 0.66, 0.98, 0.015]], 8, (s) => (s < 0.45 ? hex(0xb0562a) : hex(0xe4d2b0))), P.tube([[-0.02, 0.5, 1.08, 0.1, 0.07], [-0.45, 0.42, 1.04, 0.06], [-0.78, 0.6, 0.98, 0.012]], 6, () => hex(0xe4d2b0)), P.tube([[-0.42, 0.42, 0.4, 0.06], [-0.6, 0.36, 0.66, 0.05], [-0.4, 0.3, 0.8, 0.015]], 5, () => hex(0x9a5a34))]);
+    const C = []; for (const [x, z, k] of holes) { const a = r() * 6.28, px = P.cl(x + Math.cos(a) * k * 3.4, -11.5, 11.5), pz = P.cl(z + Math.sin(a) * k * 3.4 + 0.1, -4.2, 4.2), y = g.bed(px, pz); if (y < 4.45 || world.solid(px, y + 0.1, pz) < 0.12 || C.length > 13) continue; const n = new V(...g.normal(g.bed, px, pz)); C.push(new M4().compose(new V(px, y, pz), new Q().setFromUnitVectors(UP, n).multiply(new Q().setFromAxisAngle(UP, (r() - 0.5) * 2)), new V(1, 1, 1).multiplyScalar(0.12 + r() * 0.06))); }
+    world.place(world.instances(crab, wet('fiddler', { rough: 0.3 }), C, null, 6), 'both');
+    // Mudskippers: eyes on top, propped on their fins
+    const body = [[-0.5, 0.17, 0.02], [-0.47, 0.19, 0.075], [-0.4, 0.21, 0.11], [-0.28, 0.215, 0.118], [-0.12, 0.185, 0.1], [0.08, 0.145, 0.08], [0.28, 0.11, 0.058], [0.42, 0.09, 0.038], [0.48, 0.085, 0.03]], ol = hex(0x54482c), bl = hex(0x2a2416), pa = hex(0x9a8a64), sk = (s, a) => (Math.sin(a) < -0.35 ? pa : Math.sin(s * 34 + Math.cos(a) * 1.5) > 0.35 ? bl : ol), bend = (x) => 0.12 * Math.sin((x + 0.5) * 3.4), fin = hex(0x3c5c86), fr = hex(0xc87a3a);
+    const skip = P.merge([P.tube(body.map(([x, y, q]) => [x, y, bend(x), q, q * 0.9]), 12, sk), ...[1, -1].flatMap((s) => [P.ball(-0.405, 0.335, bend(-0.4) + s * 0.05, 0.042, 0.042, 0.04, hex(0x6a5a38), 7), P.ball(-0.42, 0.345, bend(-0.4) + s * 0.075, 0.024, 0.026, 0.022, hex(0x060504), 6), P.tube([[-0.24, 0.16, bend(-0.24) + s * 0.08, 0.04], [-0.25, 0.09, bend(-0.24) + s * 0.17, 0.032], [-0.2, 0.012, bend(-0.24) + s * 0.21, 0.028]], 6, () => ol), P.sheet([[-0.27, 0.02, bend(-0.24) + s * 0.2], [-0.2, 0.015, bend(-0.24) + s * 0.19], [-0.13, 0.02, bend(-0.24) + s * 0.17]], [[-0.27, 0.006, bend(-0.24) + s * 0.33], [-0.13, 0.006, bend(-0.24) + s * 0.34], [-0.04, 0.006, bend(-0.24) + s * 0.24]], () => pa, 3)]),
+      P.sheet([-0.18, -0.12, -0.06, 0, 0.05].map((x) => [x, 0.27 - (x + 0.18) * 0.3, bend(x)]), [[-0.14, 0.5], [-0.05, 0.47], [0.03, 0.4], [0.09, 0.33], [0.12, 0.25]].map(([x, y]) => [x, y, bend(x)]), (u, t) => (t > 0.7 ? fr : fin), 4), P.sheet([0.12, 0.2, 0.28, 0.36].map((x) => [x, 0.19 - (x - 0.12) * 0.25, bend(x)]), [[0.16, 0.29], [0.26, 0.27], [0.35, 0.23], [0.42, 0.17]].map(([x, y]) => [x, y, bend(x)]), (u, t) => (t > 0.6 ? fr : fin), 3), P.sheet([[0.47, 0.115, bend(0.47)], [0.47, 0.085, bend(0.47)], [0.47, 0.055, bend(0.47)]], [[0.64, 0.17, bend(0.6)], [0.69, 0.09, bend(0.66)], [0.62, 0.02, bend(0.6)]], () => ol, 4)]);
+    const K = []; for (const [x, z, yaw, s] of [[-7.3, 1.15, 2.6, 1.15], [-9.3, 0.4, 0.4, 1.0], [-6.5, 0.1, 3.4, 0.9], [-8.4, -1.2, 5.6, 1.05], [9.6, -2.2, 0.5, 0.95], [-10.4, 1.5, 2.2, 0.85]]) { let X = x, Z = z; for (let i = 0; i < 40 && (g.bed(X, Z) < 4.42 || world.solid(X, g.bed(X, Z) + 0.15, Z) < 0.15); i++) { Z -= 0.12; X += (i % 2 ? 1 : -1) * i * 0.05; } const n = new V(...g.normal(g.bed, X, Z)); K.push(new M4().compose(new V(X, g.bed(X, Z), Z), new Q().setFromUnitVectors(UP, n).multiply(new Q().setFromAxisAngle(UP, yaw)), new V(s, s, s))); }
+    world.place(world.instances(skip, wet('mudskipper', { rough: 0.22, spec: 0.8, grain: 2.2 }), K, null, 7), 'both');
+  },
+  fish(F) {
+    F.hatchet.count = 5; F.hatchet.len = 0.9; F.cardinal.count = 1; F.rummynose.count = 1; F.cory.count = 1; F.oto.count = 7; F.oto.len = 0.75; F.ram.count = 2;
+    F.hatchet.U = [0.01, 0.045, 0.075, 0.1, 0.125, 0.15, 0.165, 0.15, 0.115, 0.07, 0.06]; F.hatchet.D = [0.012, 0.06, 0.11, 0.15, 0.185, 0.2, 0.2, 0.17, 0.115, 0.065, 0.055]; F.hatchet.W = [0.01, 0.035, 0.055, 0.07, 0.078, 0.078, 0.07, 0.056, 0.038, 0.022, 0.012];
+    Object.assign(F.hatchet, { eye: [0.13, 0.028, 0.085], dorsal: { s0: 0.6, s1: 0.86, h: 0.17, h1: 0.08, a0: 58, a1: 25, rays: 16, seg: 6 }, anal: { s0: 0.6, s1: 0.88, h: 0.17, h1: 0.07, a0: 58, a1: 25, rays: 18, seg: 6 }, caudal: { len: 0.2, fork: 0.05, spread: 26, rays: 18, seg: 8 }, pectoral: { s: 0.3, y: -0.02, len: 0.2, w: 24, rays: 11, seg: 6, droop: 0.2 } });
+  }, amano: 1, cherry: 1, shoals: 1, settle: 90,
+  skins: { hatchet: ({ s, y, vec3, vec4, float, mix, smoothstep }) => ({ c: mix(mix(vec3(0.16, 0.155, 0.13), vec3(0.085, 0.08, 0.035), smoothstep(0.02, 0.14, y)), vec3(0.012, 0.011, 0.008), [0.19, 0.38, 0.57, 0.76, 0.96].reduce((m, c, i) => m.max(smoothstep(0.045 - i * 0.004, 0.03 - i * 0.003, s.sub(c).abs()).mul(smoothstep(-0.05, 0.02, y))), float(0))), gp: vec4(580, 0.2, 0.05, 0.8), m: float(0.15) }) },
+  fins: { hatchet: [0x8a8a60, 0x9a9050, 0.3, 0.7] },
+  arrange(by, M) {
+    const P = [[3.4, 3.7, 2.2, 2.7], [5.2, 3.55, 1.4, 2.9], [6.4, 3.2, 2.9, 3.3], [1.9, 3.0, 2.9, 2.6], [4.6, 2.5, 3.1, 3.05]];
+    by.hatchet.forEach((a, i) => { [a.x, a.y, a.z, a.yaw] = P[i]; a.pitch = i < 2 ? 0.45 : 0.15; });
+    const R = (() => { let k = 21; return () => (k = (k * 16807) % 2147483647) / 2147483647; })();
+    for (const k of ['cardinal', 'rummynose', 'ram', 'cory', 'amano', 'cherry', 'oto']) for (const a of by[k]) a.y = -60;
+  },
+});

@@ -61,7 +61,7 @@ export function surfaceGradient(pos, idx, A, c) {
   return out;
 }
 /** Drops triangles that show nothing. err: how far the surface may move, world units; bend: how much a turned normal counts. */
-const thin = ({ pos, nrm, idx }, err, bend) => MeshoptSimplifier.simplifyWithAttributes(idx, pos, 3, nrm, 3, [bend, bend, bend], null, 12, err / MeshoptSimplifier.getScale(pos, 3), ['Permissive'])[0];
+const thin = ({ pos, nrm, idx }, err, bend) => { try { return MeshoptSimplifier.simplifyWithAttributes(idx, pos, 3, nrm, 3, [bend, bend, bend], null, 12, err / MeshoptSimplifier.getScale(pos, 3), ['Permissive'])[0]; } catch { return idx; } };
 /** Gives a part two drawn indices over the same vertices: `full` for close up, `short` for afar. size: its thickness. idx stays whole for scattering plants on.
  *  buried(x, y, z): matter no eye can reach; triangles wholly inside it are not drawn. */
 export function levels(part, size, buried = () => false) {

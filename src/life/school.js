@@ -59,7 +59,7 @@ export function thinkShoals(M) {
     if (!s.goal || M.t > s.until || (there && s.mode === 'travel')) {
       if (s.goal && M.day > 0.15 && M.rand() < (s.species === 'rummynose' ? 0.18 : 0.08) && s.mode !== 'mill' && s.mode !== 'stream') { s.mode = 'mill'; s.until = M.t + 6 + M.rand() * 16; continue; }
       if (s.goal) { s.dir = M.rand() < 0.5 ? -1 : 1; }
-      const g = newGoal(M, s); s.goal = g.p; s.mode = g.mode; s.until = M.t + g.t;
+      const g = newGoal(M, s), band = M.layout.bands?.[s.species]; s.goal = band ? [g.p[0], clamp(g.p[1], ...band), g.p[2]] : g.p; s.mode = g.mode; s.until = M.t + g.t;
     }
   }
 }
@@ -98,7 +98,7 @@ export function steerSchool(M, a) {
     if (t > a.until) { a.rival = null; a.face = null; a.shimmy = false; if (a.lead1 === b.lead1 || !b.rival) setState(M, a, 'drift', 4); else { const run = a.lead1 ? a : b, win = a.lead1 ? b : a; run.rival = win.rival = null; run.face = win.face = null; for (const [q, v] of [[run, 5.5], [win, 4.6]]) { q.dash = v; q.after = q === win ? run : null; q.tx = q.x + (run.x - win.x) * 4 + (a.rand() - 0.5); q.ty = q.y + (a.rand() - 0.5) * 0.5; q.tz = q.z + (run.z - win.z) * 4 + (a.rand() - 0.5); setState(M, q, 'dart', 0.8 + a.rand() * 0.7); } } }
     return avoid(M, a, 0.4, 0.3);
   }
-  a.face = null; a.shimmy = false; a.nose = 0;
+  a.face = null; a.shimmy = false; a.nose = a.gait.tilt ?? 0;
   if (a.state === 'dart') { const q = a.after; toward(a, q ? q.x : a.tx, q ? q.y : a.ty, q ? q.z : a.tz, a.dash); if (t > a.until) { a.after = null; setState(M, a, 'drift', 2); } return avoid(M, a, 0.5, 0.2); }
   if (a.state === 'display') { // a male shows himself: fins wide, nose a little down, shivering on the spot
     a.face = a.yaw + 0.05 * a.hand; a.wx = a.wy = a.wz = 0; a.ws = 0; a.spreadT = 1; a.nose = -0.1; a.shimmy = Math.sin(t * 2.3 + a.seed * 9) > 0; if (t > a.until) { a.nose = 0; setState(M, a, 'drift', 3); } return avoid(M, a, 0.3, 0.2); }
@@ -139,6 +139,7 @@ export function steerSchool(M, a) {
   const base = { drift: 0.5, relocate: 1.45, travel: 1.8, mill: 0.95, settle: 0.12, forage: 0.75, shade: 0.22, flee: 3.4, huddle: 0.55 }[mode] ?? 0.6;
   a.ws = (night ? 0.1 + 0.05 * a.active + (gl > 2.6 ? 0.3 : 0) + (a.state === 'relocate' ? 0.4 : 0) : base * (0.75 + a.active * 0.5) + a.lonely * 1.4 + (mode === 'huddle' ? 0.2 : 0.8) * a.fear) * (0.8 + 0.35 * Math.sin(t * 0.31 + s.id * 2.1) * (mode === 'shade' ? 0 : 1)) * (1 - 0.15 * a.belly) + clamp((gl - 2.5) * 0.12, 0, 0.5);
   if (mode === 'huddle') a.ws += clamp((gl - 0.25) * 2.4, 0, 2.6); // hurry back to the others
+  a.ws *= a.gait.pace ?? 1;
   if (river) a.ws = into;
   if (t < a.freeze) a.ws = 0.05;
   avoid(M, a, 0.7, night ? 0.05 : 0.55);

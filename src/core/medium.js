@@ -39,14 +39,16 @@ export const causticAt = Fn(([p, l]) => {
   return mix(vec3(1), c, U.caustic.mul(inMap)).max(0.12);
 }).setLayout({ name: 'causticAt', type: 'vec3', inputs: [{ name: 'p', type: 'vec3' }, { name: 'l', type: 'vec3' }] });
 
-export const lampPos = LAMPS.x.map((x) => new Vector3(x, LAMPS.y, LAMPS.z));
+export const lampPos = LAMPS.x.map((x, i) => new Vector3(x, LAMPS.y, LAMPS.zs?.[i] ?? LAMPS.z));
 const inFootprint = (p) => p.x.abs().lessThan(HALF.x + 0.02).and(p.z.abs().lessThan(HALF.z + 0.02));
 const MOON = [0.18, 1.1, 0.25]; // at night the middle lamp is the moon, so light and shadow have one direction
 const K = 60; // pendants are wide, so their light falls off more gently than from a point
 /** Share of U.keyColor that lamp i sends to p: spread of the reflector, distance, and the water crossed on the way with its caustics. */
 export const lampAt = LAMPS.x.map((_, i) => Fn(([p]) => {
   const L = vec3(lampPos[i]), v = p.sub(L).toVar(), dist = v.length().toVar(), l = v.div(dist).toVar();
-  const spread = l.y.negate().max(0).pow(1.6).mul((112 + K) / 1).div(dist.mul(dist).add(K));
+  let spread0 = (LAMPS.aim ? float(1) : l.y.negate().max(0).pow(1.6)).mul((112 + K) / 1).div(dist.mul(dist).add(K));
+  if (LAMPS.aim) { const a = new Vector3(...LAMPS.aim[i]).sub(lampPos[i]).normalize(), [ci, co] = LAMPS.cone[i]; const s = l.dot(vec3(a)).max(0); spread0 = spread0.mul(smoothstep(co, ci, s)).mul(vec3(...LAMPS.tint[i])); }
+  const spread = spread0;
   const breath = sin(U.time.mul(0.031 + i * 0.007).add(i * 2)).mul(0.04).add(1);
   const out = vec3(1).toVar();
   If(p.y.lessThan(WATER_Y), () => {
@@ -63,6 +65,9 @@ export const lampAt = LAMPS.x.map((_, i) => Fn(([p]) => {
 }).setLayout({ name: `lampAt${i}`, type: 'vec3', inputs: [{ name: 'p', type: 'vec3' }] }));
 export const windowAt = Fn(([p]) => select(inFootprint(p), transmit(depthBelow(p).mul(1.7).add(select(p.y.lessThan(WATER_Y), float(HALF.x).sub(p.x).max(0).mul(0.5), 0))), vec3(1)));
 
+/** What the water leaves of light from the open top on its way down to p. */
+export const skyDown = (p) => select(inFootprint(p), transmit(depthBelow(p).mul(1.25)), vec3(1));
+
 /** Diffuse light arriving at a surface point with world normal n. */
 export const ambientAt = Fn(([p, n]) => {
   const v = sampleVolume(p.add(n.mul(0.22))).toVar();
@@ -74,20 +79,21 @@ export const ambientAt = Fn(([p, n]) => {
   // Taken a little way out along the normal, so a face picks up the colour of what it looks at.
   const lamp = U.keyColor.mul(sampleLampBounce(p.add(n.mul(0.4)))).mul(U.gi).mul(0.6 / Math.PI);
   // The room lights what stands close behind a pane and faces it, so the tank can be looked at from every side.
-  const pane = n.x.abs().mul(exp(p.x.mul(n.x.sign()).sub(HALF.x).div(2.5))).add(n.z.abs().mul(exp(p.z.mul(n.z.sign()).sub(HALF.z).div(2.5))));
+  const gx = p.x.mul(n.x.sign()).sub(HALF.x), gz = p.z.mul(n.z.sign()).sub(HALF.z), wetTo = (g) => select(d.greaterThan(0), transmit(g.negate().max(0)), vec3(1)); // the way from the pane to here, through water below the surface
+  const pane = wetTo(gx).mul(n.x.abs().mul(exp(gx.div(2.5)))).add(wetTo(gz).mul(n.z.abs().mul(exp(gz.div(2.5)))));
   // Behind the back and beside the ends stand soft lamps, a little above the eye. Their light wraps round what it meets and is lost within
   // a hand's breadth, so from the front only a rim of it shows.
   const soft = (l, d) => n.dot(vec3(...l)).add(0.3).div(1.3).max(0).mul(exp(d.div(-1.8)));
   const fill = soft([0.28, 0.5, -0.82], p.z.add(HALF.z).max(0)).add(soft([0.82, 0.5, -0.28], float(HALF.x).sub(p.x).max(0))).add(soft([-0.82, 0.5, -0.28], p.x.add(HALF.x).max(0)));
-  return sky.add(bounce).add(lamp).add(inScatter).add(U.roomColor.mul(float(1).sub(up.mul(0.4)).add(pane.mul(24)))).add(U.fillColor.mul(fill));
+  return sky.add(bounce).add(lamp).add(inScatter).add(U.roomColor.mul(skyDown(p).mul(float(1).sub(up.mul(0.4))).add(pane.mul(24)))).add(U.fillColor.mul(fill));
 }).setLayout({ name: 'ambientAt', type: 'vec3', inputs: [{ name: 'p', type: 'vec3' }, { name: 'n', type: 'vec3' }] });
 
 /** Light scattered towards the eye along a stretch of water that ends at p, without the shafts (those come from the volumetric pass).
- *  It gathers with the way, green and blue sooner than red, so far things turn paler and cooler. */
+ *  It gathers with the way and takes the colour of the tank's own water, so far things turn paler in clear water and darker and redder in brown water. */
 export const inscatter = Fn(([p, len]) => {
   const d = depthBelow(p);
   const src = mix(U.fogColor, vec3(0.28), 0.25).mul(U.skyColor.add(U.keyColor.mul(0.1))).mul(transmit(d.mul(0.8)));
-  return src.mul(vec3(1).sub(exp(vec3(0.0022, 0.0032, 0.0036).mul(len).negate())));
+  return src.mul(U.veil).mul(vec3(1).sub(transmit(len))).div(extinction); // haze far off has itself crossed the water in front of it
 }).setLayout({ name: 'inscatter', type: 'vec3', inputs: [{ name: 'p', type: 'vec3' }, { name: 'len', type: 'float' }] });
 /** What a mirror shows where nothing stands in it: the water up to the next wall, along R from the point p that lies `len` from the eye. w: that way. */
 export const openWater = Fn(([p, R, len]) => {
@@ -106,7 +112,9 @@ export const voidAt = Fn(([C, ray]) => {
   const off = float(1).sub(dot(ray, vec3(0, 5, 0).sub(C).normalize())).mul(l.mul(l)).mul(0.0085);
   const halo = exp(off.mul(-1.15)).mul(away).add(float(1).sub(away).mul(0.35)).mul(U.halo);
   const tint = U.keyColor.mul(0.35).add(U.skyColor.mul(1.5)).add(U.winColor.mul(0.2)).toVar();
-  return mix(vec3(luminance(tint)), tint, 0.6).mul(vec3(0.0030, 0.0028, 0.0026)).mul(halo.mul(0.55).add(exp(off.mul(-4.2)).mul(away).mul(1.3)));
+  const tB = float(-HALF.z - 0.3).sub(C.z).div(ray.z.min(-1e-4)), hB = C.add(ray.mul(tB)).toVar(), dB = hB.sub(U.backAt).div(U.backReach.add(vec3(0, 0, 1))).xy.toVar();
+  const back = U.backPool.mul(exp(dB.dot(dB).negate())).mul(smoothstep(HALF.x + 0.2, HALF.x - 4, hB.x.abs())).add(U.backWash.mul(smoothstep(-0.5, WATER_Y, hB.y).pow(1.6).mul(0.93).add(0.07)).mul(smoothstep(HALF.x + 0.3, HALF.x - 3, hB.x.abs()).mul(0.4).add(0.6)).mul(step(hB.y, WATER_Y + 0.7)).mul(step(hB.x.abs(), HALF.x)));
+  return mix(vec3(luminance(tint)), tint, 0.6).mul(vec3(0.0030, 0.0028, 0.0026)).mul(halo.mul(0.55).add(exp(off.mul(-4.2)).mul(away).mul(1.3))).add(back.mul(step(ray.z, 0)));
 });
 
 // ---- Current ----
