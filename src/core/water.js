@@ -6,11 +6,11 @@ import {
 import {
   Fn, vec2, vec3, vec4, float, uniform, uniformArray, instancedArray, instanceIndex, ivec2, uvec2, int, textureStore, texture, uv, varying, varyingProperty,
   Loop, max, min, abs, exp, sin, cos, normalize, length, dot, mix, select, smoothstep, step, refract, reflect, dFdx, dFdy, cross,
-  positionWorld, positionLocal, cameraPosition, cameraNear, cameraFar, cameraViewMatrix, screenUV, If, bool, pmremTexture, clamp, positionGeometry, fract, floor, hash,
+  positionWorld, positionLocal, cameraPosition, cameraNear, cameraFar, cameraViewMatrix, screenUV, If, bool, pmremTexture, clamp, positionGeometry, fract, floor, hash, screenSize, cameraProjectionMatrix,
 } from 'three/tsl';
 import { TANK, HALF, WATER_Y, IOR, LAYER, FILTER } from '../config.js';
 import { U } from './env.js';
-import { setCausticTexture, transmit, inscatter, openWater, jetAt } from './medium.js';
+import { setCausticTexture, transmit, inscatter, openWater, jetAt, voidAt } from './medium.js';
 import { path, vApparent, refractedClip, waterEntry, portLine, portWave, PORT } from './optics.js';
 
 const MAX_DROPS = 12;
@@ -135,7 +135,7 @@ export function createWater(renderer, tier) {
     const z = cameraNear.mul(cameraFar).div(cameraFar.sub(cameraFar.sub(cameraNear).mul(uni.mirrorDepth.sample(screenUV).level(0).x)));
     const seen = z.div(cameraViewMatrix.mul(vec4(dir, 0)).z.negate().max(0.05)).sub(dist), more = mix(on, seen, step(0.5, a)).clamp(0, 26);
     const t = vec2(1).div(vec2(uni.shafts.size(0))), s = vec3(0).toVar();
-    for (const [x, y] of [[-1, -1], [1, -1], [-1, 1], [1, 1], [0, 0]]) s.addAssign(uni.shafts.sample(screenUV.add(t.mul(vec2(x, y)))).level(0).rgb.div(5));
+    for (let y = -1; y <= 1; y++) for (let x = -1; x <= 1; x++) s.addAssign(uni.shafts.sample(screenUV.add(t.mul(vec2(x, y)))).level(0).rgb.div(9)); // three by three texels: over those the noise of the march evens out
     return s.add(U.keyColor.mul(U.fogColor.mul(2.2).add(0.12)).mul(vec3(1.18, 1, 0.84)).mul(U.scatter).mul(U.godray).mul(0.2).mul(more));
   };
   // Past the edge of the picture a lookup turns back. Held at the edge it would smear into stripes.
@@ -200,18 +200,23 @@ export function createWater(renderer, tier) {
       const seen = uni.opaque.sample(suv).level(0).rgb.toVar(), empty = step(0.99999, uni.depth.sample(suv).level(0).x);
       // Waves squeeze and stretch the reflection. Where many of its texels fall into one pixel, average across them.
       const muv = screenUV.add(off.mul(select(below, 0.55, 1)).mul(vec2(1, 1.6))).toVar();
-      const mx = dFdx(muv).clamp(-0.02, 0.02).toVar(), my = dFdy(muv).clamp(-0.02, 0.02).toVar(), mirrored = vec4(0).toVar(), soft = select(below, float(0.0028).mul(smoothstep(30, 6, dist)), 0);
-      for (const [x, y] of [[0, 0], [-0.38, 0.14], [0.38, -0.14], [0.14, 0.38], [-0.14, -0.38], [0.6, 0.6], [-0.6, -0.6], [0.6, -0.6], [-0.6, 0.6]]) mirrored.addAssign(uni.mirror.sample(fold(muv.add(mx.mul(x)).add(my.mul(y)).add(vec2(soft.mul(x), soft.mul(y * 1.7))))).level(0).div(9));
+      const mx = dFdx(muv).clamp(-0.02, 0.02).toVar(), my = dFdy(muv).clamp(-0.02, 0.02).toVar(), mirrored = vec4(0).toVar(), soft = vec2(select(below, float(0.0028).mul(smoothstep(30, 6, dist)), 0)).toVar();
+      // Where a wave draws the image out in height, every row repeats the same texels and they stand there like a comb. Blur it sideways as far as it is drawn.
+      soft.x.addAssign(select(below, smoothstep(0.95, 0.35, my.y.abs().mul(screenSize.y)).mul(5).div(screenSize.x), 0));
+      for (const [x, y] of [[0, 0], [-0.38, 0.14], [0.38, -0.14], [0.14, 0.38], [-0.14, -0.38], [0.6, 0.6], [-0.6, -0.6], [0.6, -0.6], [-0.6, 0.6]]) mirrored.addAssign(uni.mirror.sample(fold(muv.add(mx.mul(x)).add(my.mul(y)).add(vec2(soft.x.mul(x), soft.y.mul(y * 1.7))))).level(0).div(9));
       const len = select(through, vApparent.w, dist).toVar(), empties = openWater(positionWorld, vec3(V.x, V.y.negate(), V.z), len).toVar();
       // From below: the world above inside Snell's window, the tank itself mirrored around it. Real undersides mirror a little dull.
       const mirror = mirrored.rgb.mul(vec3(0.6, 0.66, 0.64)).add(empties.xyz.mul(float(1).sub(mirrored.a)));
       const room = envNode(refract(V, Nf, IOR).add(vec3(0, 1e-4, 0)), float(0.3)).mul(0.5);
       const above = select(through, room, seen.add(room.mul(empty)));
-      const glint = smoothstep(0.02, 0.24, N.x.add(N.z.mul(0.6))).pow(1.5).mul(U.keyColor).mul(0.07).mul(select(through, 1, 0));
+      const glint = smoothstep(0.02, 0.24, N.x.add(N.z.mul(0.6))).pow(1.5).mul(U.keyColor).mul(0.02).mul(smoothstep(0.08, 0.5, abs(V.y))).mul(select(through, 1, 0)); // from the side nearly all of it is mirror, and a glint would only be a white dash
       const under = above.mul(transmit(len)).add(inscatter(positionWorld, len)).mul(float(1).sub(F)).add(mirror.add(glint).mul(F)).add(beams(dir, dist, mirrored.a, empties.w).mul(select(through, 1, F)));
       // From above: the contents below, and the land and the room in the surface.
       const deep = seen.add(openWater(positionWorld, refract(V, vec3(0, 1, 0), 1 / IOR).add(vec3(0, -1e-4, 0)), float(0)).xyz.mul(empty));
-      const over = deep.mul(float(1).sub(F)).add(envNode(reflect(V, Nf), float(0.04)).mul(float(1).sub(mirrored.a)).add(mirrored.rgb).mul(F));
+      // The mirror holds things, but not the dim air behind the tank. Without it the far water would turn darker than what stands over it.
+      const R = reflect(V, Nf).toVar(), q = cameraProjectionMatrix.mul(cameraViewMatrix.mul(vec4(R, 0))).toVar(), air = uni.shafts.sample(fold(q.xy.div(q.w.max(0.05)).mul(vec2(0.5, -0.5)).add(0.5))).level(0).rgb;
+      const back = voidAt(C, R).add(air.mul(smoothstep(0.15, 0.4, q.w)));
+      const over = deep.mul(float(1).sub(F)).add(envNode(R, float(0.04)).add(back).mul(float(1).sub(mirrored.a)).add(mirrored.rgb).mul(F));
       const c = select(below, under, over);
       return vec4(c, 1);
     })();

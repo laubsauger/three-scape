@@ -7,7 +7,7 @@ const fovOf = (mm) => (2 * Math.atan(10.125 / mm) * 180) / Math.PI;
 
 export function createRig({ camera, canvas, world, layout, frame, veil }) {
   const pos = new Vector3(), tgt = new Vector3(), wantP = new Vector3(), wantT = new Vector3();
-  let paused = false, mm = 50, wantMm = 50, focus = 40, wantFocus = 40, mode = 'still', smooth = 6, t = 0, shot = null, lastShot = '', fading = 0, idle = 0;
+  let paused = false, mm = 50, wantMm = 50, focus = 40, wantFocus = 40, mode = 'still', smooth = 6, t = 0, shot = null, fading = 0, idle = 0;
   const keys = new Set();
   const v = new Vector3(), right = new Vector3(), up = new Vector3(), fwd = new Vector3();
   const inTank = (p) => Math.abs(p.x) < HALF.x && Math.abs(p.z) < HALF.z && p.y < TANK.h && p.y > 0;
@@ -17,6 +17,8 @@ export function createRig({ camera, canvas, world, layout, frame, veil }) {
   // One curtain for every cut: a newer cut or a hand on the camera cancels the older one.
   let timer = 0;
   const curtain = (wait, fn) => { clearTimeout(timer); veil(true); fading = 1; timer = setTimeout(() => { fading = 0; fn(); veil(false); }, wait); };
+  // An animal somebody asked for: the camera glides there and stays with it until a hand takes over.
+  let chase = null;
   const cancel = () => { if (fading) { clearTimeout(timer); veil(false); fading = 0; } };
 
   // Walk along the line of sight until something solid is met.
@@ -60,7 +62,7 @@ export function createRig({ camera, canvas, world, layout, frame, veil }) {
     idle = 0; probing = true;
     const s = subject();
     (s ? frame.probe(s.u, s.v) : frame.probe()).then((d) => {
-      const aim = s?.d ?? (shot?.follow && pos.distanceTo(tgt) * 0.88), near = d[Math.floor(d.length * 0.3)];
+      const aim = s?.d ?? ((shot?.follow || chase) && pos.distanceTo(tgt) * 0.88), near = d[Math.floor(d.length * 0.3)];
       const f = aim ? d.reduce((a, b) => (Math.abs(b - aim) < Math.abs(a - aim) ? b : a), near) : near;
       // Nothing but the void in the middle: keep what we had.
       if (f < 90) wantFocus = f;
@@ -86,41 +88,67 @@ export function createRig({ camera, canvas, world, layout, frame, veil }) {
     const a = (deg * Math.PI) / 180, o = s.p.clone().sub(s.t);
     return s.t.clone().add(new Vector3(o.x * Math.cos(a) + o.z * Math.sin(a), o.y, -o.x * Math.sin(a) + o.z * Math.cos(a)).multiplyScalar(dolly));
   };
-  // How the piece begins: low from the right corner, along the trunk, slowly drawing nearer.
-  const home = load('home'), OPENING = { name: 'home', a: home.p, b: new Vector3(7.5, 4.2, 20.5), ta: home.t, tb: new Vector3(-0.4, 4.6, 0), mm: home.mm, dur: 70 };
-  let begun = false;
-  function nextShot() {
+  // How the piece begins: low from the right corner, along the trunk. This view stays, and only breathes a little nearer.
+  const home = load('home'), OPENING = { name: 'home', a: home.p, b: new Vector3(12.9, 3.35, 25.9), ta: home.t, tb: new Vector3(-1.4, 5.1, 0), mm: home.mm, dur: 90 };
+  // What the tour shows after that, and how often: mostly the calm views from the front and three quarters. The surface is a rare guest.
+  // turn: degrees round the spot looked at, dur: seconds.
+  const TOUR = {
+    hero: { often: 3, turn: 5, dur: 80 }, home: { often: 3, turn: 5, dur: 80 }, left: { often: 2.5, turn: 5, dur: 75 }, inside: { often: 2, turn: 4, dur: 70 },
+    macro: { often: 1.5, turn: 5, dur: 65 }, arch: { often: 1.5, dur: 75 }, animal: { often: 1.5, dur: 60 },
+    crossing: { often: 0.4, turn: 3, dur: 60, surface: true }, high: { often: 0.4, turn: 4, dur: 70, surface: true }, split: { often: 0.2, turn: 2, dur: 60, surface: true },
+  };
+  let begun = false, sinceSurface = 0, side = 1;
+  const recent = [];
+  function compose() {
     const hot = world.life?.interesting?.();
-    const roll = Math.random();
-    let s;
-    if (!begun) { begun = true; s = { ...OPENING, a: home.p.clone() }; } else if (hot && roll < 0.42 && lastShot !== 'animal') {
-      const h = new Vector3().copy(hot.position), side = Math.random() < 0.5 ? -1 : 1;
-      const p = new Vector3(h.x + side * (1.5 + Math.random() * 4), Math.min(10, Math.max(1.4, h.y + 0.6 + Math.random())), HALF.z + 7 + Math.random() * 5);
-      s = { name: 'animal', a: p, b: p.clone().add(new Vector3(-side * 1.6, 0.2, -0.8)), ta: h, tb: h.clone(), follow: hot, mm: 95, dur: 26 + Math.random() * 12 };
-    } else {
-      const names = ['hero', 'hero', 'crossing', 'high', 'left', 'macro', 'inside', 'split', 'arch'].filter((n) => n !== lastShot);
-      const n = names[Math.floor(Math.random() * names.length)];
-      if (n === 'arch') s = { name: n, a: new Vector3(6.4, 2.1, 3.4), b: new Vector3(2.6, 1.9, 1.6), ta: new Vector3(1.6, 2.1, -1.5), tb: new Vector3(2, 2.6, -4.2), mm: 24, dur: 44 };
-      else {
-        const k = load(n), sgn = Math.random() < 0.5 ? -1 : 1;
-        const close = n === 'inside' || n === 'split';
-        const w = n === 'hero' ? 17 : n === 'high' ? 14 : close ? 5 : 7;
-        s = { name: n, a: orbit(k, -w * sgn, 1.03), b: orbit(k, w * sgn, 0.95), ta: k.t, tb: k.t, mm: k.mm, dur: n === 'hero' ? 80 : close ? 40 : 52 };
-      }
+    const pick = Object.entries(TOUR).filter(([n, c]) => !recent.includes(n) && !(c.surface && sinceSurface < 5) && !(n === 'animal' && !hot));
+    let r = Math.random() * pick.reduce((q, [, c]) => q + c.often, 0), n = pick[0][0];
+    for (const [k, c] of pick) { n = k; if ((r -= c.often) <= 0) break; }
+    const { turn = 0, dur, surface } = TOUR[n];
+    recent.push(n); if (recent.length > 3) recent.shift(); sinceSurface = surface ? 0 : sinceSurface + 1; side = -side;
+    if (n === 'animal') {
+      const h = new Vector3().copy(hot.position), p = new Vector3(h.x + side * 2.5, Math.min(10, Math.max(1.4, h.y + 0.8)), HALF.z + 10);
+      return { name: n, a: p, b: p.clone().add(new Vector3(-side * 1.2, 0.1, -0.6)), ta: h, tb: h.clone(), follow: hot, mm: 80, dur };
     }
-    lastShot = s.name; shot = s; t = 0;
-    keepClear(s.a); keepClear(s.b);
-    jump({ p: s.a.clone(), t: s.ta.clone(), mm: s.mm });
-    wantFocus = focus = s.follow ? pos.distanceTo(tgt) : pickFocus();
+    if (n === 'arch') return { name: n, a: new Vector3(6.2, 2.1, 3.3), b: new Vector3(4.2, 2, 2.4), ta: new Vector3(1.6, 2.1, -1.5), tb: new Vector3(1.8, 2.3, -2.6), mm: 24, dur };
+    const k = load(n);
+    return { name: n, a: orbit(k, -turn * side, 1.02), b: orbit(k, turn * side, 0.98), ta: k.t, tb: k.t, mm: k.mm, dur };
+  }
+  /** The camera may travel there: nothing but the air of the room lies on the straight way. */
+  function open(a, b) {
+    for (let i = 0; i <= 40; i++) { v.lerpVectors(a, b, i / 40); if (Math.abs(v.x) < HALF.x + 1 && Math.abs(v.z) < HALF.z + 1 && v.y < TANK.h + 1) return false; }
+    return true;
+  }
+  const begin = (s, cut) => { shot = s; t = 0; if (cut) { jump({ p: s.a.clone(), t: s.ta.clone(), mm: s.mm }); wantFocus = focus = s.follow ? pos.distanceTo(tgt) : pickFocus(); } };
+  function nextShot() {
+    if (!begun) { begun = true; sinceSurface = 0; recent.length = 0; recent.push('home'); begin({ ...OPENING, a: home.p.clone() }, true); return; }
+    const s = compose(); keepClear(s.a); keepClear(s.b);
+    // A slow walk to the next view where the way is free, else a soft dip through the dark.
+    if (open(pos, s.a)) {
+      const from = { p: pos.clone(), t: tgt.clone(), mm };
+      begin({ a: from.p, b: s.a, ta: from.t, tb: s.ta, mm: from.mm, mmb: s.mm, follow: null, dur: Math.min(30, 14 + from.p.distanceTo(s.a) * 0.5), next: s });
+    } else curtain(1600, () => begin(s, true));
   }
   function direct(dt) {
-    if (!shot) nextShot();
+    if (!shot) { if (!fading) nextShot(); if (!shot) return; }
     t += dt;
-    const u = Math.min(1, t / shot.dur), e = u * 0.6 + ease(u) * 0.4;
+    // Starts and ends at rest, and never pushes: speed and push are both nought at either end.
+    const u = Math.min(1, t / shot.dur), e = ease(u);
     wantP.lerpVectors(shot.a, shot.b, e);
-    if (shot.follow?.position) wantT.lerp(v.copy(shot.follow.position), 1 - Math.exp(-dt * 1.2)); else wantT.lerpVectors(shot.ta, shot.tb, e);
-    wantMm = shot.mm;
-    if (u >= 1 && !fading) curtain(1100, nextShot);
+    if (shot.follow) { const h = world.life.interesting(); if (h.label === shot.follow.label) shot.follow = h; } // the same animals still, or stay where they were
+    if (shot.follow?.position) wantT.lerp(v.copy(shot.follow.position), (1 - Math.exp(-dt * 0.35)) * ease(Math.min(1, t / 8))); else wantT.lerpVectors(shot.ta, shot.tb, e);
+    wantMm = shot.mm + ((shot.mmb ?? shot.mm) - shot.mm) * e;
+    if (u >= 1 && !fading) { if (shot.next) begin(shot.next); else nextShot(); }
+  }
+
+  /** Where to watch an animal from: a long lens in front of the pane, or an arm's length away under water. */
+  function stand(c, out) {
+    const { a } = c; if (c.in) return out.set(a.x, a.y, a.z).addScaledVector(c.from, Math.max(1.5, a.len * 4.5));
+    const o = c.axis === 'z' ? 'x' : 'z'; out[c.axis] = c.side * (HALF[c.axis] + 7); out[o] = a[o] + c.lean; out.y = Math.min(10, Math.max(1.2, a.y + 0.7)); return out;
+  }
+  function stalk(dt) {
+    if (!Number.isFinite(chase.a.x + chase.a.y + chase.a.z)) { chase = null; return; }
+    const k = 1 - Math.exp(-dt * 1.6); wantP.lerp(stand(chase, up), k); if (chase.seen(up)) wantT.lerp(up, k); wantMm += ((chase.in ? 40 : 95) - wantMm) * k; smooth = 2.4;
   }
 
   // ---- window: the screen is the front pane, and the eye moves behind an off-axis frustum so the pane stays put ----
@@ -157,7 +185,7 @@ export function createRig({ camera, canvas, world, layout, frame, veil }) {
   let drag = null;
   const pointers = new Map();
   let pinch = 0;
-  const takeOver = () => { if (mode === 'drift') { api.setMode('still'); } cancel(); idle = 0; };
+  const takeOver = () => { chase = null; if (mode === 'drift') { api.setMode('still'); } cancel(); idle = 0; };
   // One rule everywhere: the scene follows the hand. In front of the glass it turns round the spot that was grabbed; inside the
   // tank the eye itself turns, just as fast as the picture is pulled. Which of the two holds is settled when the hand goes down.
   const Y = new Vector3(0, 1, 0), grip = new Vector3(), spin = { x: 0, y: 0, at: 0 };
@@ -243,13 +271,13 @@ export function createRig({ camera, canvas, world, layout, frame, veil }) {
   const api = {
     onTap: null, onMode: null, onCut: null,
     blink(fn) { if (!fading) curtain(700, fn); },
-    get mode() { return mode; }, get inside() { return inTank(pos); }, target: tgt,
+    get mode() { return mode; }, get following() { return chase?.a ?? null; }, get inside() { return inTank(pos); }, target: tgt,
     /** Where the viewer's head is, in screen heights from the middle of the screen; z as a change of distance. Used by head tracking. */
     look,
     setMode(m) {
       if (m === mode) return;
-      const was = mode; mode = m; shot = null; cancel();
-      if (m === 'drift') { if (begun) curtain(700, nextShot); else nextShot(); }
+      const was = mode; mode = m; shot = chase = null; cancel();
+      if (m === 'drift') nextShot();
       else if (m === 'window') { eyeSet = false; look.x = look.y = look.z = 0; paused = true; curtain(700, () => { paused = false; frame.reset(); }); }
       else if (was === 'window') jump(load('hero'));
       api.onMode?.(m);
@@ -258,12 +286,26 @@ export function createRig({ camera, canvas, world, layout, frame, veil }) {
     view(name, cut = false) {
       const s = load(name);
       if (mode !== 'still') api.setMode('still');
-      cancel(); spin.x = spin.y = 0;
+      cancel(); chase = null; spin.x = spin.y = 0;
       if (cut) { jump(s); return; }
       let far = inTank(s.p) !== inTank(pos);
       for (let i = 1; i < 24 && !far; i++) { v.lerpVectors(pos, s.p, i / 24); far = inTank(v) !== inTank(pos) || (inTank(v) && world.solid(v.x, v.y, v.z) < 0.15); }
       if (far) { curtain(450, () => jump(s)); return; }
       wantP.copy(s.p); wantT.copy(s.t); wantMm = s.mm; wantFocus = s.f; smooth = 1.6;
+    },
+    /** Goes to an animal and stays with it. `seen(out)` gives the place where it appears. */
+    follow(a, seen) {
+      if (mode !== 'still') api.setMode('still');
+      cancel(); spin.x = spin.y = 0; wantP.copy(pos); wantT.copy(tgt); wantMm = mm;
+      const c = { a, seen, side: 1, axis: 'z', lean: 0, in: inTank(pos) && pos.y < WATER_Y && a.y < WATER_Y, from: new Vector3() };
+      if (c.in) c.from.copy(pos).sub(a).setY(Math.max(0.15, Math.min(0.8, pos.y - a.y))).normalize();
+      else { // from the pane one already stands at, the front one if in doubt
+        if (Math.abs(pos.x) - HALF.x > Math.max(0, Math.abs(pos.z) - HALF.z)) c.axis = 'x';
+        c.side = c.axis === 'z' && pos.z > -HALF.z ? 1 : Math.sign(pos[c.axis]); const o = c.axis === 'z' ? 'x' : 'z'; c.lean = Math.max(-2, Math.min(2, (pos[o] - a[o]) * 0.3));
+        let through = false; for (let i = 1; i < 24 && !through; i++) through = inTank(v.lerpVectors(pos, stand(c, up), i / 24));
+        if (through) { curtain(450, () => { chase = c; stand(c, wantP); seen(wantT); jump({ p: wantP.clone(), t: wantT.clone(), mm: 95 }); smooth = 1.2; }); return; }
+      }
+      chase = c; smooth = 1.2;
     },
     /** The opening shot again, as on a first visit. */
     restart() { if (mode !== 'drift') api.setMode('drift'); cancel(); begun = false; shot = null; curtain(700, nextShot); },
@@ -276,12 +318,13 @@ export function createRig({ camera, canvas, world, layout, frame, veil }) {
       if (mode === 'drift') { if (!fading || shot) direct(dt); } else {
         const f = (keys.has('KeyW') ? 1 : 0) - (keys.has('KeyS') ? 1 : 0), s = (keys.has('KeyD') ? 1 : 0) - (keys.has('KeyA') ? 1 : 0), h = (keys.has('KeyE') ? 1 : 0) - (keys.has('KeyQ') ? 1 : 0);
         if (f || s || h) {
-          cancel();
+          cancel(); chase = null;
           basis(); smooth = 5;
           const sp = (inTank(wantP) ? 2.2 : 9) * dt;
           v.copy(fwd).multiplyScalar(f * sp).addScaledVector(right, s * sp); v.y += h * sp;
           wantP.add(v); wantT.add(v);
         }
+        if (chase && !fading) stalk(dt);
         // Let go in motion and it glides out.
         if (!pointers.size && Math.abs(spin.x) + Math.abs(spin.y) > 6) { const e = Math.exp(-dt * 5); turn(Math.max(-900, Math.min(900, spin.x)) * dt * 0.6, Math.max(-900, Math.min(900, spin.y)) * dt * 0.6); spin.x *= e; spin.y *= e; }
         // Nobody gets lost in the dark: only when no part of the tank is in the picture any more does it drift back in.

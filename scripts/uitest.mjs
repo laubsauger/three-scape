@@ -25,11 +25,11 @@ const stored = (p) => p.evaluate(() => JSON.parse(localStorage.dioLook ?? '{}'))
 
 const desk = await b.newContext({ viewport: { width: 1600, height: 900 } });
 let p = await visit(desk);
-await cleared(p); await p.waitForTimeout(6500);
+await cleared(p); await p.waitForTimeout(13000);
 ok('starts by itself, drifting', (await cam(p)).mode === 'drift');
 const now = new Date(), diff = Math.abs((await cam(p)).h - now.getHours() - now.getMinutes() / 60); ok('follows the clock', Math.min(diff, 24 - diff) < 0.1, (await cam(p)).h);
 ok('untouched it stays silent', await p.evaluate(() => !window.__ear));
-ok('at rest there is only the tank', await has(p, 'idle') && !await seen(p, '#full') && !await seen(p, '#panel') && !await seen(p, '#caption'));
+ok('at rest there is only the tank', await has(p, 'idle') && !await seen(p, '#quiet') && !await seen(p, '#panel') && !await seen(p, '#caption'));
 await p.screenshot({ path: 'shots/ui/rest.png' });
 await nudge(p); await p.waitForTimeout(1200);
 ok('a movement brings the small controls, and only those', await seen(p, '#full') && await seen(p, '#hide') && !await seen(p, '#panel'));
@@ -40,9 +40,7 @@ await p.waitForTimeout(500); ok('dragging takes over the camera', (await cam(p))
 let l; const loudOn = await p.evaluate(() => !document.querySelector('#sound').hidden); // sound is switched off in src/ui/credits.js
 if (loudOn) {
 await p.waitForTimeout(6000); l = await loud(p);
-ok('nobody is surprised by music', l < -90, `${l} dB`);
-ok('its icon stays to be found, also at rest', await seen(p, '#sound'));
-await nudge(p); await p.locator('#sound').click(); await p.waitForTimeout(7000); l = await loud(p); ok('one touch brings the music', l > -60 && l < -12, `${l} dB`);
+ok('the first touch wakes the music, softly', l > -70 && l < -18, `${l} dB`);
 await p.keyboard.press('m'); await p.waitForTimeout(1300); l = await loud(p); ok('M mutes', l < -90, `${l} dB`); ok('and that is remembered', (await stored(p)).sound === false);
 await nudge(p); await p.locator('#sound').click(); await p.waitForTimeout(5000); l = await loud(p); ok('the icon brings it back', l > -60, `${l} dB`);
 }
@@ -69,6 +67,26 @@ await p.keyboard.press('i'); await p.waitForTimeout(2500);
   ok('I shows them: frames now and lowest, drawn size, screen, quality', n.length === 2 && n[1] <= n[0] && n[0] > 0 && g.t.includes(g.s.screen.join(' × ')) && /\d+ × \d+/.test(g.t) && g.s.drawn[0] < g.s.screen[0], g.t.replace(/\s+/g, ' ')); }
 ok('the entry in the settings shows it too, and it is remembered', await p.evaluate(() => document.querySelector('#stats').getAttribute('aria-pressed') === 'true') && (await stored(p)).stats === true);
 await p.keyboard.press('i'); ok('I again takes them away', !await seen(p, '#gauge'));
+
+// Names: nobody sees them unless asked. Then a few, on the animal itself, and a touch takes the camera there until a hand takes over.
+await p.keyboard.press('Escape'); await p.keyboard.press('1'); await p.waitForTimeout(3000);
+const tags = () => p.evaluate(() => [...document.querySelectorAll('#tags button.on')].map((b) => { const r = b.getBoundingClientRect(); return { text: b.innerText.replace(/\n/g, ', '), x: r.x + r.width / 2, y: r.bottom, h: r.height }; }));
+ok('no names by default', !(await tags()).length && !await seen(p, '#tags'));
+await nudge(p); await p.locator('#names').click(); await p.waitForTimeout(9000);
+{ const t = await tags(); ok('one touch shows a few names', t.length > 0 && t.length <= 5 && t.every((q) => q.h >= 44), JSON.stringify(t)); await p.screenshot({ path: 'shots/ui/names.png' }); }
+if ((await tags()).length) {
+  await p.evaluate(() => document.querySelector('#tags button.on').click()); await p.waitForTimeout(9000);
+  const f = await p.evaluate(() => { const a = __dio.rig.following, t = __dio.rig.target, c = __dio.camera.position; return a && { who: a.name, off: Math.hypot(a.x - t.x, a.y - t.y), far: Math.hypot(a.x - c.x, a.y - c.y, a.z - c.z), fov: __dio.camera.fov }; });
+  ok('a touch on a name takes the camera to the animal', !!f && f.off < 2 && f.far < 22 && f.fov < 15, JSON.stringify(f)); await p.screenshot({ path: 'shots/ui/follow.png' });
+  await p.mouse.move(500, 300); await p.mouse.down(); await p.mouse.move(560, 310, { steps: 6 }); await p.mouse.up(); ok('a drag ends that', await p.evaluate(() => __dio.rig.following === null));
+}
+ok('the names say what an animal is, not who', await p.evaluate(() => { const own = new Set(__dio.world.life.agents.map((a) => a.name)); return [...document.querySelectorAll('#tags button')].every((b) => !own.has(b.firstChild.data)); }));
+// A story belongs to its animal. It stands below the name, and there is never a line of its own over the tank.
+await p.keyboard.press('1'); await p.waitForTimeout(6000);
+{ const told = await p.evaluate(() => { const L = __dio.world.life, c = __dio.camera.position, a = [...document.querySelectorAll('#tags button.on')].length && L.agents.filter((q) => q.species === 'cardinal').sort((x, y) => Math.hypot(x.x - c.x, x.z - c.z) - Math.hypot(y.x - c.x, y.z - c.z))[0]; if (!a) return false; L.M.log('Otis has something to do'); L.M.highlight(() => [a.x, a.y, a.z], 1, 'Cardinals sparring', 0.1, 20); return true; });
+  await p.waitForTimeout(6000); const t = await p.evaluate(() => ({ line: document.querySelector('#caption').textContent, tags: [...document.querySelectorAll('#tags small')].map((s) => s.textContent).filter(Boolean) })); console.log('note', 'story beside its animal, if that one can be seen:', told, JSON.stringify(t.tags)); ok('no line about it over the tank', !/Otis|Cardinals/.test(t.line), t.line); }
+await p.keyboard.press('n'); await p.waitForTimeout(1200); ok('N takes the names away', !await seen(p, '#tags'));
+await nudge(p); await p.locator('#more').click(); await p.waitForTimeout(1500);
 
 // Reset: everything a visitor can change goes back, and the opening shot starts again.
 await p.locator('#warmth').focus(); await p.keyboard.press('End'); await p.locator('#dof').click(); await p.locator('#fixture').click();
@@ -104,6 +122,8 @@ p = await visit(phone); await cleared(p); await p.waitForTimeout(500);
 await p.touchscreen.tap(195, 420); await p.waitForTimeout(900); await p.locator('#more').tap(); await p.waitForTimeout(1500);
 ok('phone: targets are 44 px high and on the screen', await p.evaluate(() => [...document.querySelectorAll('button.i:not([hidden]),#panel input,#day')].every((e) => { const r = e.getBoundingClientRect(); return !r.width || (r.height >= 44 && r.width >= 38 && r.left >= 0 && r.right <= innerWidth && r.bottom <= innerHeight); })));
 await p.screenshot({ path: 'shots/ui/phone.png' });
+await p.locator('#sound').tap(); await p.waitForTimeout(700); ok('phone: a tap on the sound brings the volume for some seconds', await seen(p, '#volume') && await p.locator('#volume').evaluate((e) => { const r = e.getBoundingClientRect(); return r.width >= 44 && r.left >= 0 && r.right <= innerWidth && r.top >= 0; })); await p.screenshot({ path: 'shots/ui/phone-volume.png' }); await p.waitForTimeout(4600); ok('phone: and it goes again', !await seen(p, '#volume'));
+await p.locator('#more').tap(); await p.waitForTimeout(1300); if (!await seen(p, '#quiet')) { await p.touchscreen.tap(195, 420); await p.waitForTimeout(900); } await p.locator('#names').tap(); await p.waitForTimeout(9000); await p.screenshot({ path: 'shots/ui/phone-names.png' }); await p.touchscreen.tap(195, 300); await p.waitForTimeout(900);
 await p.locator('#hide').tap(); await p.waitForTimeout(900); ok('phone: the way back is by touch', /Hold/.test(await p.locator('#caption').textContent()));
 await p.touchscreen.tap(195, 420); await p.waitForTimeout(900); ok('phone: one tap is not enough', !await seen(p, '#quiet'));
 await p.evaluate(() => { const c = document.querySelector('#view'), e = (t) => c.dispatchEvent(new PointerEvent(t, { pointerId: 9, isPrimary: true, clientX: 195, clientY: 420, pointerType: 'touch', bubbles: true })); c.setPointerCapture = () => {}; e('pointerdown'); setTimeout(() => e('pointerup'), 900); });

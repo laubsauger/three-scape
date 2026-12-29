@@ -188,7 +188,7 @@ export function steerHatchet(M, a) {
   if (a.air) return;
   const f = a.food, zone = (q) => q.y > WATER_Y - 0.5;
   if (feed(M, a, zone, 4 + a.bold * 3)) {
-    if (a.bite === 1) { M.ripple(a.x + Math.cos(a.yaw) * a.len * 0.3, a.z + Math.sin(a.yaw) * a.len * 0.3, 0.2, 0.07); if (f?.kind === 'insect') M.log('A hatchetfish snatched a fly from the surface'); }
+    if (a.bite === 1) { M.ripple(a.x + Math.cos(a.yaw) * a.len * 0.3, a.z + Math.sin(a.yaw) * a.len * 0.3, 0.2, 0.046); if (f?.kind === 'insect') M.log('A hatchetfish snatched a fly from the surface'); }
     return avoid(M, a, 0.3, 0);
   }
   const h = a.home || M.hatchHome, night = M.day < 0.12, r = a.rand, t = M.t; let rx = 0, rz = 0; const own = a.len * (1.4 + a.seed * 2.2);
@@ -203,7 +203,7 @@ export function steerHatchet(M, a) {
   else { // nose to the current, edging sideways to its spot
     const w = Math.min(1, d * 0.9), to = Math.atan2(uz + dz / (d + 0.1) * w * 1.2 + rz * 1.5, ux + dx / (d + 0.1) * w * 1.2 + rx * 1.5) + (a.look || 0); a.wx = Math.cos(to); a.wz = Math.sin(to); a.ws = night ? 0.22 : 0.4 + 0.5 * Math.min(1, d);
   }
-  if (t > (a.strokeT || 0) && t > a.freeze) { a.kt = 0; M.ripple(a.x - Math.cos(a.yaw) * a.len * 0.4, a.z - Math.sin(a.yaw) * a.len * 0.4, 0.13, 0.018 + 0.012 * r()); a.strokeT = t + (a.state === 'regroup' || d > 1.2 ? 0.35 + r() * 0.7 : 0.7 + r() ** 2 * 4.5) * (night ? 2 : 1); if (r() < 0.25) a.strokeT = t + 0.3; } // single strokes, sometimes two or three together
+  if (t > (a.strokeT || 0) && t > a.freeze) { a.kt = 0; M.ripple(a.x - Math.cos(a.yaw) * a.len * 0.4, a.z - Math.sin(a.yaw) * a.len * 0.4, 0.13, 0.012 + 0.008 * r()); a.strokeT = t + (a.state === 'regroup' || d > 1.2 ? 0.35 + r() * 0.7 : 0.7 + r() ** 2 * 4.5) * (night ? 2 : 1); if (r() < 0.25) a.strokeT = t + 0.3; } // single strokes, sometimes two or three together
   a.flut = a.kick > 0 ? 1.1 : t < a.strokeT - 0.4 && t > a.strokeT - 0.8 ? 0.6 : 0.12 + 0.12 * a.seed; a.wy = up;
   avoid(M, a, 0.6, 0.2); a.wy = clamp(a.wy, -0.7, 0.7);
 }
@@ -217,6 +217,6 @@ export function flyHatchet(M, a, dt) {
   const v = a.air; v.vy -= 60 * dt; a.x += v.vx * dt; a.y += v.vy * dt; a.z += v.vz * dt;
   a.x = clamp(a.x, -HALF.x + 0.3, HALF.x - 0.3); a.z = clamp(a.z, -HALF.z + 0.3, HALF.z - 0.3);
   a.pr = 0; a.pitch += (Math.atan2(v.vy, Math.hypot(v.vx, v.vz)) * 0.8 - a.pitch) * Math.min(1, dt * 14);
-  if (v.wet && a.y > WATER_Y) { v.wet = false; M.ripple(a.x, a.z, 0.2, 0.06); }
-  if (!v.wet && a.y < WATER_Y - 0.05) { M.ripple(a.x, a.z, 0.26, -0.09); a.air = null; a.speed = 6; a.fear = 0.6; }
+  if (v.wet && a.y > WATER_Y) { v.wet = false; M.ripple(a.x, a.z, 0.2, 0.04); }
+  if (!v.wet && a.y < WATER_Y - 0.05) { M.ripple(a.x, a.z, 0.26, -0.06); a.air = null; a.speed = 6; a.fear = 0.6; }
 }

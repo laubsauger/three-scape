@@ -4,17 +4,15 @@ import { WATER_Y, HALF } from '../config.js';
 import { Vector3, Raycaster, Vector2 } from 'three/webgpu';
 import { icon } from './icons.js';
 import { createGauge } from './gauge.js';
+import { createNames, apparent } from './names.js';
+import { DEFAULTS, look, keep, store, recall, TOUCHES, deliberate } from './look.js';
 import { SOUND, MUSIC, WATER } from './credits.js';
 
 const $ = (s) => document.querySelector(s), all = (s) => document.querySelectorAll(s), cls = document.body.classList;
 const VIEWS = ['hero', 'crossing', 'inside', 'split', 'high', 'macro', 'left'];
-const DEFAULTS = { sound: false, heard: false, music: 0.8, water: 0, warmth: 0, level: 1, table: true, fixture: true, dof: false, stats: false };
-// Storage may be closed (private windows); then choices last for this visit.
-const load = (k) => { try { return JSON.parse(localStorage.getItem(k)) ?? {}; } catch { return {}; } }, store = (where, k, v) => { try { window[where].setItem(k, v); } catch { /* see above */ } }, recall = (where, k) => { try { return window[where].getItem(k); } catch { return null; } };
 
 export function createUI({ rig, world, lights, camera, canvas, sound, tierName, frame }) {
-  const saved = load('dioLook'); if (!('heard' in saved)) delete saved.water; // from before there were recordings, when water was on by default
-  const set = { ...DEFAULTS, ...saved }, keep = () => store('localStorage', 'dioLook', JSON.stringify(set));
+  const set = look;
   const eye = () => frame ?? window.__dio?.frame, coarse = matchMedia('(pointer: coarse)');
   let link = recall('localStorage', 'dioLink') === 'lapse' ? 'lapse' : 'clock', hour = nowHour(), hideAt = performance.now() + 5000, feeding = 0, saidAt = 0, applied = false, byKey = false, tracked = false, wentFull = false, hidden = !!recall('sessionStorage', 'dioHidden');
   function nowHour() { const d = new Date(); return d.getHours() + d.getMinutes() / 60 + d.getSeconds() / 3600; }
@@ -45,20 +43,32 @@ export function createUI({ rig, world, lights, camera, canvas, sound, tierName, 
   // ---- light, setting, sound: [is it there yet, how to set it] ----
   const SLIDERS = {
     warmth: [() => 'warmth' in lights, (v) => { lights.warmth = v; }], level: [() => 'level' in lights, (v) => { lights.level = v; }],
-    music: [() => SOUND, (v) => sound.level('music', v / DEFAULTS.music)], water: [() => SOUND, (v) => sound.level('water', v)],
+    volume: [() => SOUND, (v) => sound.level('music', v)], water: [() => SOUND, (v) => sound.level('water', v)],
   };
   const gauge = createGauge($('#gauge'));
+  // The camera goes to where the water shows the animal, not to where it is.
+  const goTo = (a) => rig.follow(a, (out) => apparent(a, camera.position, out));
+  const names = createNames({ el: $('#tags'), world, camera, frame, onPick: goTo });
+  // What happens is told beside the animal it is about, only while names are shown. The camera hears of it the same way.
+  const M = world.life?.M; if (M) { const h = M.highlight; M.highlight = (at, radius, label, score, seconds) => { names.tell(at, label, seconds); h(at, radius, label, score, seconds); }; }
   const SWITCHES = {
-    stats: [() => true, (v) => gauge.show(v)],
+    stats: [() => true, (v) => gauge.show(v)], names: [() => !!world.life, (v) => names.show(v)],
     table: [() => world.studio?.set, (v) => world.studio.set('table', v)], fixture: [() => world.studio?.set, (v) => world.studio.set('fixture', v)],
     dof: [() => eye()?.ui?.dof, (v) => { eye().ui.dof.value = v ? 1 : 0; }],
   };
+  // The volume of the piano has two handles: the needle at its icon and a line among the settings.
   for (const k in SLIDERS) {
-    const el = $(`#${k}`), fill = () => el.style.setProperty('--v', `${((el.value - el.min) / (el.max - el.min)) * 100}%`);
-    el.value = set[k]; fill();
-    const change = (v) => { set[k] = v; el.value = v; fill(); if (SLIDERS[k][0]()) SLIDERS[k][1](v); keep(); };
-    el.addEventListener('input', (e) => { change(+el.value); if (e.isTrusted && +el.value && !sound.on && (k === 'music' || k === 'water')) toSound(true); }); // whoever turns it up wants to hear it
-    el.closest('label').addEventListener('dblclick', () => change(DEFAULTS[k])); // twice: back to how it was hung
+    const els = [$(`#${k}`), ...(k === 'volume' ? [$('#piano')] : [])], show = () => { for (const el of els) { el.value = set[k]; el.style.setProperty('--v', `${((el.value - el.min) / (el.max - el.min)) * 100}%`); } };
+    show();
+    const change = (v) => { set[k] = v; show(); if (SLIDERS[k][0]()) SLIDERS[k][1](v); keep(); };
+    for (const el of els) {
+      el.addEventListener('input', (e) => {
+        const v = +el.value; change(v);
+        if (e.isTrusted && (k === 'volume' ? !!v !== sound.on : k === 'water' && v && !sound.on)) toSound(!!v); // turned up it is heard, down to nothing it is off
+        if (e.isTrusted && el.id === 'volume') needle();
+      });
+      el.closest('label').addEventListener('dblclick', () => change(DEFAULTS[k])); // twice: back to how it was hung
+    }
   }
   for (const k in SWITCHES) $(`#${k}`).addEventListener('click', () => { set[k] = !set[k]; SWITCHES[k][1](set[k]); keep(); paint(); });
   const apply = () => { for (const [k, [has, put]] of Object.entries({ ...SLIDERS, ...SWITCHES })) if (has()) put(set[k]); };
@@ -70,9 +80,9 @@ export function createUI({ rig, world, lights, camera, canvas, sound, tierName, 
     let tier = null; try { tier = localStorage.dioTier; localStorage.removeItem('dioTier'); } catch { /* private mode */ }
     if (tier) { $('#veil').classList.add('on'); setTimeout(() => location.reload(), 900); } else { rig.restart(); paint(); }
   });
-  $('#sound').hidden = !SOUND;
+  $('#sound').hidden = $('#ears').hidden = !SOUND;
   // Who made what is heard, with the links the licence asks for.
-  const credits = $('#credits'), sheet = $('#names'); credits.hidden = !SOUND;
+  const credits = $('#credits'), sheet = $('#credit'); credits.hidden = !SOUND;
   if (SOUND) {
     const link = (href, text) => Object.assign(document.createElement('a'), { href, textContent: text, target: '_blank', rel: 'noopener' });
     for (const [what, x] of [['Music', MUSIC], ['Water', WATER]]) {
@@ -94,7 +104,7 @@ export function createUI({ rig, world, lights, camera, canvas, sound, tierName, 
     press('#drift', rig.mode === 'drift'); press('#window', windowed); press('#feed', feeding); press('#sound', sound.on);
     if (!windowed) tracked = false;
     $('#track').hidden = !(windowed && rig.track); press('#track', tracked);
-    face($('#sound'), sound.on ? 'sound' : 'mute', 'Music'); cls.toggle('unheard', SOUND && !set.heard);
+    face($('#sound'), sound.on ? 'sound' : 'mute', 'Music'); for (const e of ['#tone', '#ears']) $(e).classList.toggle('silent', !sound.on);
     face($('#full'), isFull ? 'shrink' : 'full', isFull ? 'Leave full screen' : 'Full screen'); $('#full').hidden = !document.fullscreenEnabled;
     face($('#more'), isOpen ? 'close' : 'more', isOpen ? 'Back to the tank' : 'Adjust'); $('#more').setAttribute('aria-expanded', isOpen);
     for (const k in SWITCHES) { $(`#${k}`).hidden = !SWITCHES[k][0](); press(`#${k}`, set[k]); }
@@ -124,15 +134,15 @@ export function createUI({ rig, world, lights, camera, canvas, sound, tierName, 
   all('[data-link]').forEach((b) => b.addEventListener('click', () => setLink(b.dataset.link)));
   all('[data-view]').forEach((b) => b.addEventListener('click', () => rig.view(b.dataset.view)));
   $('#drift').addEventListener('click', () => rig.setMode(rig.mode === 'drift' ? 'still' : 'drift'));
-  const toSound = (on) => { set.sound = on; set.heard = true; keep(); sound.set(on); paint(); };
+  const toSound = (on) => { if (on && set.volume < 0.02) { $('#volume').value = DEFAULTS.volume; $('#volume').dispatchEvent(new Event('input')); } set.sound = on; set.heard = true; keep(); sound.set(on); paint(); };
   // Judge by what the button showed when it was pressed: the press itself may already have woken the sound.
   let shown = null; for (const t of ['pointerdown', 'keydown']) $('#sound').addEventListener(t, () => { shown = sound.on; });
-  $('#sound').addEventListener('click', () => { toSound(!(shown ?? sound.on)); shown = null; });
-  // Browsers allow sound only after a touch or a key. The first one anywhere wakes it, unless it was muted before.
-  const arm = (e) => { if (!SOUND || !set.sound || sound.awake || !e.isTrusted || e.target.closest?.('#sound') || ['m', 'Escape', 'Tab'].includes(e.key)) return; if (e.type === 'pointerdown' && e.pointerType !== 'mouse') return; sound.set(true); paint(); };
-  for (const t of ['pointerdown', 'pointerup', 'keydown']) addEventListener(t, arm, true);
-  // The fogged glass of the opening is a frame of its own and keeps its touches, but the page is told that somebody was there.
-  const stirred = () => { if (SOUND && set.sound && !sound.on && navigator.userActivation?.hasBeenActive) { sound.set(true); paint(); } };
+  $('#sound').addEventListener('click', () => { toSound(!(shown ?? sound.on)); shown = null; if (coarse.matches) needle(); });
+  // Fingers do not hover: a tap brings the volume for some seconds.
+  let put = 0; function needle() { $('#tone').classList.add('on'); clearTimeout(put); put = setTimeout(() => $('#tone').classList.remove('on'), 4000); hideAt = Math.max(hideAt, performance.now() + 4500); }
+  let woken = -9e9; const wakeSound = () => { set.heard = true; keep(); sound.set(true); woken = performance.now(); needle(); paint(); };
+  const arm = (e) => { if (SOUND && set.sound && !sound.awake && deliberate(e)) wakeSound(); };
+  for (const t of TOUCHES) addEventListener(t, arm, true);
   const goFull = () => document.documentElement.requestFullscreen({ navigationUI: 'hide' }).catch(() => {}), full = () => { if (document.fullscreenElement) document.exitFullscreen(); else if (document.fullscreenEnabled) goFull(); };
   $('#full').addEventListener('click', full);
   // The screen as the front glass. That only makes sense on the whole screen, so the two come and go together.
@@ -182,6 +192,7 @@ export function createUI({ rig, world, lights, camera, canvas, sound, tierName, 
     if (!(s > 0) || Math.abs(hit.z) > HALF.z) { s = (0.8 - o.z) / d.z; hit.copy(o).addScaledVector(d, s); }
     if (!(s > 0) || Math.abs(hit.x) > HALF.x || Math.abs(hit.z) > HALF.z) return;
     if (feeding) { feeding = performance.now() + 30000; dropAt(hit.x, hit.z); }
+    else if (performance.now() - woken < 1500) world.water.ripple(hit.x, hit.z, 0.4, 0.06); // the touch that brings the music
     else { world.life?.startle?.(hit.clone().setZ(Math.min(hit.z, HALF.z)), 0.35); if (Math.abs(hit.y - WATER_Y) < 0.6) world.water.ripple(hit.x, hit.z, 0.3, 0.04); }
   };
 
@@ -195,6 +206,7 @@ export function createUI({ rig, world, lights, camera, canvas, sound, tierName, 
     else if (e.repeat) return;
     else if (k === 'm' && SOUND) toSound(!sound.on);
     else if (k === 'i') $('#stats').click();
+    else if (k === 'n') $('#names').click();
     else if (k === 'c') setLink('clock');
     else if (k === 'g') toWindow();
     else if (k === 'o' && !hidden) open(!cls.contains('open'));
@@ -211,19 +223,19 @@ export function createUI({ rig, world, lights, camera, canvas, sound, tierName, 
   for (const t of ['pointerdown', 'focusin', 'input']) addEventListener(t, wake);
   paint();
 
-  let seen = 0, glow = -9;
+  let glow = -9, asked = false;
   return {
     say, get hour() { return hour; },
     setHour(h) { setLink('hand'); setHour(h); },
     update(dt, now) {
-      gauge.update(now);
+      gauge.update(now); names.update(now);
       if (!applied) { applied = true; apply(); paint(); }
-      if (cls.contains('opening')) wake(); // the icons show themselves once when the glass has cleared
+      if (cls.contains('opening')) wake(); else if (!asked) { asked = true; if (sound.on) needle(); } // the icons show themselves once when the glass has cleared, and the volume with them
       if (link === 'clock') { // glide to real time, then keep up with it
         const d = ((nowHour() - hour + 36) % 24) - 12; hour = (hour + d * Math.min(1, dt * 1.5) + 24) % 24;
       } else if (link === 'lapse') hour = (hour + dt / 60) % 24; // a day in 24 minutes
       if (Math.abs(hour - lights.hour) > 0.002) lights.setHour(hour);
-      sound.update(camera, now); stirred();
+      sound.update(camera, now);
       const m = Math.floor(hour * 60 + 0.5) % 1440, text = `${String(Math.floor(m / 60)).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`;
       if (cls.contains('open')) { knob.style.left = `${(hour / 24) * 100}%`; $('#now').style.left = `${(nowHour() / 24) * 100}%`; }
       if (label.textContent !== text) { label.textContent = text; strip.setAttribute('aria-valuenow', hour.toFixed(2)); strip.setAttribute('aria-valuetext', text); }

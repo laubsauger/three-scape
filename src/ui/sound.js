@@ -4,8 +4,8 @@ import { HALF, WATER_Y, TANK } from '../config.js';
 import { MUSIC, WATER } from './credits.js';
 
 const url = (file) => `${import.meta.env.BASE_URL}sound/${file}`;
-const FIRST = [1.5, 3], BREATH = [6, 14], REST = [180, 420], GROUP = [1, 2, 2, 3]; // seconds before the first piece, between two, and of quiet after a group
-const LAP = 5, WATER_LEVEL = 0.4, MUSIC_LEVEL = 0.28; // music stays well under what the recordings could do
+const IN = 2.4, BREATH = [6, 14], REST = [180, 420], GROUP = [1, 2, 2, 3]; // seconds: how gently the first piece comes in (heard in full after three times as long), between two, and of quiet after a group
+const LAP = 5, WATER_LEVEL = 0.4, MUSIC_LEVEL = 0.68; // the needle starts at 0.64 and so a good way below what the recordings could do
 // seconds over which one stretch of water hands over to the next
 const between = ([a, b]) => a + Math.random() * (b - a);
 const inTank = ([x, y, z]) => Math.abs(x) < HALF.x && Math.abs(z) < HALF.z && y > 0 && y < TANK.h && y < WATER_Y;
@@ -23,13 +23,13 @@ export function deck(list, apart) {
 
 export function createSound() {
   let ctx = null, master = null, lids = null, on = false, sleep = 0, last = 0, under = false;
-  let playing = null, heard = null, wait = between(FIRST), left = 0, waves = [], dry = 0;
+  let playing = null, heard = null, wait = 0, early = null, left = 0, waves = [], dry = 0;
   const opener = MUSIC.openers[Math.floor(Math.random() * MUSIC.openers.length)], nextPiece = deck(MUSIC.files.filter((x) => !MUSIC.busy.includes(x)), 14), nextWave = deck(WATER.files, 2), levels = { music: 1, water: 0 }, bus = {};
   const gainOf = (k) => levels[k] ** 2 * (k === 'water' ? WATER_LEVEL : MUSIC_LEVEL);
   const G = (v, to) => { const g = ctx.createGain(); g.gain.value = v; g.connect(to); return g; };
   const ramp = (p, v, tau) => p.setTargetAtTime(v, ctx.currentTime, tau);
   const player = (file, to, tau) => {
-    const el = new Audio(url(file)), gain = G(0, to), node = ctx.createMediaElementSource(el); node.connect(gain); ramp(gain.gain, 1, tau);
+    const el = (file === opener && early) || new Audio(url(file)), gain = G(0, to), node = ctx.createMediaElementSource(el); node.connect(gain); ramp(gain.gain, 1, tau);
     return { el, gain, file, end() { el.pause(); el.removeAttribute('src'); el.load(); node.disconnect(); gain.disconnect(); } };
   };
   const play = (p) => { if (p.el.paused) p.el.play().catch(() => { /* offline or not allowed yet: the next tick tries again */ }); };
@@ -37,13 +37,14 @@ export function createSound() {
     ctx = new AudioContext({ latencyHint: 'playback' });
     master = G(0, ctx.destination);
     // Under water the highs are gone: two gentle slopes together.
-    lids = [0, 1].map(() => { const b = ctx.createBiquadFilter(); b.type = 'lowpass'; b.frequency.value = 18000; b.Q.value = 0.5; return b; });
+    lids = [0, 1].map(() => { const b = ctx.createBiquadFilter(); b.type = 'lowpass'; b.frequency.value = open(); b.Q.value = 0.5; return b; });
     lids[0].connect(lids[1]); lids[1].connect(master);
     for (const k in levels) bus[k] = G(gainOf(k), lids[0]);
     dive(0.01);
     setInterval(tick, 500);
   };
-  const dive = (tau) => { ramp(lids[0].frequency, under ? 700 : 18000, tau); ramp(lids[1].frequency, under ? 1100 : 18000, tau); };
+  const open = () => Math.min(18000, ctx.sampleRate / 2.05); // headsets on a call run at 16 kHz
+  const dive = (tau) => { ramp(lids[0].frequency, under ? 700 : open(), tau); ramp(lids[1].frequency, under ? 1100 : open(), tau); };
   const rest = () => { for (const p of [playing, ...waves]) p?.el.pause(); };
 
   function music() {
@@ -55,7 +56,7 @@ export function createSound() {
       playing.end(); playing = null; wait = between(left > 0 ? BREATH : REST);
     } else if ((wait -= 0.5) <= 0) {
       if (left <= 0) left = GROUP[Math.floor(Math.random() * GROUP.length)];
-      heard = heard ? nextPiece() : opener; playing = player(heard, bus.music, heard === opener ? 2.4 : 0.02); play(playing);
+      const first = !heard; heard = first ? opener : nextPiece(); playing = player(heard, bus.music, first ? IN : 0.02); early = null; play(playing);
     }
   }
   function water() {
@@ -71,8 +72,9 @@ export function createSound() {
 
   const settle = async () => {
     clearTimeout(sleep);
+    // The first piece starts in the very same step as the touch: while the tank is being built the next step may be seconds away.
+    if (on && !ctx && !document.hidden) { start(); ramp(master.gain, 1, 0.05); ctx.resume(); music(); }
     if (on && !document.hidden) {
-      if (!ctx) start(); // it has to be born inside the gesture, or the browser keeps it silent
       await ctx.resume(); if (!on || document.hidden) return;
       ramp(master.gain, 1, 0.8); tick();
     } else if (ctx) {
@@ -87,6 +89,8 @@ export function createSound() {
     get awake() { return ctx?.state === 'running'; },
     // For checks: what is heard at the moment, and the way to the next piece.
     get state() { return { piece: heard, music: !!playing && !playing.el.paused, wait, left, water: waves.map((w) => [w.file, w.el.paused, +w.el.currentTime.toFixed(1)]), under }; },
+    /** Lets the browser fetch the beginning of the first piece, so that a touch is answered at once. */
+    prepare() { if (!ctx && !early) { early = new Audio(); early.preload = 'auto'; early.src = url(opener); } },
     skip() { wait = 0; }, players: () => [playing, ...waves].filter(Boolean).map((p) => p.el),
     set(v) { on = v; settle(); return on; },
     level(k, v) { levels[k] = v; if (ctx) ramp(bus[k].gain, gainOf(k), 0.15); },

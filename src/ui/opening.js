@@ -1,8 +1,10 @@
 // The opening: a picture of the tank comes into focus while the real one is built, with a few quiet words on what is going on.
 // First paint is in index.html. The motion is CSS on the compositor, because this thread is busy for seconds at a time.
 // The stills come from scripts/stills.mjs.
+import { SOUND } from './credits.js';
+import { look, keep, TOUCHES, deliberate } from './look.js';
 
-export function createOpening() {
+export function createOpening(sound) {
   const load = document.querySelector('#load'), line = load.querySelector('p'), picture = load.querySelector('i'), track = load.querySelector('s'), bar = track.querySelector('s'), count = load.querySelector('small');
   const born = performance.now(), READ = 2600; // a line stays long enough to be read
   let over = null, next = null, since = born, timer = 0, shown = 0;
@@ -12,6 +14,18 @@ export function createOpening() {
     setTimeout(() => { line.textContent = next; line.classList.remove('off'); since = performance.now(); }, 800);
   };
   const say = (text) => { next = text; if (!timer) timer = setTimeout(swap, Math.max(0, READ - (performance.now() - since))); };
+  // Browsers want a touch before they play anything. A small drawing below the line asks for it, unless the music was switched off on an earlier visit.
+  const wants = SOUND && look.sound && !location.search.includes('shot');
+  if (wants) { load.classList.add('ask'); sound.level('music', look.volume); setTimeout(() => sound.prepare(), 1200); }
+  // A touch sends rings over the picture and brings the music. Whoever does nothing gets in just the same.
+  const touch = (e) => {
+    if (!deliberate(e)) return;
+    const [x, y] = e.type === 'keydown' ? [innerWidth / 2, innerHeight * 0.45] : [e.clientX, e.clientY];
+    for (let i = 0; i < 3; i++) { const ring = document.createElement('em'); ring.style.left = `${x}px`; ring.style.top = `${y}px`; ring.addEventListener('animationend', () => ring.remove()); picture.after(ring); }
+    if (wants && !sound.on) { look.heard = true; keep(); sound.set(true); load.classList.add('heard'); }
+  };
+  for (const t of TOUCHES) addEventListener(t, touch, true);
+  const deaf = () => { for (const t of TOUCHES) removeEventListener(t, touch, true); };
   // The number is read off the line itself, so both always agree.
   const tick = setInterval(() => {
     const x = Math.max(shown, Math.round((new DOMMatrix(getComputedStyle(bar).transform).a || 0) * 100));
@@ -35,7 +49,7 @@ export function createOpening() {
       const first = !seen && !now, left = first ? 10500 - performance.now() : 0;
       if (left > 0) return (over ??= new Promise((r) => setTimeout(r, left)).then(() => { over = null; return this.done(); }));
       return (over ??= new Promise((resolve) => {
-        rest(); if (first) try { localStorage.dioSeen = 1; } catch { /* private mode */ }
+        rest(); deaf(); if (first) try { localStorage.dioSeen = 1; } catch { /* private mode */ }
         const end = () => { load.remove(); document.body.classList.remove('opening'); resolve(); };
         if (now) return end();
         count.textContent = '100 %'; picture.style.transitionDuration = ''; picture.style.filter = 'blur(0) brightness(1) saturate(1)';
@@ -44,6 +58,6 @@ export function createOpening() {
       }));
     },
     /** The tank cannot be shown: the picture stays, with one sentence on it. */
-    fail(text) { if (!over) { rest(); load.style.display = ''; load.classList.add('failed'); line.classList.remove('off'); line.textContent = text; } },
+    fail(text) { if (!over) { rest(); deaf(); load.style.display = ''; load.classList.add('failed'); load.classList.remove('ask'); line.classList.remove('off'); line.textContent = text; } },
   };
 }

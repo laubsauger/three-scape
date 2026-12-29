@@ -1,7 +1,7 @@
 // Vertex animation of a fish: a constant-length spine carries the travelling wave and the turn, fins hinge on it.
 // State per fish: 0 pos,scale  1 quaternion  2 phase(beats),amplitude,bend,female  3 fin spread,pectoral phase,pectoral beat,pectoral open
 //                 4 eye yaw,eye pitch,mouth,gill  5 mood,light,belly,seed  6 second bend,sway of loose edges,one-sided rowing,arch of the back
-import { vec3, float, attribute, sin, cos, sign, abs, mix, smoothstep, max, exp, normalize, select } from 'three/tsl';
+import { vec3, float, floor, fract, attribute, sin, cos, sign, abs, mix, smoothstep, max, exp, normalize, select } from 'three/tsl';
 import { rot } from './rig.js';
 import { PIVOT, PART } from './fishmesh.js';
 
@@ -74,23 +74,28 @@ export const finPose = (sp) => (st) => {
   const w = st(2), f = st(3).toVar(), seed = st(5).w;
   const part = H.w, is = (k) => abs(part.sub(k)).lessThan(0.5);
   const v = F.y, side = F.z, along = O.x.negate().toVar();
-  const spread = f.x.toVar();
+  const flow = !!sp.she; // the cichlids: big soft fins, and a crest that moves on its own (the whole part of 3.x, in thousandths)
+  const spread = (flow ? fract(f.x).div(0.999) : f.x).toVar(), crest = flow ? select(is(PART.median), floor(f.x).div(1000), spread) : spread;
   const vv = v.mul(v).toVar();
   const o = O.toVar(), n = vec3(0, 0, 1).toVar(), hinge = H.xyz.toVar();
   const fat = exp(float(PIVOT).sub(hinge.x).sub(0.38).div(0.17).pow2().negate()).mul(st(5).z.mul(0.09).add(w.w.mul(0.09)));
   hinge.y.mulAssign(select(hinge.y.lessThan(0), fat.add(1), 1));
-  const lag = vv.mul(0.9).toVar();
+  const lag = vv.mul(flow ? 1.7 : 0.9).toVar();
   const paired = is(PART.pectoral).or(is(PART.pelvic));
 
   // Median fins fold back along the body when the fish is fast and stand up when it brakes or shows off.
-  const fold = float(1).sub(spread).mul(0.75).mul(sign(O.y)).toVar();
+  const fold = float(1).sub(crest).mul(0.75).mul(sign(O.y)).toVar();
   const med = is(PART.median).or(is(PART.anal));
   const cf = cos(fold), sf = sin(fold);
   const folded = vec3(O.x.mul(cf).sub(O.y.mul(sf)), O.x.mul(sf).add(O.y.mul(cf)), 0);
-  const tail = vec3(O.x, O.y.mul(spread.mul(0.34).add(0.74)), 0);
+  const tail = vec3(O.x, O.y.mul(flow ? spread.mul(0.5).add(0.62) : spread.mul(0.34).add(0.74)), 0);
   const flutter = sin(f.y.mul(0.8).add(F.w.mul(5)).add(seed.mul(50))).mul(vv).mul(0.012);
   o.assign(select(med, folded, select(is(PART.caudal), tail, o)));
-  const loose = st(6).toVar(); o.z.addAssign(loose.y.mul(vv).mul(O.xy.length()).mul(0.55)); // edges trail in a turn and swing past after it
+  const loose = st(6).toVar(); o.z.addAssign(loose.y.mul(vv).mul(O.xy.length()).mul(flow ? 1.15 : 0.55)); // edges trail in a turn and swing past after it
+  if (flow) { // the web ripples from front to back and out along the rays, and never quite stops; the tips come up or down after the body
+    const r = vv.mul(O.xy.length()).mul(select(paired, 0, 1)).toVar();
+    o.z.addAssign(sin(F.w.mul(9).add(v.mul(2.4)).sub(f.y.mul(0.5))).mul(r).mul(f.z.mul(0.07).add(0.05))); o.y.addAssign(loose.w.mul(r).mul(0.5));
+  }
   o.z.addAssign(select(med, sin(F.w.mul(8).sub(f.y)).mul(vv).mul(f.z).mul(0.022), 0)); // small waves along the fins while it hangs still
   o.z.addAssign(flutter.add(sin(F.w.mul(7).add(f.y.mul(0.37))).mul(vv).mul(0.01)));
 

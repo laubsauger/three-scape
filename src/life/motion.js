@@ -26,8 +26,8 @@ export const MOTION = {
   cardinal: { ...base, pecHz: 3.4, scullFin: 0.8 },
   rummynose: { ...base, tau: 0.8, turn: 2.5, pecHz: 3.2, scullFin: 0.6, strokes: [1.5, 3.5], over: [1.08, 1.5], wander: 0.035, pause: [9, 30] },
   ram: { ...base, drive: 'row', tau: 0.6, stride: 0.6, hz: [2.4, 7], strokes: [2, 4], over: [1.1, 1.4], again: [0.55, 0.85], steady: 3, rowUp: 0.95, amp: [0.75, 1.3], glide: 0.2, turn: 1.7, gain: 3.4, quick: 5.2, coastTurn: 0.75,
-    snap: { at: 1.7, rate: 7, time: 0.17 }, lag: 0.12, tail: [11, 0.36], pitch: 0.32, pitchHz: 4.6, pitchDamp: 0.52, roll: 0.07, rollHz: 5, hold: 0.075, fins: [8, 0.25], pecHz: 1.7, scullFin: 1, drift: 0.5, look: 0.2, pause: [3, 11], wander: 0.06 },
-  cory: { ...base, tau: 0.42, hz: [3.6, 8], amp: [0.95, 1.6], glide: 0.14, wag: [0.42, 2.6, 5], strokes: [2, 4.5], again: [0.1, 0.8], over: [1.35, 2], turn: 3.4, gain: 4.2, quick: 7, coastTurn: 0.6, snap: { at: 9, rate: 9, time: 0.12 }, lag: 0.085, tail: [15, 0.4], pitch: 0.8, roll: 0.06, hold: 0, pecHz: 1.6, scullFin: 0.25, drift: 0, pause: [2, 9], blink: [3, 14] },
+    snap: { at: 1.7, rate: 7, time: 0.17 }, lag: 0.12, tail: [11, 0.36], pitch: 0.32, pitchHz: 4.6, pitchDamp: 0.52, roll: 0.07, rollHz: 5, hold: 0.075, fins: [5.2, 0.2], pecHz: 1.7, scullFin: 1, drift: 0.5, look: 0.2, pause: [3, 11], wander: 0.06, flow: 1 },
+  cory: { ...base, even: { hz: [1.3, 1.15], amp: [0.2, 0.13], pull: 2, pace: [0.6, 1.25], every: [0.5, 2.8] }, tau: 0.42, hz: [3.6, 8], amp: [0.95, 1.6], glide: 0.14, wag: [0.42, 2.6, 5], strokes: [2, 4.5], again: [0.1, 0.8], over: [1.35, 2], turn: 3.4, gain: 4.2, quick: 7, coastTurn: 0.6, snap: { at: 9, rate: 9, time: 0.12 }, lag: 0.085, tail: [15, 0.4], pitch: 0.8, roll: 0.06, hold: 0, pecHz: 1.6, scullFin: 0.25, drift: 0, pause: [2, 9], blink: [3, 14] },
   oto: { ...base, tau: 0.5, turn: 3, pitch: 0.7, pecHz: 1.5, scullFin: 0.2, drift: 0, hold: 0 },
   hatchet: { ...base, tau: 0.4, strokes: [1, 3], hz: [5, 12], again: [0.35, 0.9], over: [1.2, 1.6], turn: 2.6, coastTurn: 0.6, snap: { at: 2, rate: 9, time: 0.1 }, pitch: 0.3, pecHz: 6.2, scullFin: 0.8, drift: 0.8, scull: 0.6 },
 };

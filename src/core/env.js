@@ -17,6 +17,9 @@ export const U = {
   // Diffuse light coming down from the open top, and the faint light from the room.
   skyColor: uniform(new Color(0.3, 0.33, 0.36)),
   roomColor: uniform(new Color(0.02, 0.022, 0.026)),
+  // Lamps out in the room, that light the back and the sides of the tank.
+  fillColor: uniform(new Color(0, 0, 0)),
+  moon: uniform(0), // 1 when the lamps have gone down to moonlight
   // Water medium, per unit (10 cm).
   absorb: uniform(new Vector3(0.0165, 0.0075, 0.0125)),
   scatter: uniform(0.0013),

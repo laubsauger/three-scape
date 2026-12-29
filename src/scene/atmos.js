@@ -9,6 +9,7 @@ import { currentAt, sampleVolume } from '../core/medium.js';
 import { touchAt } from '../core/touch.js';
 import { rng } from '../core/noise.js';
 import { buildStudio } from './studio.js';
+import { buildSilt } from './silt.js';
 
 export function buildAtmos(world) {
   const { ground, cm, layout } = world;
@@ -77,5 +78,6 @@ export function buildAtmos(world) {
     world.onUpdate((dt) => { t -= dt; if (t < 0) { t = 0.12 + Math.random() * 0.4; world.water.ripple(end.x + (Math.random() - 0.5) * 0.7, end.z + 0.05 + Math.random() * 0.1, 0.12 + Math.random() * 0.1, -0.012 - Math.random() * 0.014); } });
   }
 
+  buildSilt(world);
   buildStudio(world);
 }

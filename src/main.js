@@ -16,10 +16,11 @@ import { createUI } from './ui/ui.js';
 import { createSound } from './ui/sound.js';
 import { createTanks } from './ui/tanks.js';
 import { SCAPE as layout } from './scapes/index.js';
+import { honourBlendModes } from './core/material.js';
 
 const q = new URLSearchParams(location.search);
 const canvas = document.querySelector('#view');
-const opening = createOpening(), noGpu = 'This tank needs a browser with WebGPU, such as a current Chrome, Edge or Safari.';
+const sound = createSound(), opening = createOpening(sound), noGpu = 'This tank needs a browser with WebGPU, such as a current Chrome, Edge or Safari.';
 if (!navigator.gpu) { opening.fail(noGpu); throw new Error('WebGPU is not available'); }
 const adapter = await navigator.gpu.requestAdapter({ powerPreference: 'high-performance' });
 if (!adapter) { opening.fail(noGpu); throw new Error('No WebGPU adapter'); }
@@ -39,7 +40,7 @@ const renderer = new WebGPURenderer({
   canvas, antialias: false, powerPreference: 'high-performance', trackTimestamp: q.has('gpu'), ...(hdr && { outputType: HalfFloatType }),
   requiredLimits: { maxSampledTexturesPerShaderStage: Math.min(32, lim.maxSampledTexturesPerShaderStage), maxStorageBufferBindingSize: lim.maxStorageBufferBindingSize, maxBufferSize: lim.maxBufferSize },
 });
-await renderer.init();
+await renderer.init(); honourBlendModes(renderer);
 // A lost graphics device cannot be revived in place. Start over, but give up when it keeps happening.
 renderer.onDeviceLost = (info) => {
   console.error('graphics device lost', info?.message);
@@ -84,7 +85,6 @@ scene.add(createGlass({ env, fresnel: water.fresnel, mirrorTex: water.uni.mirror
 
 frame.ui.headroom.value = hdr ? 1 : 0;
 const rig = createRig({ camera, canvas, world, layout, frame, veil: (on) => veil.classList.toggle('on', on) });
-const sound = createSound();
 createTanks();
 const ui = createUI({ rig, world, lights, camera, canvas, sound, tierName, frame });
 let manual = shotMode, scale = 1, ratio = 0;

@@ -3,6 +3,7 @@ import {
   Fn, vec2, vec3, vec4, float, attribute, varying, color, mix, smoothstep, sin, cos, abs, select, normalize, dot, cross, exp, fract, floor, hash, step, max, min, pow, sign, length, fwidth,
   normalWorldGeometry, positionWorld, cameraPosition, mx_worley_noise_float, sqrt,
 } from 'three/tsl';
+import { ambientAt } from '../core/medium.js';
 import { n3 } from './noise.js';
 import { Geo, multi, rot, curve, norm, sub, cr, sstep, mixp } from './rig.js';
 
@@ -20,9 +21,10 @@ export const SHRIMP_RIDE = 0.18; // the body axis above the ground, the length o
 const SH = { body: 0, leg: 1, claw: 2, swim: 3, ant: 4, eye: 5, fan: 6, gut: 7, eggs: 8, core: 9 };
 const X0 = 0.4; // station 0 lies here
 const JX = [0.03, -0.035, -0.12, -0.205, -0.285, -0.355, -0.475], JY = -0.005;
-const REST = [-0.2, -0.06, 0.3, 0.29, 0.16, -0.04, -0.24]; // up to the hump at the third segment, then down, and the fan level again
+const REST = [-0.18, -0.08, 0.2, 0.26, 0.22, 0.04, -0.25]; // up to the hump at the third segment, then down, and the fan level again
 const CURL = [0.15, 0.35, 0.7, 0.75, 0.6, 0.35, 0.3]; // the tail flip
-const jointOf = (x) => JX.filter((j) => x < j).length;
+const ARCH = [0.1, 0.18, 0.22, 0.22, 0.16, 0.12, 0], TAIL = [0, 0, 0, 0, 0.3, 0.3, 0.4], SIDE = [0.1, 0.14, 0.18, 0.18, 0.16, 0.14, 0.1]; // how a bend is shared out among the joints
+const jointOf = (x) => JX.reduce((n, j) => n + sstep(0.045, -0.045, x - j), 0); // soft parts pass over a joint little by little
 const PLATES = [ // the six segments: from, to, height of the back at both ends, half width at both ends, depth of the side flap
   [0.055, -0.045, 0.066, 0.07, 0.048, 0.05, 0.048], [-0.012, -0.132, 0.071, 0.073, 0.054, 0.054, 0.07], [-0.105, -0.218, 0.07, 0.067, 0.05, 0.047, 0.056],
   [-0.196, -0.297, 0.063, 0.057, 0.045, 0.041, 0.047], [-0.275, -0.365, 0.054, 0.048, 0.039, 0.034, 0.037], [-0.345, -0.487, 0.046, 0.034, 0.033, 0.024, 0.02],
@@ -37,16 +39,17 @@ const patch = (g, nu, nv, f, extra) => g.grid(nu, nv, (u, v) => {
 export function shrimpShell() {
   const g = new Geo(SPEC);
   const limb = (part, idx, side, base, pts, radii, sides, flat = 1) => g.tube(pts, radii, sides, (v) => ({ aux: [part, idx, v, side], base: [...base, part === SH.swim ? idx + 1 : 0] }), flat);
+  const finger = (idx, side, base, f, pts, radii, sides) => g.tube(pts, radii, sides, (v) => ({ aux: [SH.claw, idx, (f > 0 ? 1.1 : 1.3) + v * 0.1, side], base: [...base, 0] })); // the fingers carry their mark in v
   // Drawn from the inside out, so each clear layer blends over the one below: flesh, paddles, plates from the tail forward, legs.
   const cT = curve([-0.48, -0.36, -0.2, -0.05, 0.1, 0.24, 0.32, 0.352], [0.018, 0.034, 0.05, 0.056, 0.053, 0.048, 0.034, 0.002]), cB = curve([-0.48, -0.36, -0.2, -0.05, 0.1, 0.24, 0.32, 0.352], [0.014, 0.024, 0.036, 0.042, 0.05, 0.046, 0.03, 0.002]);
-  patch(g, 24, 12, (u, v) => { const x = mixn(-0.48, 0.352, 1 - (1 - u) ** 1.25), a = v * Math.PI * 2, c = Math.cos(a); return [x, (c > 0 ? cT(x) : cB(x)) * c * 1.17, Math.sin(a) * cT(x) * 0.8]; }, (u, v, p) => ({ aux: [SH.core, X0 - p[0], v, 0], base: [0, 0, 0, jointOf(p[0])] }));
+  patch(g, 34, 12, (u, v) => { const x = mixn(-0.48, 0.352, 1 - (1 - u) ** 1.25), a = v * Math.PI * 2, c = Math.cos(a); return [x, (c > 0 ? cT(x) : cB(x)) * c * 1.17, Math.sin(a) * cT(x) * 0.8]; }, (u, v, p) => ({ aux: [SH.core, X0 - p[0], v, 0], base: [0, 0, 0, jointOf(p[0])] }));
   for (let i = 0; i < 5; i++) for (const side of [1, -1]) { // a short stem and a leaf-shaped paddle
     const [a, b, , , w] = PLATES[i], k = 1 - i * 0.09; limb(SH.swim, i, side, [(a + b) / 2 - 0.005, -0.034 + i * 0.003, side * w * 0.5], [[0, 0, 0], [0.004, -0.02 * k, side * 0.006], [0, -0.034 * k, side * 0.009], [-0.012, -0.056 * k, side * 0.01], [-0.026, -0.078 * k, side * 0.009], [-0.036, -0.09 * k, side * 0.008]], [0.006, 0.0065, 0.009, 0.0135, 0.0105, 0.002], 6, 0.35);
   }
   for (const i of [5, 4, 3, 2, 0, 1]) { // the second flap lies over its neighbours on both sides, as in every shrimp of this family
     const [a, b, t0, t1, w0, w1, P] = PLATES[i], over = i === 1 ? 1.022 : 1;
     patch(g, 5, 18, (v, u) => {
-      const w = u * 2 - 1, m = Math.abs(w), lip = (0.968 + 0.03 * sstep(0, 0.4, v) + 0.016 * Math.sin(Math.PI * v) - 0.006 * sstep(0.9, 1, v)) * over, T = mixn(t0, t1, v) * lip, W = mixn(w0, w1, v) * lip;
+      const w = u * 2 - 1, m = Math.abs(w), lip = (0.968 + 0.03 * sstep(0, 0.4, v) + 0.034 * Math.sin(Math.PI * v) - 0.006 * sstep(0.9, 1, v)) * over, T = mixn(t0, t1, v) * lip, W = mixn(w0, w1, v) * lip;
       const ph = Math.min(1, m / 0.6) * Math.PI / 2, t = Math.max(0, (m - 0.6) / 0.4), hang = P * (0.5 + 0.5 * Math.max(0, Math.sin(Math.PI * Math.min(1, 0.08 + v * 0.86))) ** 0.6);
       return [mixn(a, b, v) + (i === 1 ? 0.014 * (0.5 - v) * -2 * t : 0), Math.cos(ph) * T - t * hang, Math.sign(w) * W * (Math.sin(ph) - 0.1 * t - 0.12 * t * t)];
     }, (v, u, p) => ({ aux: [SH.body, X0 - p[0], u, v], base: [0, 0, 0, i + 1] }));
@@ -57,12 +60,12 @@ export function shrimpShell() {
     return { position: [x * c - z * q * 0.3, 0.01 - 0.004 * k - 0.012 * w * w - 0.01 * v * v, x * -q + z * c], normal: norm([0, 1, w * 0.5]), aux: [SH.fan, k + u * 0.9, v, Math.sign(spread)], base: [JX[6] - 0.004, 0, 0, 7] };
   });
   // Head shield with a slanting rear edge, the saw on the brow, and the two scales that shade the feelers.
-  const hT = curve([0.0, 0.08, 0.16, 0.25, 0.32, 0.362], [0.0815, 0.083, 0.079, 0.068, 0.051, 0.036]), hB = curve([0.0, 0.1, 0.2, 0.3, 0.362], [0.058, 0.07, 0.07, 0.054, 0.03]), hW = curve([0.0, 0.1, 0.2, 0.3, 0.362], [0.06, 0.063, 0.06, 0.047, 0.031]);
+  const hT = curve([0.0, 0.08, 0.16, 0.25, 0.32, 0.362], [0.0815, 0.084, 0.082, 0.075, 0.061, 0.045]), hB = curve([0.0, 0.1, 0.2, 0.3, 0.362], [0.058, 0.07, 0.071, 0.058, 0.035]), hW = curve([0.0, 0.1, 0.2, 0.3, 0.362], [0.06, 0.063, 0.062, 0.052, 0.037]);
   patch(g, 14, 22, (v, u) => {
     const w = u * 2 - 1, ph = w * 2.55, m = Math.abs(w), x = mixn(0.362 - 0.045 * m ** 3 - 0.016 * Math.exp(-(((m - 0.34) / 0.1) ** 2)), 0.005 + 0.05 * m * m, v), c = Math.cos(ph), lip = 1 + 0.02 * sstep(0.85, 1, v);
     return [x, (c > 0 ? hT(x) : hB(x)) * c * lip, Math.sin(ph) * hW(x) * lip];
   }, (v, u, p) => ({ aux: [SH.body, X0 - p[0], u, v * 0.93], base: [0, 0, 0, 0] }));
-  g.tube([[0.27, 0.058, 0], [0.33, 0.049, 0], [0.38, 0.043, 0], [0.43, 0.044, 0], [0.475, 0.05, 0]], [0.008, 0.011, 0.0095, 0.006, 0.0008], 6, () => ({ aux: [SH.body, 0.03, 0.5, 0.2], base: [0, 0, 0, 0] }), 0.35);
+  g.tube([[0.26, 0.069, 0], [0.32, 0.059, 0], [0.365, 0.051, 0], [0.41, 0.049, 0], [0.445, 0.053, 0]], [0.008, 0.011, 0.0095, 0.006, 0.0008], 6, () => ({ aux: [SH.body, 0.03, 0.5, 0.2], base: [0, 0, 0, 0] }), 0.35);
   for (const side of [1, -1]) {
     g.tube([[0.335, -0.004, side * 0.024], [0.37, -0.004, side * 0.032], [0.405, -0.002, side * 0.034], [0.44, 0.002, side * 0.03]], [0.007, 0.0135, 0.0125, 0.002], 6, () => ({ aux: [SH.body, 0.03, 0.4, 0.2], base: [0, 0, 0, 0] }), 0.35);
     // Three pairs of walking legs: out to a raised knee, then down to a fine claw.
@@ -74,7 +77,7 @@ export function shrimpShell() {
     for (let i = 0; i < 2; i++) {
       const b = [0.262 - i * 0.034, -0.046, side * 0.02], q = i ? 1.12 : 1, t = [0.088 * q, -0.058 * q, side * 0.014];
       limb(SH.claw, i, side, b, [[0, 0, 0], [0.024, -0.03 * q, side * 0.02], [0.05, -0.04 * q, side * 0.026], [0.07 * q, -0.048 * q, side * 0.02], t], [0.0075, 0.0068, 0.0055, 0.0085, 0.006], 6);
-      for (const f of [1, -1]) limb(SH.claw, i, side, b, [t, [t[0] + 0.016, t[1] - 0.004 + f * 0.0055, t[2] - side * 0.003], [t[0] + 0.029, t[1] - 0.011 + f * 0.0012, t[2] - side * 0.006]], [0.0042, 0.0034, 0.0008], 4);
+      for (const f of [1, -1]) finger(i, side, b, f, [t, [t[0] + 0.016, t[1] - 0.004 + f * 0.0055, t[2] - side * 0.003], [t[0] + 0.029, t[1] - 0.011 + f * 0.0012, t[2] - side * 0.006]], [0.0042, 0.0034, 0.0008], 4);
     }
     limb(SH.claw, 2, side, [0.285, -0.036, side * 0.016], [[0, 0, 0], [0.03, -0.022, side * 0.012], [0.062, -0.024, side * 0.01], [0.09, -0.04, side * 0.004]], [0.0065, 0.0062, 0.005, 0.0015], 5); // mouth leg
     const long = [], r1 = []; for (let i = 0; i <= 24; i++) { const v = i / 24; long.push([0.2 * Math.sin(v * 2.4) + 0.06 * v - 0.95 * v * v, 0.06 * v + 0.17 * Math.sin(v * 2.6) - 0.09 * v * v, side * (0.02 + 0.5 * v - 0.1 * v * v)]); r1.push(0.003 * (1 - v) ** 0.8 + 0.0008); }
@@ -85,44 +88,64 @@ export function shrimpShell() {
 }
 export function shrimpInner() { // what shows through the shell: gut, liver, eggs; and the black eyes on their stalks
   const g = new Geo(SPEC), at = (x) => ({ base: [0, 0, 0, jointOf(x)] });
-  for (const side of [1, -1]) { g.tube([[0.33, 0.022, side * 0.012], [0.35, 0.028, side * 0.026], [0.363, 0.032, side * 0.038]], [0.0085, 0.0095, 0.013], 8, () => ({ aux: [SH.body, 0, 0, side], base: [0, 0, 0, 0] })); g.ball([0.368, 0.034, side * 0.046], 0.0175, 16, 10, (n) => ({ aux: [SH.eye, 0, 0, side], normal: n, base: [0, 0, 0, 0] })); }
+  for (const side of [1, -1]) { const root = [0.332, 0.026, side * 0.014, 0]; g.tube([[0, 0, 0], [0.016, 0.007, side * 0.016], [0.029, 0.013, side * 0.03]], [0.0085, 0.0095, 0.0145], 8, () => ({ aux: [SH.eye, 1, 0, side], base: root })); g.ball([0.0335, 0.015, side * 0.0365], 0.0188, 20, 12, (n) => ({ aux: [SH.eye, 0, 0, side], normal: n, base: root })); }
   const p = [], r = []; for (let i = 0; i <= 30; i++) { const x = mixn(0.2, -0.47, i / 30), k = PLATES.find((q) => x <= q[0] && x >= q[1]); p.push([x, k ? mixn(k[2], k[3], (x - k[0]) / (k[1] - k[0])) * 0.78 : 0.045, 0]); r.push(0.0075 * (1 - 0.45 * i / 30)); }
   g.tube(p, r, 6, (v, i) => ({ aux: [SH.gut, v, 0, 0], ...at(p[i][0]) }));
-  g.ball([0.205, 0.004, 0], [0.066, 0.034, 0.028], 14, 9, () => ({ aux: [SH.gut, 0, 1, 0], base: [0, 0, 0, 0] })); g.ball([0.285, 0.02, 0], [0.03, 0.02, 0.018], 10, 7, () => ({ aux: [SH.gut, 0.6, 1, 0], base: [0, 0, 0, 0] }));
+  g.ball([0.205, 0.004, 0], [0.058, 0.028, 0.025], 14, 9, () => ({ aux: [SH.gut, 0, 1, 0], base: [0, 0, 0, 0] })); g.ball([0.285, 0.02, 0], [0.03, 0.02, 0.018], 10, 7, () => ({ aux: [SH.gut, 0.6, 1, 0], base: [0, 0, 0, 0] }));
   g.ball([0.12, 0.044, 0], [0.09, 0.02, 0.034], 12, 8, () => ({ aux: [SH.eggs, 0, 0, 0], base: [0, 0, 0, 0] })); // saddle
   for (let i = 0; i < 26; i++) { const u = i / 26, a = i * 2.4, x = -0.02 - u * 0.25; g.ball([x, -0.06 + u * 0.014 + Math.sin(a) * 0.014, Math.cos(a) * 0.026], [0.0145, 0.0125, 0.0125], 6, 4, (n) => ({ aux: [SH.eggs, 1, u, 0], normal: n, ...at(x) })); }
   const out = g.build(); out.userData.coarse = 0.9; out.userData.nearAt = 0.5; return out;
 }
+/**
+ * Pose values of a shrimp: 0 position and length, 1 quaternion, 2 walk phase, walk strength, tail flip 0..1, swim 0..1, 3 picking phase, picking strength,
+ * paddle phase, fear, 4 and 5 looks, 5.z sway of the feelers. 6, in radians and 0 at rest: x arch, bend of the abdomen up (+) or down over joints 1 to 6,
+ * y tail, the same for the last three joints, z side, the fan towards +z, w groom 0..1, one arm pulls a feeler through (the left one for a seed below 0.5).
+ */
 export const shrimpPose = (st) => {
   const P = attribute('position', 'vec3'), N0 = attribute('normal', 'vec3'), A = attribute('aux', 'vec4'), B = attribute('base', 'vec4');
-  const s2 = st(2).toVar(), s3 = st(3).toVar(), s4 = st(4), seed = st(5).w;
+  const s2 = st(2).toVar(), s3 = st(3).toVar(), s4 = st(4), s5 = st(5).toVar(), s6 = st(6).toVar(), seed = s5.w, swim = s2.w;
   const is = (k) => abs(A.x.sub(k)).lessThan(0.5), idx = A.y, v = A.z, side = A.w;
   const o = P.toVar(), n = N0.toVar();
-  const limb = is(SH.leg).or(is(SH.claw)).or(is(SH.swim)).or(is(SH.ant)).or(is(SH.fan)).toVar();
+  const leg = is(SH.leg), claw = is(SH.claw), arm = claw.and(idx.lessThan(1.5)), pad = is(SH.swim), ant = is(SH.ant);
+  const limb = leg.or(claw).or(pad).or(ant).or(is(SH.fan)).or(is(SH.eye)).toVar();
+  const groom = s6.w.clamp(0, 1).mul(step(0, side.mul(select(seed.lessThan(0.5), -1, 1)))).toVar(), pull = sin(s3.x.mul(0.6)).mul(0.5).add(0.5).toVar();
   // Rippling walk: neighbours a third of a cycle apart, left and right opposed.
   const wp = s2.x.add(idx.mul(2.09)).add(side.mul(1.57));
   // A foot stays put for six tenths of the cycle while the body passes over it, then swings forward through the water.
-  const ph = fract(wp.div(6.2832)).toVar(), air = ph.sub(0.6).div(0.4).clamp(0, 1).toVar();
-  const swing = mix(ph.div(0.6).clamp(0, 1).mul(-2).add(1), 1, smoothstep(0, 1, air)).mul(0.36).mul(s2.y), lift = sin(air.mul(3.1416)).mul(0.36).mul(s2.y).mul(side);
+  const ph = fract(wp.div(6.2832)).toVar(), air = ph.sub(0.6).div(0.4).clamp(0, 1).toVar(), up = sin(air.mul(3.1416)).mul(s2.y).toVar();
+  const swing = mix(ph.div(0.6).clamp(0, 1).mul(-2).add(1), 1, smoothstep(0, 1, air)).mul(0.36).mul(s2.y), lift = up.mul(0.3).mul(side);
   // Swimming, the legs trail back under the body.
-  const tuck = s2.w.mul(0.75).add(idx.mul(0.12).mul(s2.w));
-  // Claws alternate between the ground and the mouth and never stop.
-  const pk = sin(s3.x.add(side.mul(1.57)).add(idx.mul(1.3))).mul(0.5).add(0.5), pick = mix(float(-0.3), 0.7, pk).mul(s3.y);
-  const beat = sin(s3.z.add(idx)).mul(mix(0.16, 0.8, s2.w)).add(mix(-0.1, -0.35, s2.w));
-  const at = sin(s3.x.mul(0.11).add(side.mul(1.9)).add(idx.mul(2.1)).add(seed.mul(20))).mul(0.22).add(sin(s3.x.mul(0.043).add(side.mul(0.7)).add(seed.mul(9))).mul(0.3));
-  const az = select(is(SH.leg), swing.sub(tuck), select(is(SH.claw), pick.mul(select(idx.greaterThan(1.5), 0.25, 1)), select(is(SH.swim), beat, select(is(SH.ant), at.mul(v).mul(0.9).add(s2.w.mul(-0.1)), 0)))).toVar();
-  const ax = select(is(SH.leg), lift.add(s2.w.mul(side).mul(-0.35)), 0).toVar();
+  const tuck = swim.mul(0.75).add(idx.mul(0.12).mul(swim));
+  // Claws alternate between the ground and the mouth and never stop. The elbow does most of it: it folds the forearm up to the mouth.
+  const pk = smoothstep(0.1, 0.9, sin(s3.x.add(side.mul(1.57)).add(idx.mul(1.3))).mul(0.5).add(0.5)).toVar(), work = s3.y.mul(groom.oneMinus()).toVar();
+  // Second joint: the knee of a leg, the elbow of an arm. It turns what lies beyond it, before the hip turns the whole limb.
+  const q = select(idx.lessThan(0.5), 1, 1.12), K = select(leg, vec3(select(idx.lessThan(0.5), 0.0645, select(idx.lessThan(1.5), 0.0172, -0.0473)), -0.024, side.mul(0.084)), vec3(0.05, q.mul(-0.04), side.mul(0.026))).toVar();
+  const beyond = select(leg, smoothstep(0.42, 0.55, v), select(arm, smoothstep(0.4, 0.6, v), 0));
+  const fold = select(leg, up.mul(0.55).sub(swim.mul(0.7)), pk.mul(2).sub(0.15).mul(work).add(groom.mul(pull.mul(0.9).add(0.7))).sub(swim.mul(0.4))).mul(beyond).toVar();
+  // The fingers open on the way to the ground and close on the way up.
+  const tip = vec3(q.mul(0.088), q.mul(-0.058), side.mul(0.014)), gape = select(claw.and(v.greaterThan(1.05)), select(v.lessThan(1.25), 1, -1), 0).mul(pk.oneMinus().mul(0.4)).mul(work).toVar();
+  o.assign(rz(o.sub(tip), gape).add(tip)); n.assign(rz(n, gape));
+  o.assign(rz(o.sub(K), fold).add(K)); n.assign(rz(n, fold));
+  const pick = mix(float(-0.32), 0.12, pk).mul(work).add(groom.mul(0.75)).sub(swim.mul(0.35));
+  // Paddles: a wave from the last pair forward. The leaf bends behind its stem, and the stroke back is quicker than the way home.
+  const bp = s3.z.add(idx.mul(0.95)).sub(v.mul(0.9)).toVar(), beat = sin(bp).add(sin(bp.mul(2)).mul(0.22)).mul(mix(0.16, 0.8, swim)).add(mix(-0.1, -0.35, swim));
+  const at = sin(s3.x.mul(0.11).add(side.mul(1.9)).add(idx.mul(2.1)).add(seed.mul(20)).sub(v.mul(1.6))).mul(0.26).add(sin(s3.x.mul(0.043).add(side.mul(0.7)).add(seed.mul(9))).mul(0.3));
+  // The eyes look about, each a little on its own.
+  const eyeY = sin(s3.x.mul(0.05).add(seed.mul(30))).mul(0.22).add(sin(s3.x.mul(0.031).add(side.mul(1.3)).add(seed.mul(12))).mul(0.16));
+  const az = select(leg, swing.sub(tuck), select(claw, pick.mul(select(idx.greaterThan(1.5), 0.25, 1)), select(pad, beat, select(ant, at.mul(v).mul(0.9).sub(swim.mul(0.1)).sub(groom.mul(v).mul(select(idx.lessThan(0.5), pull.mul(0.35).add(0.35), 0))), select(is(SH.eye), eyeY.mul(0.5), 0))))).toVar();
+  const ax = select(leg, lift.sub(swim.mul(side).mul(0.35)), select(arm, groom.mul(side).mul(0.3), select(pad, cos(bp).mul(side).mul(-0.12), 0))).toVar();
   // The feelers trail behind a turn, most at the tip, and swing past when it stops.
-  const ay = select(is(SH.ant), sin(s3.x.mul(0.07).add(side.mul(2.6)).add(idx)).mul(0.3).add(st(5).z.mul(0.5)).mul(v), select(is(SH.fan), side.mul(s2.w.mul(-0.12).add(s2.z.mul(0.25))), 0)).toVar();
+  const ay = select(ant, sin(s3.x.mul(0.07).add(side.mul(2.6)).add(idx).sub(v.mul(1.2))).mul(0.3).add(s5.z.mul(0.5)).mul(v), select(is(SH.fan), side.mul(swim.mul(-0.12).add(s2.z.mul(0.25))), select(is(SH.eye), eyeY, 0))).toVar();
   o.assign(select(limb, ry(rx(rz(o, az), ax), ay), o)); n.assign(select(limb, ry(rx(rz(n, az), ax), ay), n));
   // Berried and saddle parts vanish when the animal has none.
   o.assign(select(is(SH.eggs), mix(vec3(P.x, select(idx.lessThan(0.5), 0.02, -0.01), 0), o, select(idx.lessThan(0.5), s4.z, s4.w)), o));
   const p = select(limb, B.xyz, vec3(0)).add(o).toVar();
-  // Joints from the tail forward, each turning everything behind it.
-  const extra = s2.z.sub(0.09).toVar(), hold = float(1).sub(s2.w.mul(0.55)).toVar();
+  // The abdomen: a chain of seven joints, from the tail forward, each turning everything behind it. While it swims, a slow wave runs down the chain.
+  const extra = s2.z.sub(0.09).toVar(), hold = float(1).sub(swim.mul(0.55)).toVar(), arch = s6.x.clamp(-1.6, 0.9).toVar(), tail = s6.y.clamp(-1.2, 0.9).toVar(), turn = s6.z.clamp(-1, 1).toVar();
   for (let j = 6; j >= 0; j--) {
-    const a = extra.mul(CURL[j] * 1.1).add(hold.mul(REST[j])).mul(step(j + 0.5, B.w)).toVar();
-    p.assign(rz(p.sub(vec3(JX[j], JY, 0)), a).add(vec3(JX[j], JY, 0))); n.assign(rz(n, a));
+    const k = B.w.sub(j).clamp(0, 1).toVar(), wave = sin(s3.z.mul(0.25).sub(j * 0.8)).mul(swim).mul(0.045);
+    const a = extra.mul(CURL[j] * 1.1).add(hold.mul(REST[j])).sub(arch.mul(ARCH[j])).sub(tail.mul(TAIL[j])).add(wave).mul(k).toVar(), b = turn.mul(SIDE[j]).mul(k).toVar();
+    p.assign(ry(rz(p.sub(vec3(JX[j], JY, 0)), a), b).add(vec3(JX[j], JY, 0))); n.assign(ry(rz(n, a), b));
   }
   return place(st, p, n);
 };
@@ -131,8 +154,10 @@ export const shrimpSurface = (rig, base, inner) => () => {
   const is = (k) => abs(A.x.sub(k)).lessThan(0.3), tint = s4.x, clear = s4.y; // tint 0 amano, 1 cherry, 2 cast shell
   const { N, s: sg } = facing(), V = normalize(cameraPosition.sub(positionWorld));
   if (inner) {
-    const c = select(is(SH.eye), vec3(0.004), select(is(SH.gut), mix(color(0x3a2414), mix(color(0x2a180c), color(0x5a3a1c), A.y), A.z), select(A.y.lessThan(0.5), color(0x6a6a1e), mix(color(0xb9a63a), color(0x6d6a24), hash(A.z.mul(97)))))).toVar();
-    return { color: mix(c, mix(color(0x8a7c62), color(0x7a1c14), tint.clamp(0, 1).mul(clear.oneMinus())), select(is(SH.body), 1, 0)), roughness: select(is(SH.eye), 0.08, 0.5), solid: true, normal: N };
+    const eye = is(SH.eye).and(A.y.lessThan(0.5)), stalk = is(SH.eye).and(A.y.greaterThan(0.5));
+    const c = select(eye, vec3(0.004, 0.003, 0.003), select(is(SH.gut), mix(color(0x3a2414), mix(color(0x2a180c), color(0x5a3a1c), A.y), A.z), select(A.y.lessThan(0.5), color(0x6a6a1e), mix(color(0xb9a63a), color(0x6d6a24), hash(A.z.mul(97)))))).toVar();
+    return { color: mix(c, mix(color(0x8a7c62), color(0x7a1c14), tint.clamp(0, 1).mul(clear.oneMinus())), select(stalk, 1, 0)), roughness: select(eye, 0.08, 0.5), solid: true, normal: N,
+      emissive: ambientAt(positionWorld, vec3(0, 1, 0)).mul(smoothstep(0.93, 0.985, dot(V.negate().reflect(N), normalize(V.mul(0.6).add(vec3(0.1, 1, 0.1)))))).mul(select(eye, 3, 0)) }; // the bright window in a wet black eye
   }
   const core = is(SH.core);
   const k = multi({ c: 'vec3', a: 'float', r: 'float', rel: 'float' }, () => {

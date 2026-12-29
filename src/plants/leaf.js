@@ -279,12 +279,14 @@ export const bumpNormal = (h) => {
 
 /** Half a pixel at the resting place p, in units. Vertex stage. */
 export const halfPixel = (p) => cameraPosition.sub(mirrorPoint(p)).length().div(cameraProjectionMatrix.element(1).y.abs().mul(screenSize.y));
+/** 0 near .. 1 where a pixel covers more than a millimetre and a half: there plants move less and carry less detail. Vertex stage. */
+const afar = () => smoothstep(0.004, 0.012, leafPixel.mul(2));
 /**
- * Blades and stems thinner than 1.2 pixels widen to that (fine: grass, down to 0.7 at the tip), so that far ones stay lines instead of breaking into dots. Vertex stage, needs leafPixel.
+ * Blades and stems thinner than 1.35 pixels widen to that (fine: grass, down to 1.1 at the tip), so that far ones stay lines instead of breaking into dots. Vertex stage, needs leafPixel.
  * wide: how much broader the blades that stay grow while the others dissolve (see `gone`). Sets leafTip: how much of a tip is only there because it was widened.
  */
 const swell = (gone, wide, fine) => {
-  const size = tangentLocal.length().max(1e-6), half = size.mul(attribute('tangent', 'vec4').w).toVar(), least = leafPixel.mul(fine ? smoothstep(0.45, 1, lfN.y).mul(auxN.w.oneMinus().max(0)).mul(-0.5).add(1.2) : 1.2).min(0.02).toVar();
+  const size = tangentLocal.length().max(1e-6), half = size.mul(attribute('tangent', 'vec4').w).toVar(), least = leafPixel.mul(fine ? smoothstep(0.45, 1, lfN.y).mul(auxN.w.oneMinus().max(0)).mul(-0.25).add(1.35) : 1.35).min(0.02).toVar();
   leafTip.assign(half.div(least.max(half).max(1e-6)).oneMinus().mul(smoothstep(0.3, 1, least.div(size.mul(abs(lfN.w)).max(1e-5)))));
   // Reflections hold only some of the plants, with broader leaves in return.
   const more = path.mirrorOn.mul(0.45).add(wide > 1 ? gone.mul(wide - 1) : 0), want = half.mul(more.mul(auxN.w.oneMinus().max(0)).add(1));
@@ -302,7 +304,7 @@ const LAG = 0.42;
 /** How far a leaf yields to a touch: 0 at the foot, `soft` where it is much looser than `half`. */
 export const giveOf = (f, soft, half) => (soft * f) / (f + half);
 export const swayAt = ({ t, p, f, ph, along, size, shelter, give, tip, drag = 0, whip = 0, drift = 0, last = false }) => {
-  const beat = t.mul(size.add(0.2).sqrt().reciprocal().mul(0.6)), c = currentAt(p, t.sub(p.y.mul(LAG)).sub(size.min(2).mul(along).mul(0.5))).mul(shelter);
+  const beat = t.mul(size.add(0.2).max(0.31).sqrt().reciprocal().mul(0.6)), c = currentAt(p, t.sub(p.y.mul(LAG)).sub(size.min(2).mul(along).mul(0.5))).mul(shelter);
   let d = c.mul(f).mul(along.mul(drag).add(1));
   d = d.add(vec3(sin(beat.mul(1.7).add(ph)), sin(beat.mul(2.3).add(ph.mul(1.7))), cos(beat.mul(1.9).add(ph))).mul(tip).mul(shelter));
   if (whip) { const w = along.mul(8.5).sub(t.mul(1.5)).add(ph); d = d.add(vec3(sin(w).mul(0.6), 0, cos(w.mul(0.83))).mul(along.mul(along)).mul(shelter).mul(whip)); }
@@ -329,7 +331,7 @@ export function perchAt(perch, u, t, out) {
     x += px * w; y += py * w; z += pz * w; tx += px * s; ty += py * s; tz += pz * s; nx += n[a][0] * w; ny += n[a][1] * w; nz += n[a][2] * w;
   }
   f = flex[0] + (flex[4] - flex[0]) * u * u;
-  const beat = (t * 0.6) / Math.sqrt(size + 0.2), g = f * (1 + u * drag), flutter = u * u * tip * shelter;
+  const beat = (t * 0.6) / Math.sqrt(Math.max(0.31, size + 0.2)), g = f * (1 + u * drag), flutter = u * u * tip * shelter;
   current(x, y, z, t - y * LAG - Math.min(size, 2) * u * 0.5, U.flow.value, _c);
   const cx = _c[0] * shelter, cy = _c[1] * shelter, cz = _c[2] * shelter;
   const dx = cx * g + Math.sin(beat * 1.7 + ph) * flutter, dz = cz * g + Math.cos(beat * 1.9 + ph) * flutter;
@@ -416,7 +418,7 @@ export function leafMaterial(o) {
   let teeth = null;
   if (comb) { // one blade carries a whole feathery frond: side branches with toothed edges and uneven lengths
     const s = t.div(asp.max(0.02)).mul(comb).sub(au.mul(comb * 0.75)).add(u.greaterThan(0).select(0.5, 0)), row = floor(s), f = fract(s).sub(0.5).abs(), far = fwidth(s).mul(0.8).clamp(0, 1);
-    const h = fract(sin(row.mul(12.99).add(auxN.z.mul(78.2)).add(u.greaterThan(0).select(4.1, 0))).mul(43758.5)), tooth = fract(au.mul(6).add(h));
+    const h0 = fract(sin(row.mul(12.99).add(auxN.z.mul(78.2)).add(u.greaterThan(0).select(4.1, 0))).mul(43758.5)), h = mix(h0, float(0.55), smoothstep(0.35, 0.9, far)), tooth = fract(au.mul(6).add(h));
     const w = tooth.mul(-0.16).add(0.44).mul(au.div(h.mul(0.6).add(0.45)).pow(2).oneMinus().max(0));
     c = mix(c, hex(o.young).mul(1.15), smoothstep(0.45, 1, t).mul(far.mul(-0.5).add(1)).mul(0.45)); // growing tips
     teeth = f.lessThan(mix(w, float(0.5), far)).and(au.lessThan(h.mul(0.6).add(0.45))).or(au.lessThan(t.mul(-0.05).add(0.075)));
@@ -426,6 +428,9 @@ export function leafMaterial(o) {
   const thin = comb ? float(0) : smoothstep(3, 1.2, pixels).mul(stem.oneMinus()).toVar();
   if (fine) c = c.mul(varying(leafTip).mul(smoothstep(0.7, 1, t)).mul(stem.oneMinus()).mul(-0.65).add(1)).mul(thin.mul(-0.15).add(1));
   if (holes) c = mix(mix(c, vec3(0.2, 0.17, 0.045), smoothstep(0.26, 0.37, hole).mul(0.4)), vec3(0.075, 0.038, 0.012), smoothstep(0.37, 0.42, hole).mul(0.9));
+  // Far away the leaves of a plant lose veins, stains and undersides to one tone by age, or every step of the camera and the current would shuffle light and dark.
+  const calm = smoothstep(comb ? 7 : 9, 2, pixels).mul(stem.oneMinus()).toVar();
+  if (!holes) c = mix(c, front.mul(seedN.x.sub(0.5).mul(vary).add(1)).mul(cav.mul(depth * 0.6).add(1 - depth * 0.7)).mul(cav.mul(0.3).add(0.9)), calm.mul(smoothstep(0.1, 0.3, age)).mul(0.85));
   c = c.toVar();
 
   if (sheen) {
@@ -435,11 +440,11 @@ export function leafMaterial(o) {
   // Light through the blade: pigment absorbs along the path, so the thin web between the veins is bright and saturated,
   // midrib, veins, base and old thick leaves are dark.
   const wide = fwidth(u).mul(1.6).clamp(0, 1), peak = max(c.x, max(c.y, c.z)).max(0.004);
-  const thick = mix(exp(au.mul(au).mul(-22)).mul(t.mul(-0.65).add(1)), float(0.24), wide).mul(0.9).add(vein.mul(0.7)).add(t.oneMinus().mul(0.3)).add(age.oneMinus().mul(0.55)).sub(relief.sub(0.4).mul(broad ? 0.35 : 0.15)).add(film.mul(0.15)).max(0.05).toVar();
+  const thick = mix(mix(exp(au.mul(au).mul(-22)).mul(t.mul(-0.65).add(1)), float(0.24), wide).mul(0.9).add(vein.mul(0.7)).add(t.oneMinus().mul(0.3)).add(age.oneMinus().mul(0.55)).sub(relief.sub(0.4).mul(broad ? 0.35 : 0.15)).add(film.mul(0.15)).max(0.05), float(0.65), calm.mul(0.7)).toVar();
   const glow = pow(c.div(peak).mul(vec3(0.95, 1.03, 0.62)).max(0.02), vec3(thick.mul(0.9).add(0.75))).mul(peak).mul(exp(thick.mul(-1.25))).mul(stem.mul(0.85).oneMinus()).mul(max(float(trans), sickly.mul(0.6))).mul(2.7);
   const dry = smoothstep(WATER_Y - 0.02, WATER_Y + 0.04, positionWorld.y);
   const opts = {
-    name: o.name || 'leaf', color: c, translucency: glow, ao: pow(cav, float(0.65)),
+    name: o.name || 'leaf', color: c, translucency: glow, ao: mix(pow(cav, float(0.65)), float(0.8), calm.mul(0.5)),
     roughness: float(rough).add(face.select(0, 0.25)).add(vein.mul(0.1)).add(auxN.z.sub(0.5).mul(0.1)).sub(rim.mul(0.12)), specular: face.select(1, 0.35).mul(mix(float(gloss).mul(rim.mul(1.5).add(1)), float(dryGloss), dry)),
     ...o.extra,
   };
@@ -449,10 +454,10 @@ export function leafMaterial(o) {
     const relieved = N.sub(A.mul(du.div(halfW)).add(cross(N, A).mul(dt.div(sideL))).mul(stem.oneMinus()).mul(blister));
     opts.normal = normalize(sway && drag ? relieved.sub(A.mul(varying(leafTurn))) : relieved);
   }
-  if (!comb) {
+  {
     const clump = normalize(normalize(cameraPosition.sub(positionWorld)).mul(0.8).add(vec3(0, 0.3, 0))).mul(face.select(1, -1)); // tankMaterial turns it back
-    opts.normal = normalize(mix(opts.normal ?? normalize(normalWorldGeometry), clump, thin.mul(0.75)));
-    opts.roughness = mix(opts.roughness, float(0.95), thin); opts.specular = opts.specular.mul(thin.oneMinus());
+    opts.normal = normalize(mix(opts.normal ?? normalize(normalWorldGeometry), clump, comb ? calm.mul(0.75) : thin.mul(0.75)));
+    const dull = max(thin, calm); opts.roughness = mix(opts.roughness, float(0.95), dull); opts.specular = opts.specular.mul(dull.oneMinus());
   }
   if (holes) {
     opts.mask = hole.lessThan(0.46);
@@ -462,7 +467,7 @@ export function leafMaterial(o) {
     const blade = auxN.w.oneMinus().max(0), along = lfN.y.mul(blade), size = tangentLocal.length(), arm = lfN.x.mul(blade).mul(attribute('tangent', 'vec4').w); // arm: from the midrib to here, in blade lengths
     const calm = (a) => smoothstep(0.5, 2, float(a).div(leafPixel)); // a flutter smaller than a pixel would only make it flicker
     const at = (t, last) => {
-      const s = swayAt({ t, last, p: leafRest, f: auxN.x, ph: auxN.z.mul(43).add(seedN.y.mul(6.28)), along, size, shelter: shelterN, give: giveNode(auxN.x, soft, half), tip: along.mul(along).mul(flutter).mul(calm(flutter)), drag, whip: whip ? calm(whip * 0.5).mul(whip) : 0, drift });
+      const s = swayAt({ t, last, p: leafRest, f: broad ? auxN.x : auxN.x.mul(afar().mul(-0.55).add(1)), ph: auxN.z.mul(43).add(seedN.y.mul(6.28)), along, size, shelter: shelterN, give: giveNode(auxN.x, soft, half), tip: along.mul(along).mul(flutter).mul(calm(flutter)), drag, whip: whip ? calm(whip * 0.5).mul(whip) : 0, drift });
       return { turn: s.turn, d: drag ? s.d.add(normalize(normalLocal).mul(arm).mul(size).mul(s.turn)).sub(tangentLocal.mul(arm).mul(s.turn.mul(s.turn).mul(0.5))) : s.d };
     };
     opts.position = Fn(() => {
@@ -491,7 +496,7 @@ export function leafMaterial(o) {
   let kept = lfN.w.lessThan(0).select(smoothstep(turn, turn.add(0.15), gone(varying(leafPixel))).oneMinus(), 1);
   if (see) {
     const against = smoothstep(0, 0.7, normalize(positionWorld.sub(cameraPosition)).y);
-    kept = kept.mul(smoothstep(1.25, 0.2, thick).mul(against.mul(0.45).add(0.65)).mul(rim.mul(0.3).add(1)).mul(stem.oneMinus()).mul(see * 0.3).min(0.3).mul(smoothstep(3, 6, pixels)).oneMinus());
+    kept = kept.mul(smoothstep(1.25, 0.2, thick).mul(against.mul(0.45).add(0.65)).mul(rim.mul(0.3).add(1)).mul(stem.oneMinus()).mul(see * 0.3).min(0.3).mul(smoothstep(8, 16, pixels)).oneMinus());
   }
   const own = floor(vec2(auxN.z.mul(61), seedN.z.mul(83).add(auxN.z.mul(17)))), noise = fract(interleavedGradientNoise(screenCoordinate.xy.add(own)).add(U.frame.mul(0.61803)));
   m.maskNode = m.maskNode.and(path.mirrorOn.greaterThan(0.5).select(kept.greaterThan(0.5), noise.lessThan(kept)));
