@@ -204,7 +204,7 @@ function materials(renderer, dug) {
     } else c = c.mul(exp(below.max(0).mul(-7)).mul(mix(float(0.7), 0.35, m0.y)).add(1));
     c = c.mul(m0.y.oneMinus().mul(under_path).mul(vec3(0.9, 0.75, 0.6)).add(1)); // under the path the pellets are dusted with sand
     // Algae and dirt creep along the glass, in patches, most of it just under the rim and where it stays damp.
-    c = mix(c, FILM.mul(clump.z.mul(0.9).add(0.35)), smoothstep(0.55, 0.72, w.y.mul(0.35).add(clump.y.mul(0.4)).add(exp(abs(below.sub(0.05)).mul(-9)).mul(0.2)).add(deep.mul(0.12))).mul(m0.x.oneMinus()).mul(0.6));
+    c = mix(c, FILM.mul(clump.z.mul(0.9).add(0.35)), smoothstep(0.55, 0.72, w.y.mul(0.35).add(clump.y.mul(0.4)).add(exp(abs(below.sub(0.05)).mul(-9)).mul(0.2)).add(deep.mul(0.12))).mul(m0.x.oneMinus()).mul(layout0.sand ? 0.08 : 0.6)); // nothing feeds algae in clean, open sand
     // Faint settling bands, and a few pale roots that found the glass and followed it.
     const band = cloud.sample(vec2(P2.x.mul(0.045), P2.y.mul(0.62).add(w.x.mul(0.12)))).toVar();
     c = c.mul(mix(vec3(0.74, 0.72, 0.7), vec3(1.2, 1.12, 1.0), smoothstep(0.34, 0.66, band.x)));
@@ -225,7 +225,7 @@ function materials(renderer, dug) {
     const lamp = U.keyColor.mul(vec3(1, 0.96, 0.9)).mul(dot(sampleLampBounce(vec3(P.x, g.z.add(0.3), P.z.sub(N.z.mul(0.5)).sub(N.x.mul(0.5)))), vec3(0.3, 0.4, 0.3)));
     // In the evening the sand behind lies in long shadows, so the face steps back a little too.
     const even = max(smoothstep(1, 11, dot(U.keyColor, vec3(0.3, 0.6, 0.1))).mul(0.45).add(0.55), U.moon.mul(1.5)).toVar();
-    const lit = lamp.mul(layout0.sand && layout0.litter > 20 ? 0.3 : 1).mul(U.gi).mul(face.glow).mul(m0.y.mul(0.88).add(0.12)).mul(mix(exp(below.max(0).mul(-2.2)), 1, U.moon.mul(0.4).add(0.2))).mul(even), rim = exp(below.max(0).mul(-14)).mul(m0.y).toVar();
+    const lit = lamp.mul(layout0.sand && layout0.litter > 20 ? 0.3 : 1).mul(U.gi).mul(face.glow).mul(m0.y.mul(0.88).add(0.12)).mul(mix(exp(below.max(0).mul(-2.2)), 1, U.moon.mul(0.4).add(0.2))).mul(even), rim = exp(below.max(0).mul(-14)).mul(m0.y).mul(layout0.sand ? 0.35 : 1).toVar();
     return tankMaterial({ name: 'section', solid: true, emissive: c.mul(lit).mul(tm.z.mul(0.7).add(0.3)), mask: P2.y.sub(g.z).lessThan(sand.c(P2).w.sub(0.62).max(-0.2).mul(0.09)) /* the top row stands up grain by grain */, color: c, normal: normalize(N.add(across.mul(nn.x)).add(vec3(0, nn.y.add(rim.mul(2.2)), 0))), ao: tm.z.mul(mix(face.room.add(U.moon.mul(0.35)), 1, rim)), roughness: mix(float(0.92), 0.6, deep), specular: mix(float(0.1), 0.35, deep) });
   })();
 
