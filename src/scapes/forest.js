@@ -24,9 +24,9 @@ export default base({
     { id: 'F1', solo: true, pts: [[-20, 9, 24, 3.4], [-4, 9, 17, 3.0], [10, 11, 11, 2.2], [20, 15, 7, 1]] },
   ],
   rocks: [{ id: 'K1', p: [-22, 9, 12], s: [15, 10, 12], r: [20, 0, -10] }, { id: 'K2', p: [50, 8, 13], s: [17, 11, 12], r: [-30, 0, -10] }, { id: 'K3', p: [30, 9, -14], s: [9, 7, 8], r: [10, 0, -10] }, { id: 'K4', p: [-70, 14, 20], s: [14, 9, 11], r: [40, 0, -10] }],
-  rubble: 40, litter: 90, leaves: 1, floaters: 0, frogbit: 0, pearls: 40, woodTint: [0.7, 0.72, 0.6], bark: 1.1, soft: 0.85,
+  rubble: 40, litter: 90, leaves: 1, floaters: 0, frogbit: 0, pearls: 40, woodTint: [0.7, 0.72, 0.6], bark: 1.1, soft: 0.85, flood: 1.1,
   zones: { floaters: [[-118, -42], [-70, -42], [-74, 0], [-118, 6]] },
-  epi: { anub: 0, buce: 0, bolb: 30, fern: 64, fernY: 1.6, fernK: -0.02, wood: 230, stone: 10, tufts: 30, up: -0.3, gap: 0.27, moss: 0.34, sprigs: 11000, anubY: 3 },
+  epi: { anub: 0, buce: 0, bolb: 30, fern: 64, fernY: 1.6, fernK: -0.02, wood: 230, stone: 10, tufts: 30, up: -0.3, gap: 0.27, moss: 0.34, mossFoot: 2.6, sprigs: 11000, anubY: 3 },
   chemistry: { absorb: [0.024, 0.006, 0.02], scatter: 0.0024, haze: [0.15, 0.3, 0.17] },
   look: kelvinLook(-0.05, 1.05, (U) => { U.godray.value = 1.4; U.mist.value = 0.00007; U.halo.value = 0.5; U.backPool.value.setRGB(0.2, 0.22, 0.12); U.backAt.value.set(2.6, 5, 0); U.backReach.value.set(4.6, 4.2, 0); }),
   rig: { lamps: [
@@ -57,7 +57,7 @@ export default base({
     P.fall(world, { count: 22, variants: vs, material: fresh, seed: 28, tilt: 0.3, size: (r) => 0.35 + 0.35 * r(), density: () => 1 });
     // Bird's nest ferns on the trunks above the water, as in every wet forest there
     const nest = plantMaterial({ name: 'nest fern', move: { lean: 0.12, give: 18, most: 0.12 }, wax: 0.5, sat: 0.85, dark: 0x25401f, mid: 0x37592a, light: 0x4e7236, young: 0x6c8a44, old: 0x6a5a30, back: 0x64804a, stem: 0x2a1d14, trans: 0.45, rough: 0.35, vein: 'parallel', veinN: 13, veinAmt: 0.1 });
-    P.perch(world, { count: 6, up: 1, seed: 41, variants: [0, 1, 2].map((i) => E.rosette(r, { leaves: 20 + i * 4, petiole: 0.05, len: 1.05, w: 0.1, prof: 'strap', rise: 1.25, droop: 0.75, ruf: 0.16, creep: 0.03 })), material: nest, size: (r) => 0.5 + 0.45 * r() ** 1.5, accept: (p, n) => p.y > 8.9 && p.y < 11.5 && n.z > 0.2, where: 'dry' });
+    P.perch(world, { count: 6, up: 1, seed: 41, variants: [0, 1, 2].map((i) => E.rosette(r, { leaves: 20 + i * 4, petiole: 0.05, len: 1.05, w: 0.1, prof: 'strap', rise: 1.25, droop: 0.75, ruf: 0.16, creep: 0.03 })), material: nest, size: (r) => 0.5 + 0.45 * r() ** 1.5, accept: (p, n) => p.y > 8.9 && p.y < 11.5 && n.z > 0.2 && Math.abs(p.x - 3) > 1.6 /* not where the lamp burns */, where: 'dry' });
   },
   twigs({ twig, from, out, r, Vector3 }) { // thin bare branches between the trunks, a finer scale beside the thick wood
     const keepIn = (v) => { v.x = Math.max(-11.6, Math.min(11.6, v.x)); v.z = Math.max(-4.25, Math.min(4.25, v.z)); };
