@@ -63,14 +63,14 @@ What the owner asked for, in their order of weight. Tick only after it is on the
 - [ ] Light moods: warm evening, daylight, plant LED, moonlight, with a fine slider
 - [ ] Gentle introduction to warmth, brightness, camera height and full screen
 - [ ] Quality levels that say what they do; phones; a friendly page without WebGPU
-- [ ] The tank keeps its history between visits, with a reset that asks once
+- [x] The tank keeps its history between visits, with a reset that asks once
 - [ ] Several tanks to choose from, the last one opens next time
 - [ ] Rings where a hand touches the water
 - [ ] A plain page for each tank: idea, animals, plants, light, and pictures that can be made again
 
 ## Later
 - [ ] Time tracker and optional cleaning: in the browser only, prompts off until wanted, algae film wiped with slow strokes, automatic cleaning as a choice
-- [ ] Different scapes to switch between, each with its own fish, in warmer and colder moods
+- [x] Different scapes to switch between, each with its own fish, in warmer and colder moods
 - [ ] Re-roll: a new scape grown from a seed, following the same principles
 - [ ] Hands in the tank: plant, pull out, trim, move stones and sand
 - [ ] Own scape from an empty tank, saved and shared as a link

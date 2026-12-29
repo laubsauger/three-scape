@@ -15,7 +15,7 @@
 #tanks [aria-checked=true]>span+span::after{transform:none}
 .choosing #quiet{opacity:1;pointer-events:auto}
 .opening #tanks,.bare #tanks{display:none}
-#tank.hint{animation:hint 3.6s ease-in-out .8s 1}
+#tank.hint{border-radius:50%;animation:hint 3.6s ease-in-out .8s 1}
 @keyframes hint{0%,100%{box-shadow:0 0 0 0 transparent;color:var(--ink)}45%{box-shadow:0 0 26px 3px color-mix(in srgb,var(--glow) 42%,transparent);color:var(--glow)}}
 @keyframes tank{from{transform:scale(1.04)}to{transform:scale(1.11) translateX(-1.5%)}}
 @media(max-aspect-ratio:1/1){.choosing #view{transform:translate(0,-9vh)}#tanks{bottom:calc(74px + var(--b));justify-content:flex-start}}
