@@ -7,6 +7,7 @@ import { WATER_Y } from '../config.js';
 import { pressed, slack, roomOf, roomNode } from './pane.js';
 import { U } from '../core/env.js';
 import { tankMaterial, path } from '../core/material.js';
+import { DYING, FILM, dusty, living, natural, shaded, through as lit } from './natural.js';
 import { bake } from '../core/bake.js';
 import { currentAt } from '../core/medium.js';
 import { touchAt } from '../core/touch.js';
@@ -190,7 +191,10 @@ export function plantMaterial(o) {
   // Far leaflets thinner than a pixel would sparkle: some drop out, the threads they sit on stay.
   const kept = B.w.greaterThanEqual(0).or(B.w.negate().mul(S.w).div(halfPixel(positionWorld)).mul(1.1).greaterThan(B.z.mul(0.9).add(0.1)));
   const ao = A.w.toVar();
+  // A few leaves on their way out, then dust and algae.
+  if (!o.thin) all = mix(mix(all, DYING, isLeaf.and(fract(B.z.mul(63.1).add(S.x.mul(17.3))).greaterThan(0.96)).and(B.x.lessThan(0.6)).select(0.8, 0).mul(natural)), FILM.mul(1.3), dusty(B.x, v).mul(isLeaf.select(n1.mul(0.9).add(0.3), 0)));
   all = mix(vec3(dot(all, vec3(0.25, 0.65, 0.1))), all, o.sat ?? 1.12).max(0.002).mul(vec3(1.06, 1, 0.88)).mul((o.gain ?? 0.8) * 1.25).mul(ao.mul(0.75).add(0.25)).toVar(); // the heart of a plant is dark in any light
+  all = living(shaded(all, ao.oneMinus()), smoothstep(0.6, 1, B.x));
   // A film of water breaks the gloss into wet and dry patches.
   const wet = o.thin ? float(0.4) : o.size ? smoothstep(0.38, 0.68, low.w) : smoothstep(0.35, 0.75, mx_noise_float(positionWorld.mul(o.wetScale || 5).add(7)).mul(0.5).add(0.5));
   const rough = float(o.rough ?? 0.45).mul(mix(1.12, 0.62, wet.add(o.sheen ?? 0).min(1))).mul(o.size ? vein.mul(0.5).add(near.y.mul(0.2 * net)).sub(near.x.mul(0.16 * net)).add(1.04) : 1); // veins are matt, the skin between them shines
@@ -198,6 +202,7 @@ export function plantMaterial(o) {
   const t = float(o.trans ?? 0.4), thickness = float(0.95).sub(au.mul(au).mul(0.6)).add(rib.mul(2.2)).add(vein.mul(o.size ? 1.9 : 1.1)).add(o.size ? near.y.mul(0.55).sub(near.x.mul(0.18)).mul(net) : 0).toVar();
   const hue = all.div(max(all.x, max(all.y, all.z)).add(0.01)).clamp(0.03, 1);
   let through = hue.pow(vec3(thickness.mul(0.9).add(0.3))).mul(exp(thickness.mul(-1.05))).mul(o.size ? vec3(1.3, 1.1, 0.48) : vec3(1.12, 1.05, 0.62)).mul(t).mul(o.size ? 0.78 : 0.62);
+  through = mix(through, lit(all, thickness).mul(t).mul(3.4), natural);
   if (dry) through = through.mul(dry.mul(-0.75).add(1)); // dead tissue lets little light through
   if (o.solid) through = through.mul(mix(1, smoothstep(0.62, 1, au.max(v.mul(v).mul(0.98))), o.solid));
   if (o.rim) { const e = abs(dot(normalize(normalWorldGeometry), normalize(cameraPosition.sub(positionWorld)))).oneMinus(); through = through.mul(e.mul(e).mul(o.rim).add(0.6)); }
@@ -348,7 +353,8 @@ export function coatMaterial(renderer, shells) {
   // From afar the shoots are gone and only cushions are left: their gaps must go dark, or the mat is flat green paint.
   const gap = mix(float(1), smoothstep(0.05, 0.6, mound.x.min(mound.z.mul(0.7).add(0.3))).mul(1.05).add(0.14), smoothstep(0.005, 0.014, size).mul(0.9)).toVar();
   const lively = mix(vec3(dot(mat, vec3(0.25, 0.65, 0.1))), mat, 1.1).max(0.002).mul(gap).mul(vec3(1.03, 1, 0.9));
-  const col = mix(mix(color(0x1c1f10), color(0x303d18), fine.add(0.5).clamp(0, 1)).mul(smoothstep(-0.5, -0.05, edge).mul(-0.6).add(1)), lively, smoothstep(-0.14, 0.08, edge)).toVar();
+  const plain = mix(mix(color(0x1c1f10), color(0x303d18), fine.add(0.5).clamp(0, 1)).mul(smoothstep(-0.5, -0.05, edge).mul(-0.6).add(1)), lively, smoothstep(-0.14, 0.08, edge)).toVar();
+  const col = living(plain, 0.25);
   const ao = A.w.max(feather.mul(0.8)).mul(lift.mul(0.75).add(0.3)).mul(crease.mul(0.55).add(0.45)).mul(gap).min(1);
   const m = tankMaterial({
     name: 'mosscoat', color: col, roughness: mix(float(0.85), float(0.5), lift.min(1)), specular: lift.mul(0.55).min(0.6), ao,
@@ -359,7 +365,7 @@ export function coatMaterial(renderer, shells) {
       return pressed(vec3(q.x, q.y.sub(k.mul(k).mul(0.004)), q.z).add(draught(U.time.mul(PACE), q.x.mul(0.9).add(q.z.mul(0.7))).mul(k.mul(0.0025))), roomNode(positionGeometry).max(0.014)); // on the soil face: in front of the soil, behind the leaves
     })(),
     // Shoot tips scatter light sideways: a soft rim where the cushion turns away from the eye.
-    translucency: col.mul(vec3(1.25, 1.15, 0.5)).mul(s.mul(0.3).add(rim.mul(rim).mul(lift.min(1)).mul(brow.mul(-0.7).add(0.9)))),
+    translucency: col.mul(mix(vec3(1.25, 1.15, 0.5), vec3(1.2, 1.1, 0.85), natural)).mul(s.mul(0.3).add(rim.mul(rim).mul(lift.min(1)).mul(brow.mul(-0.7).add(0.9)))),
     mask: select(s0.lessThan(0.01), film, stays.and(tx.x.mul(mix(clump.mul(0.6).add(0.5), float(1), feather)).greaterThan(s.mul(0.72).add(0.02).add(sparse)))),
   });
   // In shadow maps the mat is one closed sheet a millimetre under its surface: no noise, and no shadow of the moss on itself.
