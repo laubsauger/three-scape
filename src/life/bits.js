@@ -48,7 +48,7 @@ export function createBits(M, base, count) {
       }
       for (let i = M.foods.length - 1; i >= 0; i--) if (M.foods[i].gone || !M.foods[i].live) M.foods.splice(i, 1);
     },
-    /** The dark place under everything that walks: too small for the shadow maps. */
+    /** The dark place under a snail. Corydoras and shrimp have none: their lamp shadow is enough, and this one read as a decal. */
     shades(d, first, walkers) {
       walkers.forEach((a, i) => {
         let o = (first + i) * STRIDE * 4;
@@ -58,10 +58,10 @@ export function createBits(M, base, count) {
         }
         if (a.species === 'cory') { // the fish itself lies a little above the sand, tilted with it
           const y = M.nav.bedTop(a.x, a.z) + 0.012, f = Math.cos(a.yaw), h = Math.sin(a.yaw), t = a.low ? a.pattern : 0; quat(a.yaw, a.slope || 0, 0, flat);
-          for (const v of [a.x - f * a.len * 0.12, y, a.z - h * a.len * 0.12, t > 0.05 ? a.len * 1.15 : 0, ...flat, BIT.shade, t * 0.75, 0.42, 0]) d[o++] = v; return;
+          for (const v of [a.x - f * a.len * 0.12, y, a.z - h * a.len * 0.12, 0, ...flat, BIT.shade, t * 0.75, 0.42, 0]) d[o++] = v; return;
         }
         const snail = a.species === 'snail', t = a.gone ? 0 : snail ? 1 : a.touch ?? 0, up = 0.004 + a.len * 0.012, k = snail ? 0.02 : -0.06, h = a.h, L = a.len * (snail ? 1.25 : 1.05);
-        d[o++] = a.x + a.nx * up + h[0] * k * a.len; d[o++] = a.y + a.ny * up + h[1] * k * a.len; d[o++] = a.z + a.nz * up + h[2] * k * a.len; d[o++] = t > 0.05 && a.attached ? L : 0; for (let j = 0; j < 4; j++) d[o++] = a.q[j];
+        d[o++] = a.x + a.nx * up + h[0] * k * a.len; d[o++] = a.y + a.ny * up + h[1] * k * a.len; d[o++] = a.z + a.nz * up + h[2] * k * a.len; d[o++] = snail && t > 0.05 && a.attached ? L : 0; for (let j = 0; j < 4; j++) d[o++] = a.q[j];
         d[o++] = BIT.shade; d[o++] = t * (snail ? 0.85 : 0.88 - 0.22 * a.clear); d[o++] = snail ? 0.72 : 0.42; d[o] = 0;
       });
     },

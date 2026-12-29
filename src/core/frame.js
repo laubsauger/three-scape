@@ -80,15 +80,15 @@ export function createFrame({ renderer, scene, camera, tier, water, lights, cull
       const dir = W.sub(C).div(dist).toVar();
       const e = waterEntry(C, dir).toVar();
       const tE = max(e.x, max(e.y, e.z)).toVar();
-      const inside = uCamWet.greaterThan(0.5);
+      const above = uSplit.greaterThan(0.5).and(portLine(C, dir).greaterThan(0)).toVar();
+      const inside = uCamWet.greaterThan(0.5).and(above.not()).toVar(); // by pixel: the waterline can run across the lens
       const n = select(e.z.greaterThanEqual(tE), vec3(0, 0, dir.z.sign().negate()), select(e.x.greaterThanEqual(tE), vec3(dir.x.sign().negate(), 0, 0), vec3(0, dir.y.sign().negate(), 0)));
       const start = select(inside, C, C.add(dir.mul(tE))).toVar();
       const rd = select(inside, dir, refract(dir, n, 1 / IOR)).toVar();
       const e2 = waterEntry(start.add(rd.mul(0.001)), rd);
       const len = min(select(inside, dist, dist.sub(tE)), e2.w).max(0).toVar();
-      const above = uSplit.greaterThan(0.5).and(portLine(C, dir).greaterThan(0)).toVar();
       const block = inside.not().and(tE.greaterThan(0)).and(tE.lessThan(e.w)).toVar();
-      const hit = inside.and(above.not()).or(block);
+      const hit = inside.or(block);
       const sum = vec3(0).toVar(), airSum = vec3(0).toVar();
       const j = fract(interleavedGradientNoise(screenCoordinate.xy).add(uFrame.mul(0.61803))).toVar();
       If(hit.and(len.greaterThan(0.01)), () => {
@@ -104,7 +104,7 @@ export function createFrame({ renderer, scene, camera, tier, water, lights, cull
         });
         sum.mulAssign(ds.mul(U.scatter).mul(U.godray).mul(0.36));
       });
-      If(inside.not().or(above), () => {
+      If(inside.not(), () => {
         // Air: from the lamps down to the table, denser where the tank breathes out.
         const inv = vec3(1).div(select(abs(dir).lessThan(1e-6), vec3(1e-6), dir));
         const lo = vec3(-17, TABLE_Y, -8), hi = vec3(17, LAMPS.y - 0.05, 8);
@@ -158,8 +158,8 @@ export function createFrame({ renderer, scene, camera, tier, water, lights, cull
       Loop(9, ({ i }) => {
         const t = float(i).add(j).div(9).toVar();
         const c = uVP.mul(vec4(Q.add(L.mul(t.mul(t).mul(reach))), 1)).toVar(), s = c.xy.div(c.w).mul(vec2(0.5, -0.5)).add(0.5);
-        const gap = c.w.sub(eye(tDepth.sample(s).level(0).x)).toVar();
-        hit.assign(max(hit, step(away.mul(0.0008), gap).mul(smoothstep(reach.mul(1.3), reach.mul(0.5), gap)).mul(t.oneMinus())));
+        const gap = c.w.sub(eye(tDepth.sample(s).level(0).x)).toVar(), rests = step(0.5, tNrm.sample(s).level(0).w); // animals cast true shadows, and the walk would only outline them
+        hit.assign(max(hit, step(away.mul(0.0008), gap).mul(smoothstep(reach.mul(1.3), reach.mul(0.5), gap)).mul(t.oneMinus()).mul(rests)));
       });
       k.mulAssign(hit.mul(ui.contact).mul(smoothstep(-0.35, 0.25, nw.y)).oneMinus());
     });
@@ -227,12 +227,13 @@ export function createFrame({ renderer, scene, camera, tier, water, lights, cull
     const wa = w12.x.mul(w0.y), wb = w0.x.mul(w12.y), wc = w12.x.mul(w12.y), wd = w3.x.mul(w12.y), we = w12.x.mul(w3.y);
     const hsum = H(p12.x, p0.y).mul(wa).add(H(p0.x, p12.y).mul(wb)).add(H(p12.x, p12.y).mul(wc)).add(H(p3.x, p12.y).mul(wd)).add(H(p12.x, p3.y).mul(we)).div(wa.add(wb).add(wc).add(wd).add(we)).max(0);
     const h = toY(squash(hsum)).toVar();
-    const off = h.sub(m1), u = off.div(sd.max(1e-5)).abs(), mx = max(u.x, max(u.y, u.z));
+    // Pulled back towards the smooth picture, not towards the mean of the small texels: that one shows as blocks.
+    const mid = mix(soft, m1, thin).toVar(), off = h.sub(mid), u = off.div(sd.max(1e-5)).abs(), mx = max(u.x, max(u.y, u.z));
     // A tip of grass thinner than a pixel is hit by few of the jittered samples. Where nothing moves, its history is trusted
     // even when the present samples miss it, or it would flicker.
     // What counts is movement against the surroundings, not that of the camera.
     const still = steady.mul(thin).mul(0.82).toVar();
-    h.assign(select(mx.greaterThan(1), mix(m1.add(off.div(mx)), h, still), h));
+    h.assign(select(mx.greaterThan(1), mix(mid.add(off.div(mx)), h, still), h));
     // Ground that was hidden a moment ago: the history there still shows whatever stood in front of it.
       const bare = smoothstep(0.02, 0.05, eyeZ(best.z).sub(tHist.sample(huv).level(0).w.abs()).div(eyeZ(best.z))).toVar();
       // An animal leaves nothing behind: what it covered a frame ago (marked by a negative depth) starts afresh, and so does what it covers now.
