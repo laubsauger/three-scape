@@ -164,7 +164,7 @@ export function buildLife(world) {
     collide(M, dt);
     for (const a of agents) if (a.swims && !a.air && !a.attached && !a.fly) offWalls(M, a, dt);
     if (M.leaves) for (const a of agents) if (a.swims && !a.air && !a.attached && !a.fly) M.leaves.push(a, dt);
-    for (const a of agents) if (a.swims && !a.air && !a.attached) a.y = Math.min(a.y, WATER_Y - 0.02);
+    for (const a of agents) if (a.swims && !a.air && !a.attached) { a.y = Math.min(a.y, WATER_Y - 0.02); if (a.low) a.y = Math.max(a.y, nav.live(a.x, a.z) + 0.03); }
   }
   const HEAVY = { cherry: 0.25, amano: 0.5, oto: 0.45, snail: 0.7 }; // weight on a leaf
   const touching = [], HALF_HEIGHT = { cardinal: 0.13, rummynose: 0.12, ram: 0.21, cory: 0.17, hatchet: 0.22, oto: 0.08, kuhli: 0.05 };

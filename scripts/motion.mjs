@@ -11,7 +11,7 @@ globalThis.self ||= globalThis; const i0 = process.argv.indexOf('--from'), dir =
 const B = await load('brain.js'), { MOTION } = await load('motion.js'), DT = 1 / 60, DEG = 180 / Math.PI;
 const LEN = { cardinal: 0.33, rummynose: 0.42, ram: 0.7, cory: 0.6, hatchet: 0.34 }, CALM = { cardinal: 0.9, rummynose: 1.3, ram: 0.85, cory: 1.6, hatchet: 1 };
 let s0 = 1; const rand = () => { s0 = (s0 * 1664525 + 1013904223) >>> 0; return s0 / 4294967296; };
-const FLOOR = -1.2, nav = { clear: () => 9, clearLow: () => 9, hard: (x, y) => 9, live: () => FLOOR, bedAt: () => -99, grad: (x, y, z, o) => { o[0] = o[2] = 0; o[1] = 1; return o; }, leaf: () => 0 };
+const FLOOR = -1.2, nav = { clear: () => 9, clearLow: () => 9, hard: (x, y) => 9, live: () => -99, bedAt: () => -99, grad: (x, y, z, o) => { o[0] = o[2] = 0; o[1] = 1; return o; }, leaf: () => 0 };
 const M = { t: 0, day: 1, flow: 0, nav, near: () => [], world: {}, detach() {} };
 const fish = (k, n) => { const a = B.makeAgent(M, k, n, n, LEN[k], rand); Object.assign(a, { swims: true, gait: MOTION[k], margin: 0.1, top: 0, yaw: 0, x: 0, y: 0, z: 0, q: [0, 0, 0, 1], speed: 0.5 }); return a; };
 const go = (a, s, each) => { for (let i = 0; i < s * 60; i++) { M.t += DT; if (a.y > 3 || a.y < -30) a.y = 0; a.x = a.z = 0; B.swim(M, a, DT); each?.(i * DT); } };
@@ -47,10 +47,11 @@ for (const k of Object.keys(LEN)) {
   if (even < 0.8 || wander < 0.06 || step > 0.3) { bad++; console.log('           BAD: the glide pulses, runs like a train, or they keep step'); }
 }
 if (B.peck) { // picking at the ground: how it is tilted, and whether it swims while it is
-  let still = 0, n = 0, most = 0, bites = 0, end = 0; for (let i = 0; i < 12; i++) { const a = fish('ram', i); a.y = FLOOR + 0.34; let next = 0, done = false; go(a, 6, (t) => { if (t >= next && !done) { next = t + 1 / 12; done = B.peck(M, a, 0.4, -0.65, () => bites++); if (done) { a.hover = true; a.face = a.yaw; a.ws = 0; a.steep = 0; } } most = Math.max(most, -a.pitch * DEG); if (a.pitch < -0.25 && a.pr < 0) { n++; if (Math.abs(a.speed) < 0.3) still++; } }); end = Math.max(end, Math.abs(a.pitch) * DEG); }
+  M.nav = { ...nav, live: () => FLOOR }; let still = 0, n = 0, most = 0, bites = 0, end = 0; for (let i = 0; i < 12; i++) { const a = fish('ram', i); a.y = FLOOR + 0.34; let next = 0, done = false; go(a, 6, (t) => { if (t >= next && !done) { next = t + 1 / 12; done = B.peck(M, a, 0.4, -0.65, () => bites++); if (done) { a.hover = true; a.face = a.yaw; a.ws = 0; a.steep = 0; } } most = Math.max(most, -a.pitch * DEG); if (a.pitch < -0.25 && a.pr < 0) { n++; if (Math.abs(a.speed) < 0.3) still++; } }); end = Math.max(end, Math.abs(a.pitch) * DEG); }
   console.log(`cichlid at the ground: ${bites} bites of 12, tilt up to ${most.toFixed(0)} deg, tilted without swimming ${((still / Math.max(1, n)) * 100).toFixed(0)}% of that time, ${end.toFixed(1)} deg afterwards`); if (bites < 11 || end > 5 || still / Math.max(1, n) > 0.35) { bad++; console.log('           BAD: picking'); }
 }
 // Jerks: every wish thrown over at random moments. The largest change of velocity and of pitching and turning rate from one frame to the next.
+M.nav = nav; // free water again
 const jerk = (a, s, act, step = () => {}) => {
   const top = { v: 0, p: 0, y: 0, at: "" }; let was = null; for (let i = 0; i < s * 60; i++) { a.x = a.z = 0; act(i * DT, a); const x = a.x, y = a.y, z = a.z, p = a.pitch, h = a.yaw; M.t += DT; B.swim(M, a, DT); step(a); const v = [(a.x - x) / DT, (a.y - y) / DT, (a.z - z) / DT, (a.pitch - p) / DT, B.wrap(a.yaw - h) / DT]; if (was) { const d = Math.hypot(v[0] - was[0], v[1] - was[1], v[2] - was[2]) / a.len; if (d > top.v) { top.v = d; top.at = `${(i * DT).toFixed(1)} s speed ${a.speed.toFixed(1)} y ${a.y.toFixed(2)} dv ${v.slice(0, 3).map((q, j) => (q - was[j]).toFixed(2))} low ${a.low}`; } top.p = Math.max(top.p, Math.abs(v[3] - was[3])); top.y = Math.max(top.y, Math.abs(v[4] - was[4])); } was = v; } return top;
 };

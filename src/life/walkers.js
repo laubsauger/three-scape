@@ -128,6 +128,7 @@ export function moveOto(M, a, dt) {
     }
   }
   a.bend += (clamp(Math.sin(M.t * 0.21 + a.seed * 30) * 0.35, -1, 1) * (a.fly ? 0.2 : 1) - a.bend) * ease(2, dt);
+  a.x = clamp(a.x, -HALF.x, HALF.x); a.z = clamp(a.z, -HALF.z, HALF.z);
   a.phase = (a.phase + a.freq * dt) % 1; a.yr = 0; small(M, a, dt, false); a.pecBeat = a.fly ? 0.3 : 0.08; a.pecOpen += (0.75 - a.pecOpen) * 0.1 * (a.fly ? 0 : 1);
 }
 export function writeCling(a, d, writeFish) { // clinging fish are drawn off their contact point
@@ -255,8 +256,9 @@ const some = (a, [p, q]) => p + a.rand() * (q - p);
 /** Some part of a fish comes near: d how deep it touches (negative: how far off), x y z the way it pushes, v how fast it comes, fin whether it is only the tail fin. */
 export function felt(M, a, f, d, x, y, z, v, fin) {
   if (a.species === 'snail') { if (d > 0) { a.tuck = Math.max(a.tuck, 0.3); a.tuckT = Math.max(a.tuckT || 0, M.t + 2 + a.rand() * 3); } return; } // draws in its feelers and waits
-  if (a.gone || a.state === 'moult' || a.fly?.flick || !a.attached || (f.species === 'oto' && f.attached)) return;
+  if (a.gone || a.state === 'moult' || a.fly?.flick || !a.attached) return;
   const px = a.x - x, pz = a.z - z, calm = M.t < (a.calmT || 0);
+  if (f.species === 'oto' && f.attached) { if (d > 0.015 && !calm) hop(M, a, x, z); return; }
   if (d > -0.02 - v * 0.05 && v > FEEL.fast) { flick(M, a, px, pz, 1); start(f, x, z); } // hit, or about to be: away at once
   else if (d > (fin ? FEEL.brush : 0.012) && !calm) hop(M, a, x, z);
   else if (!calm && v > 0.06 && M.t > (a.asideT || 0) + 0.8) { // something slow comes up: the feelers go up, and it steps out of the way

@@ -1,6 +1,7 @@
 // Everybody has a body: a row of flattened balls along the spine as it is drawn, with its bend and its beat. Nobody swims through anybody.
 import { FISH, S } from './species.js';
 import { PIVOT } from './fishmesh.js';
+import { HALF } from '../config.js';
 import { clamp } from './brain.js';
 import { spineAt, RIDE } from './loach.js';
 import { felt } from './walkers.js';
@@ -65,18 +66,18 @@ export function collide(M, dt) {
   const k = 1 - Math.exp(-dt * 34);
   // Who stands on something is moved along it, never off it.
   const shift = (f, x, y, z, m) => {
-    if (!f.attached || f.swims) { f.x += x * m; f.z += z * m; if (!f.low) f.y += y * m; return; }
+    if (!f.attached) { f.x += x * m; f.z += z * m; if (!f.low) f.y += y * m; return; }
     const n = x * f.nx + y * f.ny + z * f.nz; x -= f.nx * n; y -= f.ny * n; z -= f.nz * n; const l = Math.hypot(x, y, z); if (l < 0.25) { const s = f.hand; x = (f.ny * f.h[2] - f.nz * f.h[1]) * s; y = (f.nz * f.h[0] - f.nx * f.h[2]) * s; z = (f.nx * f.h[1] - f.ny * f.h[0]) * s; } else { x /= l; y /= l; z /= l; }
-    const on = x * f.h[0] + y * f.h[1] + z * f.h[2]; if (on < -0.3) f.bump = M.t; const w = f.leafOn; if (w) { w.u = clamp(w.u + (on * w.dir * m) / (w.p.long || 1), 0.04, 0.96); return; } f.x += x * m; f.y += y * m; f.z += z * m;
+    const on = x * f.h[0] + y * f.h[1] + z * f.h[2]; if (on < -0.3) f.bump = M.t; const w = f.leafOn; if (w) { w.u = clamp(w.u + ((Math.abs(on) < 0.4 ? 0.4 * (on < 0 ? -1 : 1) : on) * w.dir * m) / (w.p.long || 1), 0.04, 0.96); return; } f.x += x * m; f.y += y * m; f.z += z * m; { const e = f.node?.kind === 'glass' ? 0 : 0.08; f.x = clamp(f.x, e - HALF.x, HALF.x - e); f.z = clamp(f.z, e - HALF.z, HALF.z - e); } // not through the pane beside it
   };
   const stands = (a) => a.attached && !a.swims, rank = (a) => (a.trail || (a.species === 'oto' && a.attached) ? 3 : a.species === 'snail' ? 2 : stands(a) ? 1 : 0); // the higher does not give way to the lower
   const part = (a, b, again, mixed) => {
     const c = mixed ? contact(a, b, tailed(a) ? N + 1 : N, tailed(b) ? N + 1 : N, NEAR) : contact(a, b), skin = 0.022;
     if (mixed && c.d > -NEAR) { const f = tailed(a) ? a : b, w = f === a ? b : a, s = f === a ? -1 : 1, i = f === a ? c.i : c.j, X = c.x * s, Y = c.y * s, Z = c.z * s, v = moving(f, i, tmp); felt(M, w, f, c.d, X, Y, Z, Math.max(v[0] * X + v[1] * Y + v[2] * Z, 0.6 * Math.hypot(v[0], v[1], v[2])), i === FIN); }
     if (c.d < -skin) return;
-    const ra = rank(a), rb = rank(b), ma = ra === 3 || ra > rb ? 0 : b.len ** 2, mb = rb === 3 || rb > ra ? 0 : a.len ** 2, sum = ma + mb; if (!sum) return; const wa = !!a.low === !!b.low || !ma || !mb ? ma / sum : a.low ? 0.15 : 0.85; // one that lies on the ground cannot give way downwards
+    const ra = rank(a), rb = rank(b), both = ra === 3 && rb === 3 && !a.trail && !b.trail, ma = !both && (ra === 3 || ra > rb) ? 0 : b.len ** 2, mb = !both && (rb === 3 || rb > ra) ? 0 : a.len ** 2, sum = ma + mb; if (!sum) return; const wa = !!a.low === !!b.low || !ma || !mb ? ma / sum : a.low ? 0.15 : 0.85; // one that lies on the ground cannot give way downwards
     const d = c.d; let { x, y, z } = c, need = 1; if (a.low || b.low) { y = a.low && b.low ? 0 : y; const l = Math.hypot(x, y, z); if (l < 0.2) { x = a.axes[6]; z = a.axes[8]; } else { x /= l; y /= l; z /= l; need = 1 / Math.max(l, 0.4); } } // on the ground they part sideways, and that takes a longer way
-    const m = Math.min(Math.max(d, 0) * 0.85 * need + skin * k * 0.5 * Math.min(1, (d + skin) / skin), 1.8 * dt);
+    const m = Math.min(Math.max(d, 0) * 0.85 * need + skin * k * 0.5 * Math.min(1, (d + skin) / skin), (both ? 0.25 : 1.8) * dt); // two otos on one spot slide apart slowly
     for (const [f, w, s] of [[a, wa, 1], [b, 1 - wa, -1]]) { if (!w) continue; shift(f, x * s, y * s, z * s, m * w); if (!again && !f.anim && !f.attached) f.yr += clamp((-f.axes[2] * x + f.axes[0] * z) * s, -1, 1) * w * dt * 9; } // and turns away from it
     if (!again && d > 0 && a.low && b.low) { pose(a); pose(b); part(a, b, true); }
   };
@@ -90,7 +91,7 @@ export function offWalls(M, a, dt) {
   const w = (a.wall ||= [0, 0, 0]), skin = 0.02 + a.len * 0.035, L = a.len; if (a.state === 'tend' || (a.steep && a.pk) || a.free > M.t || (!w[0] && !w[2] && M.nav.hard(a.x, a.y, a.z) > L * 0.75)) return; pose(a); const B = a.balls; let top = 0, at = -1;
   for (const i of [0, 2, 4, 5]) { const d = SHAPE[a.species][i].h * L * 0.75 + skin - M.nav.hard(B[i * 3], B[i * 3 + 1], B[i * 3 + 2]); if (d > top) { top = d; at = i; } }
   if (at >= 0) M.nav.grad(B[at * 3], B[at * 3 + 1], B[at * 3 + 2], tmp, M.nav.hard); const v = at < 0 ? 0 : Math.min(top * 14, 1.8), k = 1 - Math.exp(-dt * 14);
-  for (let i = 0; i < 3; i++) w[i] += (v ? (a.low && i === 1 ? 0 : tmp[i] * v) - w[i] : -w[i]) * k; if (!v && Math.abs(w[0]) + Math.abs(w[1]) + Math.abs(w[2]) < 1e-3) w[0] = w[1] = w[2] = 0; a.x += w[0] * dt; a.y += w[1] * dt; a.z += w[2] * dt;
+  for (let i = 0; i < 3; i++) w[i] += (v ? (a.low && i === 1 ? Math.max(0, tmp[i] * v) : tmp[i] * v) - w[i] : -w[i]) * k; if (!v && Math.abs(w[0]) + Math.abs(w[1]) + Math.abs(w[2]) < 1e-3) w[0] = w[1] = w[2] = 0; a.x += w[0] * dt; a.y += w[1] * dt; a.z += w[2] * dt;
   if (at >= 0 && at < 3) { const into = Math.cos(a.yaw) * tmp[0] + Math.sin(a.yaw) * tmp[2]; if (into < -0.3) a.speed *= Math.exp(-dt * 9 * -into); } // slows down head-on
   if (at >= 0) a.yr += clamp((-Math.sin(a.yaw) * tmp[0] + Math.cos(a.yaw) * tmp[2]) * (at < 3 ? 1 : -1), -1, 1) * Math.min(1, top * 8) * dt * 8;
 }
