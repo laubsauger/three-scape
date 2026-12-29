@@ -208,7 +208,11 @@ export function createFrame({ renderer, scene, camera, tier, water, lights, cull
     const h = toY(squash(hsum)).toVar();
     const off = h.sub(m1), u = off.div(sd.max(1e-5)).abs(), mx = max(u.x, max(u.y, u.z));
     h.assign(select(mx.greaterThan(1), m1.add(off.div(mx)), h));
-    const speed = length(v.mul(uSize)).mul(0.5);
+    // Ground that was hidden a moment ago: the history there still shows whatever stood in front of it.
+      const eyeZ = (z) => near.mul(far).div(far.sub(far.sub(near).mul(z)));
+      const bare = smoothstep(0.02, 0.05, eyeZ(best.z).sub(tHist.sample(huv).level(0).w).div(eyeZ(best.z))).toVar();
+      h.assign(mix(h, m1, bare));
+      const speed = length(v.mul(uSize)).mul(0.5);
     const inb = huv.greaterThan(0).all().and(huv.lessThan(1).all()).and(uReset.lessThan(0.5));
     const a = select(inb, mix(float(0.10), float(0.24), saturate(speed.div(24))).mul(near1.mul(0.92).add(0.08)), 1);
     cur.assign(select(inb, cur, load(screenUV.sub(uJit.mul(px)))));
@@ -259,7 +263,7 @@ export function createFrame({ renderer, scene, camera, tier, water, lights, cull
       const t = agxToneMapping(c.mul(ui.balance), ui.exposure).toVar();
       // Gentle contrast and saturation: AgX alone is flat.
       const l = luminance(t);
-      t.assign(mix(vec3(l).mul(mix(vec3(1), vec3(0.8, 0.98, 1.22), ui.night)), t, mix(float(1.22), 0.68, ui.night)));
+      t.assign(mix(vec3(l).mul(mix(vec3(1), vec3(1.04, 1, 0.94), ui.night)), t, mix(float(1.22), 1.12, ui.night)));
       t.assign(mix(t, t.mul(t).mul(float(3).sub(t.mul(2))), 0.42).max(0));
       // On an HDR screen the brightest light leaves paper white behind, up to about twice as bright.
       t.mulAssign(mix(float(1), luminance(c).mul(ui.exposure).mul(0.55).clamp(1, 2.4), ui.headroom.mul(smoothstep(0.6, 0.95, l))));

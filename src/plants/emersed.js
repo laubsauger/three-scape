@@ -5,7 +5,7 @@ import { U } from '../core/env.js';
 import { HALF, WATER_Y } from '../config.js';
 import { rng, fbm3 } from '../core/noise.js';
 import { tankMaterial } from '../core/material.js';
-import { Geo, dome, splitAt, spine, blade, tube, add, norm, cross, dot, mixv } from './em_geo.js';
+import { Geo, wander, dome, splitAt, spine, blade, tube, add, norm, cross, dot, mixv } from './em_geo.js';
 import { plantMaterial, coatMaterial, swayed, felt, calm } from './em_mat.js';
 import * as M from './em_moss.js';
 import * as P from './em_plants.js';
@@ -56,6 +56,8 @@ export async function buildEmersed(world) {
   // Two calm lawns of moss on the bank: nothing taller grows there, so the leading plants stand free.
   const lawn = (p) => p[1] < 8.6 && [[-8.75, -0.75, 0.62], [-6.5, -1.95, 0.55], [-10.2, -2.2, 0.5]].some(([x, z, R]) => Math.hypot(p[0] - x, p[2] - z) < R);
   const all = new Near(0.3); for (const q of hard) all.add(q); for (const q of soil) all.add(q);
+  // Feet of plants: a film of moss grows around each and the ground darkens there.
+  const feet = new Near(0.5), footAt = (p) => { let f = 0; for (const [o, d] of feet.around(p, 0.45)) f = Math.max(f, 1 - d / o.R); return f; };
   const seep = layout.seep.map((q) => world.cm(q));
   const seepDist = (p) => { let d = 9; for (let i = 0; i < seep.length - 1; i++) for (let t = 0; t <= 1; t += 0.2) { const q = mixv(seep[i], seep[i + 1], t); d = Math.min(d, Math.hypot(p[0] - q[0], p[2] - q[2])); } return d; };
   /** Depth of the moss coat, below 0 where the surface stays bare. */
@@ -70,7 +72,8 @@ export async function buildEmersed(world) {
     else if (id[0] === 'W') { c = ramp(0, 0.65, up + f * 0.7 + rag * 1.3) * ramp(12.8, 10.8, y); H = 0.1; }
     else { const rib = fbm3(x * 2.1, y * 2.1, z * 2.1 + 9, 3); c = ramp(0, 0.5, up + f * 0.3 + rag * 0.4 - Math.max(0, rib - 0.2) * 2.6) * ramp(6.4, 6.6, y); H = 0.1; if (seepDist(p) < 0.1) c = 0; }
     // A 3 to 6 mm mat that swells to about 2 cm only in the heart of a patch.
-    return -0.045 + 0.085 * ramp(0, 0.4, c) + H * c * c * ramp(-0.25, 0.3, fbm3(x * 1.3, y * 1.3 + 40, z * 1.3, 3));
+    const foot = footAt(p), film = foot > 0 ? -0.03 + 0.1 * ramp(0, 0.55, foot + rag * 0.3) : -1;
+    return Math.max(film, -0.045 + 0.085 * ramp(0, 0.4, c) + H * c * c * ramp(-0.25, 0.3, fbm3(x * 1.3, y * 1.3 + 40, z * 1.3, 3)));
   };
   // ---- The panes behind the land, where plants spill over the edge and down inside the glass ----
   // How far behind the glass the soil face lies, read off the drawn hardscape so that its shape is free to change.
@@ -127,7 +130,7 @@ export async function buildEmersed(world) {
     return { m: m4.clone(), p, scale, seed: seed || [r(), drift, r(), scale] };
   };
   const drops = [], cost = {};
-  const put = (geos, mat, items, { where = 'dry', shadow = true, dew = 0, occ = null } = {}) => {
+  const put = (geos, mat, items, { where = 'dry', shadow = true, dew = 0, occ = null, foot = occ ? Math.min(0.34, occ.r * 0.55) : 0 } = {}) => {
     geos.forEach((g, i) => {
       const mine = items.filter((_, k) => k % geos.length === i);
       if (!mine.length) return;
@@ -148,6 +151,7 @@ export async function buildEmersed(world) {
       }
     });
     if (occ) for (const q of items) world.occ.splat(q.p[0], q.p[1] + occ.h * q.scale, q.p[2], occ.r * q.scale, occ.a, occ.c);
+    if (foot) for (const q of items) { const R = Math.min(0.42, foot * (0.5 + 0.6 * q.scale)); feet.add({ p: q.p, R }); world.occ.splat(...q.p, R * 0.8, 0.3, [0.035, 0.05, 0.015]); }
     return items;
   };
   const GREEN = [0.06, 0.13, 0.03];
@@ -195,24 +199,6 @@ export async function buildEmersed(world) {
   }
   const buried = (p, n, id) => id !== 'rim' && (Math.abs(p[0]) > HALF.x - 0.02 || Math.abs(p[2]) > HALF.z - 0.02
     || (id !== 'land' && ground.isLand(p[0], p[2]) && p[1] < ground.land(p[0], p[2]) - 0.1) || world.solid(p[0] + n[0] * 0.4, p[1] + n[1] * 0.4, p[2] + n[2] * 0.4) < 0.03);
-  const coat = await M.mossCoat(sources, depth, buried, Math.round(17500 * (0.4 + 0.6 * D)), species);
-  const shells = 5, coatMat = coatMaterial(world.renderer, shells), flat = new Matrix4();
-  const coats = splitAt(coat, WATER_Y + 0.06).map((g, i) => [g, i ? 'both' : 'dry']);
-  for (const [g, where] of coats) world.place(world.instances(g, coatMat, [flat], [[0, 0, 0, 0]]), where, { mirror: false });
-  // Every other shell is drawn near the camera only.
-  for (const [half, where] of coats) for (const odd of [0, 1]) {
-    const g = half.clone(); if (odd) g.userData = { short: [0, 0, 0], shortAt: 0.005 };
-    const at = Array.from({ length: shells }, (_, i) => i + 1).filter((i) => i % 2 === odd);
-    world.place(world.instances(g, coatMat, at.map(() => flat), at.map((i) => [i / shells, 0, 0, 0])), where, { mirror: false, shadow: false });
-  }
-  tris += (coat.index.count / 3) * (shells + 1);
-  const { points: turfAt, area: coatArea } = M.onCoat(coat, Math.round(3000 * D), r), grown = turfAt.filter((q) => q.t > 0.8 && q.p[1] > WATER_Y);
-  // Hair-cap tufts in drifts break the outline; low turf fills between.
-  const tall = [], low = [];
-  for (const q of grown) { const k = q.kind + (r() - 0.5) * 0.12; if (k > 0.58) tall.push(q); else if (k > 0.4) low.push(q); }
-  put([M.haircap(r, { tall: 0.08 }), M.haircap(r, { tall: 0.13 }), M.haircap(r, { tall: 0.19, stems: 8 }), M.haircap(r, { tall: 0.1, stems: 14, R: 0.1 })], mossMat, tall.map((q) => item(q, 0.75 + r() * 0.5, { up: 0.45, sink: 0.005 })), { dew: 0.35, shadow: false });
-  put([M.turf(r), M.turf(r, { shoots: 28 }), M.turf(r, { shoots: 20, tall: 1.5 })], mossMat, low.filter((_, i) => i % 3).map((q) => item(q, 0.75 + r() * 0.55, { up: 0.1, sink: 0.005 })), { dew: 0.35, shadow: false });
-  turfAt.forEach((q, i) => { if (i % 2) world.occ.splat(...q.p, 0.13, 0.22, GREEN); });
   // Accent cushions, in colonies, and fern moss where the coat frays.
   const cs = cushions.map(() => []);
   for (const q of cand) {
@@ -225,15 +211,15 @@ export async function buildEmersed(world) {
     taken.add({ p: q.p, r: 0.72 * R * s * thin }); const it = item({ ...q, p: add(q.p, q.n, Math.max(0, q.t) * 0.6) }, s, { up: 0.15, sink: 0.03 }); cs[i].push(it); cu.push(it);
   }
   for (const q of cand) {
-    if (q.t < -0.005 || q.t > 0.075 || r() < 0.35 || q.n[1] > 0.75 || fe.length + dr.length > 135 * D) continue;
+    if (q.t < -0.005 || q.t > 0.075 || r() < 0.35 || q.n[1] > 0.75 || fe.length + dr.length > 95 * D) continue;
     const limb = q.id.startsWith('W2') || q.id === 'W3', s = (limb ? 0.6 : 0.85) * (q.id === 'land' && q.e > 0.35 ? 1.3 : 1) + r() * 0.4;
     if (!taken.free(q.p, 0.092 * s * thin)) continue;
     taken.add({ p: q.p, r: 0.092 * s * thin });
     const edge = (q.id === 'land' && q.e < 0.2) || q.n[1] < 0.5;
     if (edge) dr.push(item(q, s, { up: 0, face: norm([r() * 0.8 - 0.4, -1, r() * 0.8 - 0.4]) })); else fe.push(item(q, s, { up: 0 }));
   }
-  cs.forEach((l, i) => put([cushions[i].g], mossMat, l, { dew: 4 }));
-  put(ferny, fernMossMat, fe, { dew: 0.8, shadow: false });
+  cs.forEach((l, i) => put([cushions[i].g], mossMat, l, { dew: 4, foot: cushions[i].R * 1.25 }));
+  put(ferny, fernMossMat, fe, { dew: 0.8, shadow: false, foot: 0.16 });
   put(drape, fernMossMat, dr, { dew: 1, shadow: false });
   for (const q of [...cu, ...fe]) if (r() < 0.5) world.occ.splat(...q.p, 0.14, 0.25, GREEN);
 
@@ -249,7 +235,7 @@ export async function buildEmersed(world) {
   { dew: 40, occ: { h: 0.6, r: 1.1, a: 0.08, c: GREEN } });
   const spleen = [P.fern(r, { fronds: few(13), len: 0.95, pairs: 17, width: 0.13, pinW: 0.025, droop: 1.2, croziers: 2, rise: 1.0, ny: 2, nx: 1 }), P.fern(r, { fronds: few(9), len: 0.8, pairs: 15, width: 0.12, pinW: 0.024, droop: 1.5, croziers: 1, rise: 0.8, ny: 2, nx: 1 })];
   put(spleen, smallFern, [
-    ...[[-5.6, -2.5], [-11.5, 0.1], [-9.3, -1.75], [-5.0, -2.5], [-11.3, -3.9], [-8.0, -4.1]].map(([x, z]) => item(land(x, z), 0.7 + r() * 0.6, { up: 0.6 })),
+    ...[[-5.2, -2.5], [-11.5, 0.1], [-11.3, -3.9], [-8.0, -4.1]].map(([x, z]) => item(land(x, z), 0.7 + r() * 0.6, { up: 0.6 })),
     ...[[-7.2, 9.3, -2.2], [-5.4, 8.9, -1.9], [-4.4, 8.3, -2.2], [-6.3, 9.5, -1.6], [-3.4, 7.8, -1.4], [-9.0, 10.4, -2.6], [-8.2, 10.6, -3.0], [-10.6, 9.6, -2.0]].map((q) => item(spot(...q, ['W'], 0.35), 0.4 + r() * 0.4, { up: 0.5 })),
     ...[[-10.4, 10, -3.6], [-9.7, 9.8, -3.4]].map((q) => item(spot(...q, ['R6'], 0.1), 0.6 + r() * 0.3, { up: 0.5 })),
     item(spot(1.6, 8.8, -2.2, ['W3'], 0), 0.5, { up: 0.6 }),
@@ -289,11 +275,11 @@ export async function buildEmersed(world) {
     }), rad, rad * 0.6, { sides: 5, rnd: r(), ...o });
   };
   const penny = [], pUsed = new Near(0.3);
-  for (let k = 0; k < 9 * D; k++) {
-    const x = -11.7 + r() * 2.2, q = land(x, -0.35 * (x + 8) * 0.5 - 0.35 + (r() - 0.5) * 0.9);
+  for (let k = 0; k < 6 * D; k++) {
+    const x = -11.6 + r() * 1.5, q = land(x, -0.35 * (x + 8) * 0.5 - 0.35 + (r() - 0.5) * 0.9);
     const path = creep(q, [r() - 0.5, 0, r() * 0.8 - 0.1], 11, 0.17, { used: pUsed, ok: (o) => o.p[1] < 7.6 && !lawn(o.p) && o.n[1] > 0.2 && o.id[0] !== 'W' });
     runner(stems, path, 0.009, 0.05, { age: 0.6 });
-    path.forEach((o, i) => { const s = (0.35 + 0.65 * (1 - i / path.length)) * (0.5 + r() * r() * 1.1); penny.push(item({ ...o, p: add(o.p, o.n, Math.max(0, o.t) * 0.6) }, s, { up: 0.75 })); });
+    path.forEach((o, i) => { const s = (0.35 + 0.65 * (1 - i / path.length)) * (0.7 + r() * r() * 1.1); penny.push(item({ ...o, p: add(o.p, o.n, Math.max(0, o.t) * 0.6) }, s, { up: 0.75 })); });
   }
   // Some runners leave the bank and float: short stalks, leaves lying close to the surface.
   const afloat = [];
@@ -304,30 +290,30 @@ export async function buildEmersed(world) {
     runner(wetStems, path, 0.008, 0, { age: 0.6 });
   }
   put([P.pennywort(r, { h: 0.12, R: 0.17 }), P.pennywort(r, { h: 0.2, R: 0.16 }), P.pennywort(r, { h: 0.38, R: 0.16 })], hydroMat, afloat, { where: 'both', dew: 2 });
-  put([P.pennywort(r, { h: 0.55 }), P.pennywort(r, { h: 0.75, R: 0.19 }), P.pennywort(r, { h: 0.4, R: 0.15 }), P.pennywort(r, { h: 0.95, R: 0.18 }), P.pennywort(r, { h: 0.3, R: 0.13 })], hydroMat, penny, { dew: 2.5 });
+  put([P.pennywort(r, { h: 0.55 }), P.pennywort(r, { h: 0.75, R: 0.19 }), P.pennywort(r, { h: 0.4, R: 0.15 }), P.pennywort(r, { h: 0.95, R: 0.18 }), P.pennywort(r, { h: 0.3, R: 0.13 })], hydroMat, penny, { dew: 2.5, foot: 0.1 });
   for (const q of penny) if (r() < 0.4) world.occ.splat(q.p[0], q.p[1] + 0.35, q.p[2], 0.3, 0.12, [0.1, 0.24, 0.05]);
 
-  const buceMat = plantMaterial({ name: 'buce', wax: 0.3, gain: 0.66, dark: 0x293d22, mid: 0x3b552e, light: 0x577039, young: 0x7a6a3c, old: 0x4a4a22, back: 0x6a7f58, stem: 0x6b4a38, trans: 0.3, rough: 0.42, gloss: 0.7, vein: 'pinnate', veinN: 8, veinAmt: 0.22, relief: 0.16, parts: { 2: 0xd9c9c0, 3: 0xe6d9a0 }, wetScale: 7 });
+  const buceMat = plantMaterial({ name: 'buce', wax: 0.1, gain: 0.5, dark: 0x293d22, mid: 0x3b552e, light: 0x577039, young: 0x7a6a3c, old: 0x4a4a22, back: 0x6a7f58, stem: 0x6b4a38, trans: 0.3, rough: 0.52, gloss: 0.4, vein: 'pinnate', veinN: 8, veinAmt: 0.22, relief: 0.3, parts: { 2: 0xd9c9c0, 3: 0xe6d9a0 }, wetScale: 7 });
   const buce = [P.rosette(r, { leaves: 13, petiole: 0.2, len: 0.42, w: 0.072, ruf: 0.2, rufN: 3, ny: 12, nx: 4, flower: 1 }), P.rosette(r, { leaves: 11, petiole: 0.17, len: 0.36, w: 0.085, ruf: 0.18, ny: 11, nx: 4, prof: 'ovate' })];
   put(buce, buceMat, [
-    ...[[-9.4, 7, 0.4], [-9.0, 6.9, 0.7], [-8.6, 7, 0.2], [-10.3, 7, 0.9], [-10.6, 6.9, 1.2], [-6.4, 7.3, -0.8], [-6.0, 7.2, -0.6], [-5.6, 7.2, -1.2], [-7.0, 7.1, -1.0], [-4.3, 7, -3.0], [-9.9, 7, 0.6], [-6.7, 7.3, -1.4]].map((q) => item(spot(...q, ['R'], 0.1), 0.6 + r() * 0.6, { up: 0.45 })),
+    ...[[-9.2, 7, 0.4], [-8.9, 6.9, 0.65], [-8.7, 7, 0.2], [-6.3, 7.3, -0.8], [-6.0, 7.2, -0.6], [-5.8, 7.2, -1.0], [-4.3, 7, -3.0]].map((q) => item(spot(...q, ['R'], 0.1), 0.75 + r() * 0.65, { up: 0.45 })),
     ...[[-7.9, -0.55], [-6.6, -1.35], [-10.8, 0.45]].map(([x, z]) => item(land(x, z), 0.8 + r() * 0.4, { up: 0.6 })),
   ], { dew: 9, occ: { h: 0.12, r: 0.35, a: 0.2, c: [0.03, 0.07, 0.03] } });
 
-  const begoniaMat = plantMaterial({ name: 'begonia', wax: 0.3, dark: 0x23402a, mid: 0x34583a, light: 0x4d7448, young: 0x8a5a48, old: 0x6a5a2c, back: 0x8a3236, backMix: 0.1, stem: 0x9a4a3c, trans: 0.6, rough: 0.34, vein: 'pinnate', veinN: 5, veinSlant: 1.1, veinTint: 0x2a3c22, veinAmt: 0.6, relief: 0.8,
-    paint: (col, c) => { const band = smoothstep(0.22, 0.42, c.au.add(c.n1.mul(0.16))).mul(smoothstep(0.86, 0.6, c.au.add(c.n1.mul(0.1)))); return mix(mix(col, color(0x9db5a0), band.mul(0.62)), color(0x7a3034), smoothstep(0.9, 1, c.au).mul(0.6)); } });
-  put([P.rosette(r, { leaves: 9, petiole: 0.55, len: 0.72, w: 0.24, prof: 'heart', asym: 0.68, ruf: 0.12, rufN: 3, fold: 0.12, back: 0.16, rise: 1.3, stem: 0.017, droop: 0.9, nx: 6 })], begoniaMat,
+  const begoniaMat = plantMaterial({ name: 'begonia', wax: 0.12, gain: 0.66, dark: 0x23402a, mid: 0x34583a, light: 0x4d7448, young: 0x8a5a48, old: 0x6a5a2c, back: 0x8a3236, backMix: 0.1, stem: 0x9a4a3c, trans: 0.6, rough: 0.46, gloss: 0.5, vein: 'pinnate', veinN: 5, veinSlant: 1.1, veinTint: 0x2a3c22, veinAmt: 0.6, relief: 0.8,
+    paint: (col, c) => { const band = smoothstep(0.22, 0.42, c.au.add(c.n1.mul(0.16))).mul(smoothstep(0.86, 0.6, c.au.add(c.n1.mul(0.1)))); return mix(mix(col, color(0x86a186), band.mul(0.45)), color(0x7a3034), smoothstep(0.9, 1, c.au).mul(0.6)); } });
+  put([P.rosette(r, { leaves: 9, petiole: 0.55, len: 0.72, w: 0.24, prof: 'heart', asym: 0.68, ruf: 0.14, rufN: 3, fold: 0.26, back: 0.16, rise: 1.3, stem: 0.017, droop: 0.9, nx: 6 })], begoniaMat,
     [[-8.0, -1.0, 0.95], [-9.75, -0.05, 0.6]].map(([x, z, s]) => item(land(x, z), s, { up: 0.75 })), { dew: 16, occ: { h: 0.5, r: 0.6, a: 0.25, c: [0.05, 0.07, 0.04] } });
 
   // The leading plant of the bank: a few large heart-shaped leaves above everything else.
   const leadMat = plantMaterial({ name: 'anthurium', dark: 0x1c3a1c, mid: 0x2b5226, light: 0x3f6b30, young: 0x8a9a4a, old: 0x7a7034, back: 0x6f9458, stem: 0x6f8a48, trans: 0.62, rough: 0.34, gloss: 0.8, wax: 0.35, quilt: 0.8, ribW: 0.03, veinW: 0.05, vein: 'pinnate', veinN: 8, veinSlant: 1.3, veinTint: 0x86a562, veinAmt: 0.5, relief: 1.3, mottle: 3 });
-  const lead = (o) => P.rosette(r, { leaves: 7, petiole: 0.85, len: 1.12, w: 0.37, prof: 'cordate', lobe: 0.8, nx: 8, ny: 16, rise: 1.5, droop: 0.95, back: 0.14, fold: 0.1, dish: 0.08, ruf: 0.07, rufN: 3, stem: 0.022, flex: 0.06, ...o });
+  const lead = (o) => P.rosette(r, { leaves: 7, petiole: 0.85, len: 1.12, w: 0.37, prof: 'cordate', lobe: 0.8, nx: 8, ny: 16, rise: 1.5, droop: 0.95, back: 0.14, fold: 0.24, dish: 0.12, ruf: 0.1, rufN: 3, stem: 0.022, flex: 0.06, ...o });
   put([lead(), lead({ leaves: 5, len: 0.9, w: 0.3 })], leadMat, [[-10.75, -0.45, 1.2], [-5.9, -2.2, 0.85], [-11.35, -1.75, 0.8]].map(([x, z, s]) => item(land(x, z), s, { up: 0.85 })), { dew: 20, occ: { h: 0.6, r: 0.8, a: 0.22, c: GREEN } });
 
   const selMat = plantMaterial({ name: 'selaginella', dark: 0x2f6440, mid: 0x3f8048, light: 0x64a052, young: 0xa4c878, old: 0x7a7a34, back: 0x7fa878, backMix: 0.4, stem: 0x7a5a3a, trans: 0.55, rough: 0.42, wetScale: 4,
     mask: (c) => c.au.lessThan(mix(float(0.25), abs(fract(c.v.mul(3.5)).sub(0.5)), calm(c.v.mul(3.5))).mul(-1.5).add(1.05)), paint: (col, c) => col.mul(smoothstep(0, 0.5, c.au).mul(0.45).add(0.65)) });
   const sel = [];
-  for (const [x, z, n] of [[-9.5, -1.35, 5], [-5.3, -3.2, 4], [-9.6, -2.9, 4]]) for (let k = 0; k < n; k++) sel.push(item(land(x + (r() + r() - 1) * 0.9, z + (r() + r() - 1) * 0.6), 0.6 + r() * 0.7, { up: 0.5 }));
+  for (const [x, z, n] of [[-9.6, -1.5, 5], [-5.3, -3.2, 3]]) for (let k = 0; k < n; k++) sel.push(item(land(x + (r() + r() - 1) * 0.55, z + (r() + r() - 1) * 0.4), 0.8 + r() * 0.7, { up: 0.5 }));
   put([M.selaginella(r, { sprays: few(7) }), M.selaginella(r, { sprays: few(5) })], selMat, sel, { dew: 5, occ: { h: 0.2, r: 0.4, a: 0.15, c: [0.05, 0.14, 0.06] } });
 
   // ---- Epiphytes on wood ----
@@ -336,11 +322,11 @@ export async function buildEmersed(world) {
   put([P.restrepia(r), P.restrepia(r, { stems: 8, flowers: 2 })], orchidMat, [
     [[-4.9, 8.9, -1.5], 0.55, ['W1']], [[-6.6, 9.5, -2.0], 0.62, ['W1']], [[1.3, 8.4, -1.9], 0.5, ['W3']], [[2.1, 9.7, -2.3], 0.45, ['W3']], [[-3.7, 8.1, -1.3], 0.46, ['W1']],
   ].map(([q, s, ids]) => item(spot(...q, ids, 0.3), s, { up: 0.6 })), { dew: 8, occ: { h: 0.3, r: 0.3, a: 0.12, c: GREEN } });
-  const masMat = plantMaterial({ name: 'masdevallia', dark: 0x355c2c, mid: 0x47713a, light: 0x628a48, young: 0x8fae62, old: 0x857a3c, back: 0x6f8f56, stem: 0x7f8f4e, trans: 0.6, rough: 0.38, vein: 'pinnate', veinN: 1, veinAmt: 0.2, sat: 0.9,
+  const masMat = plantMaterial({ name: 'masdevallia', dark: 0x355c2c, mid: 0x47713a, light: 0x628a48, young: 0x8fae62, old: 0x857a3c, back: 0x6f8f56, stem: 0x7f8f4e, trans: 0.6, rough: 0.38, vein: 'pinnate', veinN: 1, veinAmt: 0.2, sat: 1.05,
     parts: { 2: (c) => mix(mix(color(0xd8d2c0), color(0xc8622a), smoothstep(0.35, 0.4, c.S.z)), color(0x9a2f55), smoothstep(0.68, 0.72, c.S.z)).mul(smoothstep(0, 0.35, c.v).mul(0.45).add(0.6)), 3: 0xd9b84c } });
   put([P.masdevallia(r), P.masdevallia(r, { leaves: 10, flowers: 3 }), P.masdevallia(r, { leaves: 15, flowers: 6, size: 0.6 })], masMat,
     [[-5.6, 9.2, -1.6], [-3.1, 7.6, -1.2], [-4.2, 8.4, -1.2], [-8.0, 10.2, -1.8], [-7.2, 9.5, -1.6], [0.5, 7.7, -1.4], [1.7, 9.0, -2.0], [2.4, 10.4, -2.4], [-9.6, 9.6, -2.1], [-7.0, 7.4, -1.2], [10.0, 7.2, -3.0]].map((q) => item(spot(...q, ['W', 'R'], 0.15), 0.5 + r() * 0.3, { up: 0.55 })), { dew: 9, occ: { h: 0.2, r: 0.3, a: 0.1, c: GREEN } });
-  const bromMat = plantMaterial({ name: 'neoregelia', wax: 0.7, pool: true, sat: 0.74, dark: 0x4a6a2e, mid: 0x5e7a35, light: 0x7d9a4a, young: 0x9aa850, old: 0x7a6a34, back: 0x94a078, stem: 0x6a5a34, trans: 0.7, rough: 0.2, vein: 'parallel', veinN: 11, veinAmt: 0.12, mottle: 14,
+  const bromMat = plantMaterial({ name: 'neoregelia', wax: 0.7, pool: true, sat: 0.95, dark: 0x4a6a2e, mid: 0x5e7a35, light: 0x7d9a4a, young: 0x9aa850, old: 0x7a6a34, back: 0x94a078, stem: 0x6a5a34, trans: 0.7, rough: 0.2, vein: 'parallel', veinN: 11, veinAmt: 0.12, mottle: 14,
     paint: (col, c) => mix(col, mix(color(0x8e1f2a), color(0xb5323a), c.n1), smoothstep(0.12, 0.75, c.v.mul(0.55).add(c.B.z.mul(0.5)).add(c.n1.mul(0.35)).sub(0.12)).mul(0.88)), parts: { 4: 0x10140c } });
   put([P.bromeliad(r), P.bromeliad(r, { leaves: 13, len: 0.72 })], bromMat, [[[-7.6, 10.0, -2.5], 1.05], [[-7.0, 9.7, -2.1], 0.72], [[-8.2, 10.3, -2.4], 0.6], [[-4.9, 8.8, -2.3], 0.42], [[-4.5, 8.5, -1.9], 0.3], [[1.6, 8.9, -2.3], 0.5], [[1.3, 8.5, -2.2], 0.34], [[-9.9, 9.9, -2.4], 0.5], [[2.7, 10.7, -2.7], 0.4], [[-10.6, 10, -3.6], 0.55]].map(([q, s]) => item(spot(...q, ['W', 'R6'], 0.2), s, { up: 0.6 })), { dew: 22, occ: { h: 0.3, r: 0.5, a: 0.3, c: [0.16, 0.05, 0.04] } });
   const airMat = plantMaterial({ name: 'tillandsia', gain: 0.55, dark: 0x6f8068, mid: 0x8a9a84, light: 0xa9b5a0, young: 0xb9a090, old: 0x8a7a5a, back: 0xa4b09c, stem: 0x6a5a44, trans: 0.2, rough: 0.75, specular: 0.4, parts: { 2: 0x5a3a86, 3: 0xd8b84a },
@@ -368,14 +354,14 @@ export async function buildEmersed(world) {
   lens.forEach((len, i) => {
     const of = (list) => list.filter(([, l]) => (l < 1 ? 0 : l < 1.8 ? 1 : 2) === i).map(([q, l]) => item(q, (l / len) * 0.95, { up: 1 }));
     put([3, 4, 5].map((threads) => M.strand(r, { len, threads: threads - (i > 1) })), beardMat, of(hang), { dew: 2, shadow: false });
-    put([5, 8].map((threads) => M.usnea(r, { len, threads: threads - i })), greyMat, of(silver), { shadow: false, dew: 2, occ: { h: -0.4, r: 0.3, a: 0.04, c: [0.2, 0.22, 0.18] } });
+    put([5, 8].map((threads) => M.usnea(r, { len, threads: threads - i })), greyMat, of(silver), { shadow: false, dew: 2, foot: 0, occ: { h: -0.4, r: 0.3, a: 0.04, c: [0.2, 0.22, 0.18] } });
   });
 
   // ---- Creeping fig over roots, crown and the rear rock ----
   const figs = [], fUsed = new Near(0.3);
   const figSource = [[-10, 7.2, -0.9], [-9.9, 7.6, -1.6], [-7, 7.1, -1.1], [-7.3, 7.8, -1.6], [-10.6, 8, -3.3], [-9.8, 8, -3.2], [-11.4, 8.2, -3.6], [-9.2, 9, -2], [-8, 8.4, -1.6]];
   const figOk = (o) => o.t < 0.1 && (o.id.startsWith('W2') || o.id === 'R6' || (o.id === 'W1' && o.p[0] < -6.6)) && o.p[1] < 10.9;
-  for (const s of figSource) for (let k = 0; k < 4 * D; k++) {
+  for (const s of figSource) for (let k = 0; k < 2.4 * D; k++) {
     const q = spot(s[0] + (r() - 0.5) * 0.7, s[1] + r() * 0.5, s[2] + (r() - 0.5) * 0.7, ['W2', 'R6', 'W1'], -1);
     const path = creep(q, [(r() - 0.5) * 1.6, 1, (r() - 0.5) * 1.6], 12 + r() * 14, 0.115, { climb: 0.35, turn: 0.7, ok: figOk, used: fUsed });
     if (path.length < 4) continue;
@@ -383,13 +369,13 @@ export async function buildEmersed(world) {
     path.forEach((o, i) => {
       if (!i) return;
       const d = norm(add(o.p, path[i - 1].p, -1)), side = cross(o.n, d), tip = i / path.length;
-      for (const e of r() < 0.75 ? [i % 2 ? 1 : -1] : [1, -1]) figs.push(item({ p: add(o.p, o.n, 0.018 + Math.max(0, o.t)), n: o.n }, (0.6 + r() * 0.5) * (1 - tip * 0.4), { up: 0.06, face: norm(add(add(d, side, e * (0.9 + r() * 0.6)), [r() - 0.5, 0, r() - 0.5], 0.3)), seed: [r(), tip > 0.85 ? 1 : r() * 0.6, r(), 0.8] }));
+      for (const e of r() < 0.75 ? [i % 2 ? 1 : -1] : [1, -1]) figs.push(item({ p: add(o.p, o.n, 0.018 + Math.max(0, o.t)), n: o.n }, (0.85 + r() * 0.5) * (1 - tip * 0.45), { up: 0.06, face: norm(add(add(d, side, e * (0.9 + r() * 0.6)), [r() - 0.5, 0, r() - 0.5], 0.3)), seed: [r(), tip > 0.85 ? 1 : r() * 0.6, r(), 0.8] }));
     });
   }
   const figMat = plantMaterial({ name: 'fig', dark: 0x33582a, mid: 0x466f2f, light: 0x5c8a3a, young: 0xa8694a, old: 0x8a7a3a, back: 0x86a56a, stem: 0x6a4a30, trans: 0.7, rough: 0.4, vein: 'pinnate', veinN: 5, veinTint: 0x86a35a, veinAmt: 0.18, relief: 0.35 });
   // Hanging vines: a stem that sags away from the limb, small leaves in two ranks, thinning towards the tip.
   for (const [q, room] of lines) {
-    const L = room * (0.55 + r() * 0.43), sp = spine(q.p, norm(add([q.n[0] * 0.4, q.n[1] * 0.4, q.n[2] * 0.4], [(r() - 0.5) * 0.5, -0.8, (r() - 0.5) * 0.5])), [0.3, 0.2, 1], L, Math.max(8, Math.round(L / 0.085)), { droop: 5, wob: 0.24, r });
+    const L = room * (0.55 + r() * 0.43), sp = spine(q.p, norm(add([q.n[0] * 0.4, q.n[1] * 0.4, q.n[2] * 0.4], [(r() - 0.5) * 0.5, -0.8, (r() - 0.5) * 0.5])), [0.3, 0.2, 1], L, Math.max(8, Math.round(L / 0.085)), { droop: 5, wob: 0.24, r }); wander(sp, r, 0.04 + 0.05 * L);
     tube(stems, sp, 0.007, 0.004, { sides: 4, age: 0.6, part: 0, rnd: r() });
     sp.forEach((f, i) => { if (i > 1 && r() < 0.86) figs.push(item({ p: f.p, n: norm([r() - 0.5, 1, r() - 0.5]) }, (0.75 - 0.4 * f.t) * (0.7 + r() * 0.5), { up: 0, face: norm([Math.cos(i * 2.6 + f.p[0] * 9), -0.55 - r() * 0.4, Math.sin(i * 2.6 + f.p[0] * 9)]), seed: [r(), f.t > 0.85 ? 1 : r() * 0.6, r(), 0.8] })); });
   }
@@ -428,7 +414,7 @@ export async function buildEmersed(world) {
     // Roots that found the glass: they taper, fork and thin out towards the wet foot of the bank.
     const root = (a, y, len, rad, depth, lean) => {
       const path = fall(P, a, y, len, 0.1, { wander: 0.5, out: 0.003, lean }); if (path.length < 3) return;
-      tube(faceRoots, path.map((o, i) => { const b = path[Math.min(path.length - 1, i + 1)], c = path[Math.max(0, i - 1)], d = norm(add(b.p, c.p, -1)), sd = norm(cross(d, o.n)); return { p: o.p, d, s: sd, u: cross(sd, d), t: i / (path.length - 1) }; }), rad, rad * 0.22, { sides: 4, rnd: r(), step: depth ? 2 : 1 });
+      tube(faceRoots, path.map((o, i) => { const b = path[Math.min(path.length - 1, i + 1)], c = path[Math.max(0, i - 1)], d = norm(add(b.p, c.p, -1)), sd = norm(cross(d, o.n)); return { p: o.p, d, s: sd, u: cross(sd, d), t: i / (path.length - 1) }; }), rad, rad * 0.22, { sides: 4, part: 3, rnd: r(), step: depth ? 2 : 1 });
       if (depth > 1) return;
       for (let i = 4; i < path.length - 3; i++) if (r() < (depth ? 0.12 : 0.24)) root(path[i].a, path[i].y, len * (1 - i / path.length) * (0.3 + r() * 0.6), rad * 0.5 * (1 - (i / path.length) * 0.5), depth + 1, (r() < 0.5 ? -1 : 1) * (0.7 + r()));
     };
@@ -475,43 +461,62 @@ export async function buildEmersed(world) {
       path.forEach((o, k) => { if (k) drip.push(item({ p: add(o.p, o.n, 0.03 + Math.max(0, o.t)), n: norm(add(o.n, UP, 0.5)) }, 0.6 + r() * 0.45, { up: 0, face: [Math.cos(k * 2.5), 0, Math.sin(k * 2.5) + 0.4] })); });
     }
     put([P.figLeaf(r)], figMat, drip, { where: 'both' });
-    const lagMat = plantMaterial({ name: 'lagenandra', dark: 0x3a5c34, mid: 0x557a48, light: 0x7c9a68, young: 0xb08a78, old: 0x7a6c34, back: 0x94a884, stem: 0x7a5a48, trans: 0.3, rough: 0.33, vein: 'pinnate', veinN: 7, veinTint: 0xa9bd92, veinAmt: 0.35 });
-    put([P.rosette(r, { leaves: 12, petiole: 0.6, len: 0.75, w: 0.17, ruf: 0.07, rufN: 2, ny: 13, prof: 'ovate', rise: 1.5, stem: 0.014 })], lagMat, [[10.15, -2.95, 0.42], [-8.3, 0.35, 0.7]].map(([x, z, s]) => item(x > 0 ? isl(x, z) : spot(x, 6.8, z, ['R'], 0), s, { up: 0.75 })), { where: 'both', dew: 14, occ: { h: 0.4, r: 0.6, a: 0.2, c: GREEN } });
+    put([P.rosette(r, { leaves: 12, petiole: 0.6, len: 0.75, w: 0.17, ruf: 0.07, rufN: 2, ny: 13, prof: 'ovate', rise: 1.5, stem: 0.014 })], buceMat, [[10.15, -2.95, 0.42], [-8.3, 0.35, 0.7]].map(([x, z, s]) => item(x > 0 ? isl(x, z) : spot(x, 6.8, z, ['R'], 0), s, { up: 0.75 })), { where: 'both', dew: 14, occ: { h: 0.4, r: 0.6, a: 0.2, c: GREEN } });
   }
 
   // ---- Roots and stems that spill over the bank into the water ----
   const grad = (p) => { const e = 0.05, s = world.solid; return norm([s(p[0] + e, p[1], p[2]) - s(p[0] - e, p[1], p[2]), s(p[0], p[1] + e, p[2]) - s(p[0], p[1] - e, p[2]), s(p[0], p[1], p[2] + e) - s(p[0], p[1], p[2] - e)]); };
-  const trail = [], roots = new Geo(), poly = layout.land.poly.map((q) => [q[0] / 10, q[1] / 10]);
-  for (let k = 0; k < 46; k++) {
+  const trail = [], roots = new Geo(); roots.thin = true;
+  const poly = layout.land.poly.map((q) => [q[0] / 10, q[1] / 10]);
+  for (let k = 0; k < 11; k++) { // leafy runners over the edge
     const i = 1 + ((r() * (poly.length - 2)) | 0), t = r(), x = poly[i][0] + (poly[i + 1][0] - poly[i][0]) * t, z = poly[i][1] + (poly[i + 1][1] - poly[i][1]) * t;
     if (!inTank([x, 0, z])) continue;
-    const o = outward(x, z), leafy = k % 4 === 0, end = leafy ? 6.0 + r() * 0.45 : 3.8 + r() * 2.2;
+    const o = outward(x, z), end = 6.0 + r() * 0.45;
     let p = [x - o[0] * 0.1, ground.land(x - o[0] * 0.1, z - o[2] * 0.1) + 0.03, z - o[2] * 0.1], d = norm(add(o, [r() - 0.5, 0.15, r() - 0.5], 0.5));
     const path = [], h = 0.09, ph = r() * 9;
     for (let j = 0; j < 60 && p[1] > end && inTank(p); j++) {
       path.push({ p, n: UP });
-      d = norm(add(add(d, [0, -1, 0], leafy ? 0.13 : 0.2), [Math.sin(j * 0.7 + ph), 0, Math.cos(j * 0.53 + ph * 2)], 0.16));
+      d = norm(add(add(d, [0, -1, 0], 0.13), [Math.sin(j * 0.7 + ph), 0, Math.cos(j * 0.53 + ph * 2)], 0.16));
       p = add(p, d, h);
       const s = world.solid(...p); if (s < 0.05) { const g = grad(p); p = add(p, g, Math.min(0.12, 0.05 - s)); d = norm(add(d, g, -dot(d, g) * 0.9)); }
     }
     if (path.length < 5) continue;
     for (const q of path) { const g = grad(q.p); q.n = Math.abs(g[1]) > 0.95 ? norm([g[0] + 0.3, g[1], g[2]]) : g; }
-    runner(leafy ? wetStems : roots, path, leafy ? 0.012 : 0.008 + r() * 0.022, 0, { part: 1 });
-    if (leafy) path.forEach((q, j) => { if (j > 2 && r() < 0.8) { const dd = norm(add(q.p, path[j - 1].p, -1)), sd = norm(cross(q.n, dd)); trail.push(item({ p: q.p, n: norm(add(q.n, UP, 0.8)) }, 0.85 + r() * 0.7, { up: 0.1, face: norm(add(add(dd, sd, j % 2 ? 1 : -1), [0, 0.3, 0])) })); } });
-    else for (let f = 6; f < path.length; f += 3) if (path[f].p[1] < WATER_Y - 0.1 && r() < 0.6) { // hair roots
-      const sp = spine(path[f].p, [r() - 0.5, -0.9, r() - 0.5], [1, 0, 0.1], 0.2 + r() * 0.5, 6, { droop: 0.4, wob: 0.4, r }); tube(roots, sp, 0.004, 0.0015, { part: 1, rnd: r() });
+    runner(wetStems, path, 0.012, 0, { part: 1 });
+    path.forEach((q, j) => { if (j > 2 && r() < 0.8) { const dd = norm(add(q.p, path[j - 1].p, -1)), sd = norm(cross(q.n, dd)); trail.push(item({ p: q.p, n: norm(add(q.n, UP, 0.8)) }, 0.85 + r() * 0.7, { up: 0.1, face: norm(add(add(dd, sd, j % 2 ? 1 : -1), [0, 0.3, 0])) })); } });
+  }
+  // Aerial roots leave the nodes of the plants on limb, log and bank, creep down the bark, then hang into the water and branch there.
+  const pipe = (pts, r0, r1, step = 1) => tube(roots, pts.map((q, i) => { const d = norm(add(pts[Math.min(pts.length - 1, i + 1)].p, pts[Math.max(0, i - 1)].p, -1)), s = norm(cross(d, q.n)); return { p: q.p, d, s, u: cross(s, d), t: i / (pts.length - 1) }; }), r0, r1, { sides: r0 < 0.006 ? 3 : 5, part: 2, rnd: r(), step, knot: r0 < 0.006 ? 0 : 0.28 });
+  const round = (pts) => pts.flatMap((q, i) => { const e = pts[i + 1]; return !e ? [q] : i ? [0.25, 0.75].map((t) => ({ p: mixv(q.p, e.p, t), n: norm(mixv(q.n, e.n, t)) })) : [q, { p: mixv(q.p, e.p, 0.75), n: q.n }]; });
+  const dangle = (p, d, end, rad, level) => {
+    const path = [], h = level ? 0.055 : 0.08, ph = r() * 9, sway = level ? 0.13 : 0.09;
+    for (let j = 0; j < (level ? 6 + r() * 12 : 70) && p[1] > end && inTank(p); j++) {
+      path.push({ p, n: [0.31, 0.2, 0.93] });
+      d = norm(add(add(d, [0, -1, 0], level ? 0.16 : 0.24), [Math.sin(j * 0.6 + ph), 0, Math.cos(j * 0.47 + ph * 2)], sway)); p = add(p, d, h);
+      const s = world.solid(...p); if (s < 0.04) { const g = grad(p); p = add(p, g, Math.min(0.1, 0.04 - s)); d = norm(add(d, g, -dot(d, g) * 0.9)); }
     }
+    if (path.length > 3) for (let j = 2; j < path.length - 1; j++) if (level < 2 && path[j].p[1] < WATER_Y - 0.05 && r() < (level ? 0.16 : 0.42)) { const a = r() * 6.28; dangle(path[j].p, norm([Math.cos(a) * 0.8, -0.8, Math.sin(a) * 0.8]), end - 0.3, Math.max(0.003, rad * 0.32), level + 1); }
+    if (path.length > 2 && level) pipe(path, rad, 0.0015);
+    return path;
+  };
+  const rUsed = new Near(0.3);
+  for (const [x, y, z, ids, dir, n] of [[1.2, 8.3, -1.7, ['W3'], [-0.4, -1, 0.5], 4], [0.5, 7.5, -1.4, ['W3'], [-0.3, -1, 0.6], 3], [-3.7, 7.7, -1.3, ['W1'], [0.4, -0.8, 1], 4], [-5.2, 8.7, -1.5, ['W1'], [0.3, -0.7, 1], 3], [-10.3, 7, -0.1, 'land', [0.2, -0.4, 1], 4], [-5.7, 7, -1.8, 'land', [0.3, -0.4, 1], 3], [10.3, 6.9, -3.0, ['R'], [-0.3, -0.6, 1], 3]]) for (let k = 0; k < n; k++) {
+    const q = spot(x + (r() - 0.5) * 0.5, y + (r() - 0.5) * 0.3, z + (r() - 0.5) * 0.3, ids, -0.2); if (!q) continue;
+    const crawl = creep(q, add(dir, [r() - 0.5, 0, r() - 0.5], 0.7), 18, 0.15, { climb: -0.8, turn: 0.25, used: rUsed, ok: (o) => o.p[1] < q.p[1] + 0.1 }), rad = 0.007 + r() ** 2 * 0.012;
+    let pts = crawl.map((o) => ({ p: add(o.p, o.n, rad * 0.2), n: o.n })); if (pts.length > 2) pts = round(round(pts));
+    const e = pts[pts.length - 1], b = pts[Math.max(0, pts.length - 3)], go = norm(add(pts.length > 1 ? norm(add(e.p, b.p, -1)) : dir, e.n, 0.45));
+    if (e.p[1] > WATER_Y + 1.1) continue; // never reached the water: no stray sticks on the bark
+    pts.push(...dangle(add(e.p, go, 0.06), go, 4 + r() * 1.9, rad, 0));
+    if (pts.length > 4) pipe(pts, rad, rad * 0.25);
   }
   put([P.figLeaf(r), P.figLeaf(r)], figMat, trail, { where: 'both', dew: 0 });
   const single = [item({ p: [0, 0, 0], n: UP }, 1, { yaw: Math.PI / 2, up: 1, seed: [0.5, 0.2, 0.5, 0] })]; // seed.w 0: stems lie still
   single[0].m.identity();
-  const stemMat = plantMaterial({ name: 'stems', thin: true, dark: 0x6b8a40, mid: 0x6b8a40, light: 0x6b8a40, young: 0x8aa050, stem: 0x6a5434, stemRough: 0.45, trans: 0 });
-  const rootMat = plantMaterial({ name: 'roots', dark: 0x6b8a40, mid: 0x6b8a40, light: 0x6b8a40, young: 0x8aa050, stem: 0x6f5238, stemRough: 0.5, trans: 0, mottle: 3 });
+  const stemMat = plantMaterial({ name: 'stems', thin: true, dark: 0x6b8a40, mid: 0x6b8a40, light: 0x6b8a40, young: 0x8aa050, stem: 0x6a5434, stemRough: 0.45, trans: 0, parts: { 2: (c) => color(0x4d4034).mul(c.n1.mul(0.7).add(0.5)), 3: (c) => color(0xa58a62).mul(c.n1.mul(0.6).add(0.65)) } }); // 2 aerial roots, 3 pale roots behind the glass
   if (stems.count) splitAt(stems.finish(0), WATER_Y + 0.06).forEach((g, i) => put([g], stemMat, single, { where: i ? 'both' : 'dry' }));
   if (wetStems.count) put([wetStems.finish(0)], stemMat, single, { where: 'both' });
-  const paleMat = plantMaterial({ name: 'pale roots', thin: true, dark: 0x6b8a40, mid: 0x6b8a40, light: 0x6b8a40, young: 0x8aa050, stem: 0xa58a62, stemRough: 0.6, trans: 0, mottle: 4 });
-  put([faceRoots.finish(0)], paleMat, single, { where: 'both', shadow: false });
-  if (roots.count) put([roots.finish(0)], rootMat, single, { where: 'both' });
+  put([faceRoots.finish(0)], stemMat, single, { where: 'both', shadow: false });
+  if (roots.count) put([roots.finish(0)], stemMat, single, { where: 'both' });
 
   // ---- Old upper branches ----
   // Beard lichen, a few tiny ferns and bromeliads. They sit where branches fork: there the bark points crowd.
@@ -533,10 +538,33 @@ export async function buildEmersed(world) {
     if (count[side] >= 34 * D || !inTank(p) || fbm3(p[0] * 1.2, p[1] * 1.2, p[2] * 1.2 + 9, 2) < -0.1 || !bUsed.free(p, 0.2)) continue;
     count[side]++; bUsed.add({ p }); tufts.push(item({ p, n: UP }, 0.6 + r() ** 2 * 0.7, { up: 1 }));
   }
-  const lichenMat = plantMaterial({ name: 'beard lichen', thin: true, dark: 0x47543c, mid: 0x66744f, light: 0x86936a, young: 0x929d72, old: 0x6f6c54, back: 0x7f8d68, backMix: 0.8, trans: 0.4, rough: 0.85, gloss: 0.3 });
-  put([P.beardLichen(r), P.beardLichen(r), P.beardLichen(r, { threads: 15 })], lichenMat, tufts, { shadow: false });
+  put([P.beardLichen(r), P.beardLichen(r), P.beardLichen(r, { threads: 15 })], greyMat, tufts, { shadow: false });
   put([spleen[1]], smallFern, forks.filter((_, i) => i % 5 < 2).map((q) => item(q, 0.3 + r() * 0.2, { up: 0.45 })), { dew: 3 });
   put([P.bromeliad(r, { leaves: 11, len: 0.7 })], bromMat, forks.filter((_, i) => i % 5 === 2).map((q) => item(q, 0.3 + r() * 0.14, { up: 0.5 })), { dew: 4 });
+
+  // ---- The moss body, last, because it closes around everything that stands in it ----
+  const coat = await M.mossCoat(sources, depth, buried, Math.round(17500 * (0.4 + 0.6 * D)), species);
+  { // contact shade in the moss around every foot
+    const p = coat.attributes.position, a = coat.attributes.aA;
+    for (let i = 0; i < p.count; i++) { const f = footAt([p.getX(i), p.getY(i), p.getZ(i)]); if (f > 0) a.setW(i, a.getW(i) * (1 - 0.75 * ramp(0, 0.8, f))); }
+  }
+  const shells = 5, coatMat = coatMaterial(world.renderer, shells), flat = new Matrix4();
+  const coats = splitAt(coat, WATER_Y + 0.06).map((g, i) => [g, i ? 'both' : 'dry']);
+  for (const [g, where] of coats) world.place(world.instances(g, coatMat, [flat], [[0, 0, 0, 0]]), where, { mirror: false });
+  // Every other shell is drawn near the camera only.
+  for (const [half, where] of coats) for (const odd of [0, 1]) {
+    const g = half.clone(); if (odd) g.userData = { short: [0, 0, 0], shortAt: 0.005 };
+    const at = Array.from({ length: shells }, (_, i) => i + 1).filter((i) => i % 2 === odd);
+    world.place(world.instances(g, coatMat, at.map(() => flat), at.map((i) => [i / shells, 0, 0, 0])), where, { mirror: false, shadow: false });
+  }
+  tris += (coat.index.count / 3) * (shells + 1);
+  const { points: turfAt, area: coatArea } = M.onCoat(coat, Math.round(3000 * D), r), grown = turfAt.filter((q) => q.t > 0.8 && q.p[1] > WATER_Y);
+  // Hair-cap tufts in drifts break the outline; low turf fills between.
+  const tall = [], low = [];
+  for (const q of grown) { const k = q.kind + (r() - 0.5) * 0.12; if (k > 0.58) tall.push(q); else if (k > 0.4) low.push(q); }
+  put([M.haircap(r, { tall: 0.08 }), M.haircap(r, { tall: 0.13 }), M.haircap(r, { tall: 0.19, stems: 8 }), M.haircap(r, { tall: 0.1, stems: 14, R: 0.1 })], mossMat, tall.map((q) => item(q, 0.75 + r() * 0.5, { up: 0.45, sink: 0.005 })), { dew: 0.35, shadow: false });
+  put([M.turf(r), M.turf(r, { shoots: 28 }), M.turf(r, { shoots: 20, tall: 1.5 })], mossMat, low.filter((_, i) => i % 3).map((q) => item(q, 0.75 + r() * 0.55, { up: 0.1, sink: 0.005 })), { dew: 0.35, shadow: false });
+  turfAt.forEach((q, i) => { if (i % 2) world.occ.splat(...q.p, 0.13, 0.22, GREEN); });
 
   // ---- Leaf litter ----
   const litMat = plantMaterial({ name: 'litter', dark: 0x4a2f1c, mid: 0x6e4628, light: 0x94683a, young: 0x94683a, old: 0x3a2618, back: 0x8a6a48, stem: 0x4a3020, trans: 0.25, rough: 0.6, vein: 'pinnate', veinN: 7, veinTint: 0xa07a50, veinAmt: 0.35, relief: 0.6 });

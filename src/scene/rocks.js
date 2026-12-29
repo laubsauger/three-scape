@@ -1,10 +1,10 @@
 // Weathered limestone in the Seiryu/Ryuoh family: plane-cut bodies, stepped bedding, fracture blocks, solution pits.
 import { Vector3 } from 'three/webgpu';
-import { Fn, vec2, vec3, vec4, float, uv, attribute, positionWorld, cameraViewMatrix, normalWorldGeometry, mix, smoothstep, step, abs, sin, exp, length, fract, floor, min, fwidth, normalize, color, texture, max, dot } from 'three/tsl';
-import { rng, noise3, tnoise } from '../core/noise.js';
+import { Fn, vec2, vec3, vec4, float, uv, attribute, positionWorld, cameraViewMatrix, normalWorldGeometry, mix, smoothstep, step, abs, length, fract, floor, min, normalize, color, texture, max, dot, dFdx, dFdy, select, pow } from 'three/tsl';
+import { rng, noise3, hash1 } from '../core/noise.js';
 import { tankMaterial } from '../core/material.js';
 import { WATER_Y } from '../config.js';
-import { hash, clamp01, sstep, vertexNormals, relief, levels, eyePoint, mergeParts, placeSplit, proxy, fb, ridge, bakeRelief, triplanar, cellular, facets } from './meshkit.js';
+import { hash, clamp01, sstep, vertexNormals, relief, levels, eyePoint, mergeParts, placeSplit, proxy, fb, bakeRelief, triplanar, cellular, facets, bakeSurface, march, toEye } from './meshkit.js';
 
 const DIP = (-12 * Math.PI) / 180; // bedding of the whole stone family
 
@@ -84,12 +84,26 @@ const SPAN = 40, FINE = 100, strata = (() => {
 /** The bank is three masses, split by two dark clefts: [x at mid height, lean, half width, depth]. */
 const CLEFTS = [[-7.2, -0.1, 0.42, 0.95], [-4.25, 0.07, 0.36, 0.8]];
 function cleave(p, mid) { // only the face towards the water is cut
-  let most = 0;
+  let most = 0, near = 0;
   CLEFTS.forEach(([x, lean, half, depth], i) => {
     const d = Math.abs(p.x - x - lean * (p.y - 3.5) - 0.5 * (noise3(p.y * 0.8, i * 9, 2) - 0.5) - 0.14 * (noise3(p.y * 3.1, i * 9, 5) - 0.5));
     const m = (1 - sstep(half * 0.55, half, d)) * sstep(-0.25, 0.25, p.z - mid); p.z -= m * depth; most = Math.max(most, m);
+    near = Math.max(near, (1 - sstep(half, half + 0.3, d)) * sstep(-0.45, -0.1, p.z + m * depth - mid));
   });
-  return most;
+  return [most, near];
+}
+
+/** Rounds off the lips of the clefts, where a bed cut across is left as a thin blade. k: how much, per vertex. */
+function wear(pos, idx, k) {
+  const sum = new Float32Array(pos.length), n = new Float32Array(k.length);
+  for (let it = 0; it < 7; it++) {
+    sum.fill(0); n.fill(0);
+    for (let i = 0; i < idx.length; i += 3) for (let c = 0; c < 3; c++) {
+      const a = idx[i + c], b = idx[i + ((c + 1) % 3)]; if (!k[a] && !k[b]) continue;
+      for (let d = 0; d < 3; d++) { sum[a * 3 + d] += pos[b * 3 + d]; sum[b * 3 + d] += pos[a * 3 + d]; } n[a]++; n[b]++;
+    }
+    for (let i = 0; i < k.length; i++) if (k[i]) for (let d = 0; d < 3; d++) pos[i * 3 + d] += (sum[i * 3 + d] / n[i] - pos[i * 3 + d]) * 0.7 * k[i];
+  }
 }
 
 /** h half size; place(v) maps local to world in place. Returns a mesh part with shader attributes. */
@@ -108,7 +122,7 @@ export function makeRock({ h, seed, res, q, c, ground, fill = 0.72, cave = null,
   }
   // Beds are cut along one world plane, so the dip runs on from stone to stone however each one is turned.
   const U = big ? new Vector3(-Math.sin(DIP), Math.cos(DIP), 0).applyQuaternion(q.clone().invert()) : new Vector3(0, 1, 0);
-  const lift = mass === null ? oy : c.y * Math.cos(DIP) - c.x * Math.sin(DIP) + mass * 13.3, cleft = new Float32Array(nv); // stones of one mass share their beds
+  const lift = mass === null ? oy : c.y * Math.cos(DIP) - c.x * Math.sin(DIP) + mass * 13.3, cleft = new Float32Array(nv), lip = new Float32Array(nv); // stones of one mass share their beds
   const n0 = vertexNormals(pos, idx), e3 = (u) => u * Math.abs(u) ** 1.6;
   for (let i = 0; i < nv; i++) {
     const j = i * 3, nx = n0[j], ny = n0[j + 1], nz = n0[j + 2];
@@ -161,9 +175,10 @@ export function makeRock({ h, seed, res, q, c, ground, fill = 0.72, cave = null,
       const e = ((p.x - cave.c[0]) / cave.r[0]) ** 2 + ((p.y - cave.c[1]) / cave.r[1]) ** 2 + wob2;
       if (e < 1 && p.z > cave.c[2] - cave.r[2] - 0.6) p.z = Math.min(p.z, cave.c[2] + 0.2 - (cave.r[2] + 0.2) * Math.pow(1 - e, 0.35) + 0.3 * (noise3(p.x * 3, p.y * 3, 8) - 0.5));
     }
-    if (mass !== null) cleft[i] = cleave(p, c.z);
+    if (mass !== null) [cleft[i], lip[i]] = cleave(p, c.z);
     pos[i * 3] = press(p.x, 11.97, tone); pos[i * 3 + 1] = Math.max(0.03, p.y); pos[i * 3 + 2] = press(p.z, 4.47, tone);
   }
+  if (mass !== null) wear(pos, idx, lip);
   const nrm = vertexNormals(pos, idx), cv = relief(pos, nrm, idx, big ? 9 : 3);
   for (let i = 0; i < nv; i++) {
     A[i * 4] = cv[i] / (big ? 0.05 : 0.35 * res) - 2.4 * cleft[i];
@@ -177,17 +192,24 @@ const wob = (x, y, z) => noise3(x * 1.7, y * 1.7, z * 1.7) - 0.5;
 /** Baked stone tiles, shared with the wood shader for its stains, films and fuzz. */
 export const stone = {};
 
+const RELIEF = 0.17; // depth of the stone tile, world units
+
 function rockMaterial(renderer) {
-  const tile = bakeRelief(renderer, 1024, Fn(() => {
-    const p = uv();
-    const w = p.add(vec2(fb(p.mul(5), vec2(5), 3), fb(p.mul(5).add(2.5), vec2(5), 3)).sub(0.5).mul(0.16)).toVar();
-    const r1 = ridge(tnoise(w.mul(vec2(12, 22)), vec2(12, 22))), r2 = ridge(tnoise(w.mul(vec2(31, 55)), vec2(31, 55))), r3 = ridge(tnoise(w.mul(vec2(80, 120)), vec2(80, 120)));
-    const c = cellular(w.mul(13), 13), c2 = cellular(w.mul(46), 46);
-    const crack = mix(float(1), smoothstep(0.0, 0.09, c.y.sub(c.x)), smoothstep(0.35, 0.6, c.z).mul(0.75));
-    const pit = smoothstep(0.34, 0.12, c2.x).mul(smoothstep(0.55, 0.7, c2.z));
-    const h = r1.mul(r1).mul(0.34).add(r2.mul(r2).mul(0.2)).add(r3.mul(0.1)).add(fb(p.mul(110), vec2(110), 3).mul(0.26)).add(c.z.mul(0.1)).mul(crack.mul(0.6).add(0.4)).sub(pit.mul(0.28));
-    return vec4(h.add(0.05), fb(p.mul(vec2(7, 11)), vec2(7, 11), 5, 0.62), 0, 1);
-  })(), 2.4, 'rock');
+  // Bedded, broken stone on 24 cm: ledges of uneven thickness, blocks tilted along joints, open cracks and pits.
+  const face = bakeSurface(renderer, 2048, Fn(() => {
+    const p = uv(), w = p.add(vec2(fb(p.mul(5), vec2(5), 4), fb(p.mul(5).add(2.5), vec2(5), 4)).sub(0.5).mul(0.11)).toVar();
+    const bed = (n, o) => { // x protrusion, y closeness to the parting below or above
+      const v = w.y.mul(n).add(o).toVar(), i = floor(v).toVar(), f = fract(v).toVar(), k = (d) => hash1(vec2(i.add(d).add(n).mod(n), o * 7 + 3));
+      return vec2(mix(k(0), k(1), smoothstep(0.86, 0.97, f)), smoothstep(0.1, 0.0, min(f, f.oneMinus())).mul(step(0.35, k(0))));
+    };
+    const b1 = bed(8, 0.3).toVar(), b2 = bed(23, 0.6).toVar(), layered = smoothstep(0.38, 0.6, fb(p.mul(4).add(1.3), vec2(4), 3)).toVar();
+    const f1 = facets(w.mul(vec2(6, 9)), vec2(6, 9)).toVar(), f2 = facets(w.mul(vec2(17, 25)).add(0.4), vec2(17, 25)).toVar(), pt = cellular(w.mul(44), 44).toVar();
+    const crack = smoothstep(0.05, 0.01, f1.y).mul(step(0.55, f1.z)).toVar(), hair = smoothstep(0.07, 0.02, f2.y).mul(step(0.72, f2.z)).toVar();
+    const pit = smoothstep(0.42, 0.15, pt.x).mul(step(0.7, pt.z)).toVar(), grain = fb(p.mul(64), vec2(64), 4).sub(0.5).toVar();
+    const h = float(0.42).add(b1.x.sub(0.5).mul(0.4)).add(b2.x.sub(0.5).mul(layered.mul(0.2).add(0.04))).add(f1.x.mul(0.34)).add(f2.x.sub(0.2).mul(0.19)).add(grain.mul(0.24))
+      .sub(b1.y.mul(0.2)).sub(b2.y.mul(layered).mul(0.13)).sub(crack.mul(0.3)).sub(hair.mul(0.1)).sub(pit.mul(0.12));
+    return vec4(h.clamp(0, 1), fb(p.mul(vec2(7, 11)), vec2(7, 11), 5, 0.62), max(crack, b1.y.mul(0.7)), f1.z.mul(0.5).add(f2.z.mul(0.3)).add(grain.mul(0.5)).add(0.1));
+  })(), { w: 2.4, h: 2.4, relief: RELIEF, name: 'rock' });
 
   // Second scale, read at a hand's breadth: chipped facets, pits, hairlines and crystal grain.
   const grit = bakeRelief(renderer, 1024, Fn(() => {
@@ -201,46 +223,45 @@ function rockMaterial(renderer) {
     return vec4(h.clamp(0, 1), speck, 0, 1);
   })(), 1.9, 'grit');
 
-  Object.assign(stone, { tile, grit });
+  Object.assign(stone, { face: face.a, grit });
 
   const a = attribute('aA', 'vec4'), b = attribute('aB', 'vec4');
   const cs = Math.cos(DIP), sn = Math.sin(DIP), rot = (v, s) => vec3(v.x.mul(cs).add(v.y.mul(sn * s)), v.y.mul(cs).sub(v.x.mul(sn * s)), v.z);
   const N = normalize(normalWorldGeometry);
-  const q = rot(positionWorld, 1).add(vec3(b.y.mul(13), b.y.mul(7), b.y.mul(29))).toVar(), nq = rot(N, 1).toVar();
-  const t1 = triplanar(tile, q, nq, 0.6), t2 = triplanar(grit, q, nq, 1.9), t3 = triplanar(tile, q, nq, 0.11);
+  const q0 = rot(positionWorld, 1).add(vec3(b.y.mul(13), b.y.mul(7), b.y.mul(29))).toVar(), nq = rot(N, 1).toVar(), an = abs(nq).toVar();
+  const far = length(eyePoint.sub(positionWorld)).toVar(), px = max(length(dFdx(q0)), length(dFdy(q0))).toVar(), SC = 1 / 2.4;
+  // Relief with parallax in the plane the stone faces most; it fades where two planes meet and where it is finer than a pixel.
+  const eq = rot(toEye, 1).toVar(), isX = an.x.greaterThan(max(an.y, an.z)), isY = an.y.greaterThan(max(an.x, an.z));
+  const pick = (v) => select(isX, v.zy, select(isY, v.xz, v.xy)), P2 = pick(q0).toVar(), dx = dFdx(P2).mul(SC).toVar(), dy = dFdy(P2).mul(SC).toVar(), off = select(isX, 0, select(isY, 0.37, 0.71)).toVar();
+  const top = max(an.x, max(an.y, an.z)), mid = an.x.add(an.y).add(an.z).sub(top).sub(min(an.x, min(an.y, an.z)));
+  const deep = smoothstep(0.013, 0.005, px).mul(smoothstep(0.02, 0.25, top.sub(mid))).mul(step(0.5, b.w)).toVar();
+  const hit = march(P2, vec3(pick(eq), select(isX, abs(eq.x), select(isY, abs(eq.y), abs(eq.z)))), RELIEF * 0.55, 10, deep, (p) => face.a.sample(p.mul(SC).add(off)).grad(dx, dy).w).toVar();
+  const q = q0.add(select(isX, vec3(0, hit.y, hit.x), select(isY, vec3(hit.x, 0, hit.y), vec3(hit.xy, 0)))).toVar();
+  const w0 = pow(an, vec3(6)).toVar(), w = w0.div(w0.x.add(w0.y).add(w0.z)).toVar();
+  const tri = (T, scale) => { const s = (p, o, x, y) => T.sample(p.mul(scale).add(o)).grad(x.mul(scale), y.mul(scale)), X = dFdx(q0), Y = dFdy(q0); return [s(q.zy, 0, X.zy, Y.zy).toVar(), s(q.xz, 0.37, X.xz, Y.xz).toVar(), s(q.xy, 0.71, X.xy, Y.xy).toVar()]; };
+  const sum = ([x, y, z]) => x.mul(w.x).add(y.mul(w.y)).add(z.mul(w.z)).toVar();
+  const f1 = sum(tri(face.a, SC)), f3 = sum(tri(face.a, 0.11)), [bx, by, bz] = tri(face.b, SC), gloss = bx.z.mul(w.x).add(by.z.mul(w.y)).add(bz.z.mul(w.z));
+  const o = (v) => v.sub(0.5).mul(2), gF = vec3(0, o(bx.y), o(bx.x)).mul(w.x).add(vec3(o(by.x), 0, o(by.y)).mul(w.y)).add(vec3(o(bz.x), o(bz.y), 0).mul(w.z)).negate();
+  const t1 = { h: f1.w, extra: f1.x }, t3 = { h: f3.w, extra: f3.x }, open = f1.z, t2 = triplanar(grit, q, nq, 2.6);
   const skin = a.y, big = b.w.min(1), run = b.w.sub(1).clamp(0, 1); // run: 1 where the seep keeps the stone wet
-  const far = length(eyePoint.sub(positionWorld)).toVar(), micro = smoothstep(16, 6, far).toVar();
-  const t4 = triplanar(grit, q.yzx, nq.yzx, 6.7); // crystal scale, there only for close looks
   const cav = a.x.clamp(-1.6, 1.6).toVar();
   const h = t1.h.mul(0.6).add(t2.h.mul(0.4)).toVar();
-  // Partings between thin beds, drawn from position: they stay sharp where the mesh is coarse or simplified.
-  const parting = (n, wob, width) => {
-    const s = q.y.mul(n).add(wob).toVar(), i = floor(s), f = fract(s).toVar(), id = fract(i.mul(0.754877).add(b.y)).toVar();
-    const w = max(fwidth(q.y).mul(n), width.mul(id.mul(1.3).add(0.35))).toVar();
-    return vec3(smoothstep(w.mul(1.6), w.mul(0.4), min(f, f.oneMinus())).mul(width.mul(1.2).div(w).min(1)), id, f.sub(0.5));
-  };
-  const flank = smoothstep(0.97, 0.7, abs(nq.y)).toVar();
-  const p1 = parting(3.1, t3.h.mul(0.7).add(t1.h.mul(0.12)), float(0.045)).toVar(), p2 = parting(11, t3.h.mul(1.6).add(t1.h.mul(0.45)), float(0.07)).toVar();
-  // Partings come in packs; massive beds between them carry none.
-  const pack = smoothstep(0.5, 0.62, fract(floor(q.y.mul(1.7).add(t3.h.mul(0.6))).mul(0.618034).add(b.y))).toVar();
-  const part = max(p1.x.mul(step(0.55, p1.y)), p2.x.mul(step(0.35, p2.y)).mul(pack).mul(0.7)).mul(flank).mul(big).toVar();
-  const amp = mix(float(1.1), 1.9, skin);
-  const g = t1.g.mul(amp).add(t2.g.mul(amp.mul(0.4).add(1.0))).add(t4.g.zxy.mul(micro.mul(0.9))).sub(vec3(0, p1.z.mul(0.2).add(p2.z.mul(pack).mul(0.3)), 0).mul(flank).mul(big));
-  const normal = normalize(N.sub(rot(g.sub(nq.mul(dot(g, nq))), -1).mul(1.15)));
+  const g = gF.mul(mix(float(0.85), 1.15, skin)).add(t2.g.mul(0.9));
+  const normal = normalize(N.sub(rot(g.sub(nq.mul(dot(g, nq))), -1)));
 
   const y = positionWorld.y, rag = t3.h.sub(0.4).mul(1.2).add(t1.h.sub(0.4).mul(0.35));
   const dry = smoothstep(0.24, 0.46, y.sub(WATER_Y).add(rag.mul(0.22))).toVar();
   // The water film: whole at the waterline and under a seep, then torn into patches by dry islands, always broken by open pores.
   const above = smoothstep(0.0, 0.04, y.sub(WATER_Y)).toVar(), reach = max(smoothstep(0.75, 0.05, y.sub(WATER_Y)), run).toVar();
   const film = above.mul(smoothstep(0.38, 0.6, reach.add(t3.extra.sub(0.5).mul(0.7)).add(t1.extra.sub(0.5).mul(0.8)).sub(h.sub(0.45).mul(0.5)))).toVar();
-  const pores = smoothstep(0.3, 0.44, t2.h.add(t4.h.sub(0.5).mul(micro).mul(0.25))).toVar();
-  // Thin laminae: a one-dimensional stack of bed colours read along the bedding coordinate.
-  const lam = texture(tile).sample(vec2(0.31, q.y.mul(0.42).add(t3.h.mul(0.05)))).level(1).w.add(p1.y.mul(p1.x.oneMinus()).sub(0.5).mul(0.3).mul(flank).mul(big));
+  const pores = smoothstep(0.3, 0.44, t2.h).toVar();
+  const lam = t1.h.mul(0.5).add(0.3);
   const v3 = t3.extra.mul(0.6).add(t1.extra.mul(0.4));
   const cool = mix(color(0x4a4d50), color(0x7d8284), smoothstep(0.3, 0.72, v3)), warm = mix(color(0x57503f), color(0x8a8069), smoothstep(0.3, 0.7, v3));
   let c = mix(cool, warm, smoothstep(0.42, 0.62, t3.extra.add(fract(b.y).sub(0.5).mul(0.35)))).mul(lam.mul(0.95).add(0.5));
-  c = c.mul(t1.extra.sub(0.5).mul(1.3).add(t2.extra.sub(0.5).mul(1.0)).add(1).max(0.3)).mul(smoothstep(0.12, 0.5, t1.h).mul(0.8).add(0.38)).mul(smoothstep(0.22, 0.6, t2.h).mul(0.85).add(0.32));
-  c = c.mul(part.mul(-0.82).add(1));
+  c = c.mul(t1.extra.sub(0.5).mul(1.3).add(t2.extra.sub(0.5).mul(1.0)).add(1).max(0.3)).mul(gloss.sub(0.5).mul(0.7).add(1)).mul(smoothstep(0.22, 0.6, t2.h).mul(0.6).add(0.5));
+  // The cavity is in the colour too: most of this stone is lit by the room and the water alone, where shading says little.
+  c = c.mul(open.mul(1.5).add(0.1)).mul(f1.y.mul(-0.55).add(1));
   // Pale worn ridges, brown dirt packed into the grooves.
   c = mix(c, color(0xaba594), smoothstep(0.35, 1.5, cav.add(t1.h.sub(0.42)).add(t2.h.sub(0.55).mul(1.4))).mul(skin.mul(0.35).add(0.2)));
   const dirt = smoothstep(0.1, 1.2, cav.negate().add(h.oneMinus().sub(0.6).mul(0.7)));
@@ -256,7 +277,7 @@ function rockMaterial(renderer) {
   // Under water: brown film and settled silt on ledges, a hint of algae where light falls.
   const wet = dry.oneMinus();
   const silt = smoothstep(0.55, 0.95, up).mul(smoothstep(0.75, 0.3, h)).mul(smoothstep(0.3, 0.6, t3.extra)).mul(wet);
-  c = c.mul(mix(0.38, 0.36, wet)).mul(step(1, b.y).mul(0.75).add(1)); // tone above 1: the paler stone of the rear, which no lamp reaches directly
+  c = c.mul(mix(0.38, 0.44, wet)).mul(step(1, b.y).mul(0.75).add(1)); // tone above 1: the paler stone of the rear, which no lamp reaches directly
   c = mix(c, color(0x54472f).mul(0.6), silt.mul(0.75));
   c = mix(c, color(0x46501f).mul(h.mul(0.6).add(0.3)), smoothstep(0.1, 0.9, up).mul(smoothstep(0.5, 0.75, t3.h.add(t1.extra.mul(0.3)))).mul(wet).mul(0.42));
   // Dark film settles in every recess the snails miss, and leaves the edges bare.
@@ -271,7 +292,7 @@ function rockMaterial(renderer) {
   c = mix(c, color(0x9aa088).mul(h.mul(0.6).add(0.5)), dry.mul(film.oneMinus()).mul(smoothstep(0.64, 0.69, t3.h.add(t2.extra.sub(0.5).mul(0.35)))).mul(0.4));
   // Grit thrown up against the foot.
   c = mix(c, color(0x3a3022).mul(0.8), smoothstep(0.35, 0.0, b.z.add(t1.h.mul(0.25))).mul(0.55));
-  const ao = smoothstep(-1.5, 0.4, cav).mul(0.7).add(0.3).mul(smoothstep(0.2, 0.55, t2.h).mul(0.4).add(0.6)).mul(smoothstep(0.0, 0.55, h).mul(0.45).add(0.55));
+  const ao = smoothstep(-1.5, 0.4, cav).mul(0.7).add(0.3).mul(open.mul(0.5).add(0.5)).mul(smoothstep(0.2, 0.55, t2.h).mul(0.4).add(0.6));
   // Mica and quartz: small flat faces, each tilted its own way, that flash when they line up with a lamp and the eye.
   // They grow with distance to stay about four pixels wide, and give up beyond 4 mm.
   const size = far.mul(0.0032).clamp(0.007, 0.05).log2().ceil().exp2().toVar(), cell = positionWorld.div(size).toVar(), ci = floor(cell).toVar();
@@ -280,7 +301,7 @@ function rockMaterial(renderer) {
   const gN = normalize(mix(normal, normalize(N.add(rnd.sub(0.5).mul(1.5))), spark));
   // Worn and broken faces are smooth, pores and dirt are not.
   const polish = smoothstep(0.42, 0.68, t2.extra.mul(0.55).add(t1.extra.mul(0.45)).add(cav.mul(0.07))).mul(smoothstep(0.3, 0.55, t2.h)).mul(dirt.mul(-0.7).add(1)).toVar();
-  const rough = mix(mix(float(0.93), 0.46, polish), 0.34, vein.mul(0.6)).add(t4.h.sub(0.5).mul(micro).mul(0.22));
+  const rough = mix(mix(float(0.93), 0.46, polish), 0.34, vein.mul(0.6)).add(gloss.sub(0.5).mul(-0.25));
   const m = tankMaterial({
     name: 'rock', solid: true, color: c.mul(spark.mul(1.2).add(1)).max(0.004), normal: gN, ao,
     roughness: mix(mix(rough, rough.mul(0.8), wet).add(film.mul(0.15)), 0.16, spark).clamp(0.1, 1), specular: mix(mix(float(0.45), 0.8, polish).mul(film.mul(-0.6).add(1)), 1, spark),

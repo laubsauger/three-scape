@@ -5,6 +5,7 @@ import { U } from './core/env.js';
 import { createWater } from './core/water.js';
 import { createGlass } from './core/glass.js';
 import { compileInBackground } from './core/pipelines.js';
+import { createTouch } from './core/touch.js';
 import { createLights } from './core/lights.js';
 import { createFrame } from './core/frame.js';
 import { buildWorld } from './scene/world.js';
@@ -62,12 +63,18 @@ const water = createWater(renderer, tier);
 scene.add(water.mesh(env));
 // How the time to the first picture is shared out, in seconds on a current laptop. The line of light follows this plan,
 // and its pace follows how fast this computer has really been so far.
-const PLAN = [['hardscape', 4.2], ['aquatic', 1.4], ['emersed', 1.4], ['life', 1], ['atmos', 0.6], ['light', 1.6], ['frames', 2.4], ['shaders', 8]], whole = PLAN.reduce((a, x) => a + x[1], 0), began = performance.now();
-function stage(name) {
-  const i = PLAN.findIndex((x) => x[0] === name), done = PLAN.slice(0, i).reduce((a, x) => a + x[1], 0), pace = done ? Math.min(6, Math.max(0.3, (performance.now() - began) / 1000 / done)) : 1;
-  opening.progress((done + PLAN[i][1] * 0.96) / whole, PLAN[i][1] * pace);
+const PLAN = [
+  ['hardscape', 4.2, 'Stones and driftwood are finding their place.'], ['aquatic', 1.4, 'The plants are taking root.'], ['emersed', 1.4], ['life', 1, 'The fish are waking up.'], ['atmos', 0.6],
+  ['light', 1.6, 'The lamps are warming up.'], ['frames', 2.4], ['shaders', 8, 'The water is settling. Almost there.'],
+], whole = PLAN.reduce((a, x) => a + x[1], 0), began = performance.now();
+/** Step `name` has begun; `share` of it is known to be done. */
+function stage(name, share = 0) {
+  const i = PLAN.findIndex((x) => x[0] === name), [, cost, words] = PLAN[i], done = PLAN.slice(0, i).reduce((a, x) => a + x[1], 0), pace = done ? Math.min(6, Math.max(0.3, (performance.now() - began) / 1000 / done)) : 1;
+  opening.progress((done + cost * Math.min(0.97, share + 0.6 * (1 - share) + (share ? 0 : 0.35))) / whole, cost * pace * (1 - share));
+  if (words && !share) opening.say(words);
 }
 const world = await buildWorld({ renderer, scene, layout, tier, lights, water, env }, (n) => stage(n));
+world.touch = createTouch(renderer);
 const frame = createFrame({ renderer, scene, camera, tier, water, lights, culler: world.culler });
 water.uni.mirror.value = frame.targets.mirror.texture;
 scene.add(createGlass({ env, fresnel: water.fresnel, mirrorTex: water.uni.mirror }));
@@ -84,7 +91,7 @@ function resize() {
   renderer.setSize(innerWidth, innerHeight, false);
   camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix(); frame.reset();
 }
-addEventListener('resize', resize); resize(); setView(q.get('view') || 'hero');
+addEventListener('resize', resize); resize(); setView(q.get('view') || (shotMode ? 'hero' : 'home'));
 
 // Hold the frame rate by trading resolution, slowly enough that nobody sees it happen. If a smaller picture is not
 // faster, the display itself sets the pace (50 Hz, power saving): give the resolution back and accept that pace.
@@ -104,18 +111,22 @@ rig.onCut = () => { if (U.time.value > 3600) rewind(); };
 
 // Only from here on: textures baked while the world was built are drawn once, and must not miss their pipeline.
 const pipelines = compileInBackground(renderer.backend.device);
-let last = performance.now(), ms = 16, n = 0, still = 0, asked = false;
+let dark = 0, last = performance.now(), ms = 16, n = 0, still = 0, asked = 0, told = 0;
 stage('frames');
 renderer.setAnimationLoop((now) => {
   const raw = now - last, dt = Math.min(0.05, Math.max(0, raw / 1000)); last = now;
   if (raw < 400) ms += (raw - ms) * 0.05;
   // The first frames ask for every pipeline. Then wait for them, and only then show the tank.
-  if (still === 0 && n >= 8) { if (!asked) { asked = true; stage('shaders'); } if (pipelines.waiting) return; opening.progress(1, 0.5); if (!shotMode && !q.has('still')) rig.setMode('drift'); still = n; frame.reset(); }
+  if (still === 0 && n >= 8) { if (!asked) { asked = pipelines.waiting || 1; stage('shaders'); }
+    if (pipelines.waiting) { const x = 1 - pipelines.waiting / asked; if (x > told + 0.08) { told = x; stage('shaders', x); } return; }
+    opening.progress(1, 0.3); if (!shotMode && !q.has('still')) rig.setMode('drift'); still = n; frame.reset(); }
   U.time.value += dt; U.dt.value = dt;
   if (!manual) { ui.update(dt, now); rig.update(dt); } else rig.settle(dt);
   water.update(dt);
-  world.update(dt, camera);
-  frame.ui.exposure.value = lights.exposure * 0.72; frame.ui.night.value = lights.night; frame.ui.balance.value.copy(lights.balance);
+  world.update(dt, camera); world.touch.update(dt);
+  // Under water at night the eye adapts to the dark.
+  dark += ((rig.inside ? lights.night * 0.8 : 0) - dark) * (1 - Math.exp(-dt * 1.2));
+  frame.ui.exposure.value = lights.exposure * 0.72 * (1 + dark); frame.ui.night.value = lights.night; frame.ui.balance.value.copy(lights.balance);
   frame.render();
   n++;
   if (!shotMode && n > 160) pace(dt);

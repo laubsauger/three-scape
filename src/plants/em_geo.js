@@ -21,12 +21,12 @@ export class Geo {
   tri(a, b, c) { this.i.push(a, b, c); }
   far(a, b, c) { this.f.push(a, b, c); }
   /** flex grows with the square of the distance to the root; aoR darkens the heart of the plant. */
-  finish(flex = 0.2, aoR = 0, aoMin = 0.3) {
+  finish(flex = 0.2, aoR = 0, aoMin = 0.2) {
     const { p, a } = this;
     for (let k = 0; k < p.length / 3; k++) {
       const d = Math.hypot(p[k * 3], p[k * 3 + 1], p[k * 3 + 2]);
       a[k * 4 + 2] = flex * d * d;
-      if (aoR) { const t = Math.min(1, d / aoR); a[k * 4 + 3] *= aoMin + (1 - aoMin) * t * t * (3 - 2 * t); }
+      if (aoR) { const t = Math.min(1, d / aoR); a[k * 4 + 3] *= (aoMin + (1 - aoMin) * t * t * (3 - 2 * t)) * (d < aoR * 2.5 ? 0.4 + 0.6 * Math.min(1, Math.abs(p[k * 3 + 1]) / (aoR * 0.6)) : 1); } // dark at the foot
     }
     const g = new BufferGeometry();
     g.setAttribute('position', new BufferAttribute(new Float32Array(p), 3));
@@ -56,6 +56,13 @@ export function spine(p, d, u, len, n, { droop = 0, curl = 0, side = 0, wob = 0,
     s = norm(add(s, d, -dot(s, d))); u = cross(s, d);
   }
   return out;
+}
+
+/** Lets a hanging thread wander in slow curves, more towards its free end. */
+export function wander(sp, r, amp) {
+  const a = r() * 6.28, b = r() * 6.28, f = 3 + r() * 4, c = 7 + r() * 6;
+  for (const q of sp) { const k = amp * q.t ** 0.7; q.p = [q.p[0] + k * (Math.sin(q.t * f + a) - Math.sin(a) + 0.35 * Math.sin(q.t * c + b)), q.p[1], q.p[2] + k * (Math.cos(q.t * f * 0.8 + b) - Math.cos(b) + 0.35 * Math.sin(q.t * c + a))]; }
+  return sp;
 }
 
 const PROF = {
@@ -100,20 +107,21 @@ export function blade(g, sp, { w, prof = 'lance', nx = 2, fold = 0.12, dish = 0,
     if (nx < 2) g.far(V(0, 0), V(nx, 0), V(0, ny)); else { const j = ny > 2 ? Math.round(ny * 0.4) : 1; g.far(V(nx >> 1, 0), V(0, j), V(nx, j)); g.far(V(0, j), V(nx, j), V(nx >> 1, ny)); }
     return;
   }
-  const rows = ny >= 7 ? [0, Math.round(ny * 0.3), Math.round(ny * 0.65), ny] : ny > 2 ? [0, Math.round(ny * 0.45), ny] : [0, ny], cols = nx >= 6 ? [0, nx >> 1, nx] : [0, nx];
+  const rows = ny >= 7 ? [0, Math.round(ny * 0.3), Math.round(ny * 0.65), ny] : ny > 2 ? [0, Math.round(ny * 0.45), ny] : [0, ny], cols = nx >= 4 ? [0, nx >> 1, nx] : [0, nx];
   for (let j = 1; j < rows.length; j++) for (let i = 1; i < cols.length; i++) {
     const a = V(cols[i - 1], rows[j - 1]), b = V(cols[i], rows[j - 1]), c = V(cols[i - 1], rows[j]), d = V(cols[i], rows[j]);
     g.far(a, b, c); if (j < rows.length - 1 || !tip) g.far(b, d, c);
   }
 }
 /** Tube along a spine, radius r0 to r1. */
-export function tube(g, sp, r0, r1, { sides = 3, ao = 1, age = 0.5, part = 1, rnd = 0, step = 1 } = {}) {
+export function tube(g, sp, r0, r1, { sides = 3, ao = 1, age = 0.5, part = 1, rnd = 0, step = 1, knot = 0 } = {}) { // knot: uneven thickness of old roots, thin where they leave the bark
   const base = g.count, rows = [];
   for (let j = 0; j < sp.length; j += step) rows.push(sp[j]);
   if (rows[rows.length - 1] !== sp[sp.length - 1]) rows.push(sp[sp.length - 1]);
-  for (const q of rows) for (let i = 0; i < sides; i++) {
+  for (const [j, q] of rows.entries()) for (let i = 0; i < sides; i++) {
     const a = (i / sides) * 6.2832, n = add([q.s[0] * Math.cos(a), q.s[1] * Math.cos(a), q.s[2] * Math.cos(a)], q.u, Math.sin(a));
-    g.vert(add(q.p, n, r0 + (r1 - r0) * q.t), n, (i / sides) * 2 - 1, q.t, ao, age, part, rnd, r0 + (r1 - r0) * q.t);
+    const k = knot ? (1 + knot * (Math.sin(j * 0.9 + rnd * 40) * 0.6 + Math.sin(j * 2.3 + i * 2.1 + rnd * 90) * 0.5)) * Math.min(1, 0.3 + j * 0.14) : 1;
+    g.vert(add(q.p, n, (r0 + (r1 - r0) * q.t) * k), n, (i / sides) * 2 - 1, q.t, ao, age, part, rnd, r0 + (r1 - r0) * q.t);
   }
   for (let j = 0; j < rows.length - 1; j++) for (let i = 0; i < sides; i++) {
     const a = base + j * sides + i, b = base + j * sides + ((i + 1) % sides);

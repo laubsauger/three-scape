@@ -87,13 +87,13 @@ export function createRig({ camera, canvas, world, layout, frame, veil }) {
     return s.t.clone().add(new Vector3(o.x * Math.cos(a) + o.z * Math.sin(a), o.y, -o.x * Math.sin(a) + o.z * Math.cos(a)).multiplyScalar(dolly));
   };
   // How the piece begins: low from the right corner, along the trunk, slowly drawing nearer.
-  const OPENING = { name: 'hero', a: new Vector3(14, 3.1, 27), b: new Vector3(7.5, 4.2, 20.5), ta: new Vector3(-1.5, 5.2, 0), tb: new Vector3(-0.4, 4.6, 0), mm: 40, dur: 70 };
+  const home = load('home'), OPENING = { name: 'home', a: home.p, b: new Vector3(7.5, 4.2, 20.5), ta: home.t, tb: new Vector3(-0.4, 4.6, 0), mm: home.mm, dur: 70 };
   let begun = false;
   function nextShot() {
     const hot = world.life?.interesting?.();
     const roll = Math.random();
     let s;
-    if (!begun) { begun = true; s = { ...OPENING }; } else if (hot && roll < 0.42 && lastShot !== 'animal') {
+    if (!begun) { begun = true; s = { ...OPENING, a: home.p.clone() }; } else if (hot && roll < 0.42 && lastShot !== 'animal') {
       const h = new Vector3().copy(hot.position), side = Math.random() < 0.5 ? -1 : 1;
       const p = new Vector3(h.x + side * (1.5 + Math.random() * 4), Math.min(10, Math.max(1.4, h.y + 0.6 + Math.random())), HALF.z + 7 + Math.random() * 5);
       s = { name: 'animal', a: p, b: p.clone().add(new Vector3(-side * 1.6, 0.2, -0.8)), ta: h, tb: h.clone(), follow: hot, mm: 95, dur: 26 + Math.random() * 12 };
@@ -158,30 +158,57 @@ export function createRig({ camera, canvas, world, layout, frame, veil }) {
   const pointers = new Map();
   let pinch = 0;
   const takeOver = () => { if (mode === 'drift') { api.setMode('still'); } cancel(); idle = 0; };
+  // One rule everywhere: the scene follows the hand. In front of the glass it turns round the spot that was grabbed; inside the
+  // tank the eye itself turns, just as fast as the picture is pulled. Which of the two holds is settled when the hand goes down.
+  const Y = new Vector3(0, 1, 0), grip = new Vector3(), spin = { x: 0, y: 0, at: 0 };
+  let within = false;
+  const perPixel = () => (2 * Math.tan((camera.fov * Math.PI) / 360)) / innerHeight;
+  /** The spot under the cursor: rock, wood, ground, or else the middle of the tank along that line. */
+  function spot(x, y, out) {
+    out.set((x / innerWidth) * 2 - 1, 1 - (y / innerHeight) * 2, 0.5).unproject(camera).sub(camera.position).normalize();
+    fwd.copy(out);
+    const o = camera.position;
+    for (let d = 0.3, i = 0; i < 160 && d < 95; i++) {
+      v.copy(o).addScaledVector(fwd, d);
+      if (inTank(v)) {
+        const s = Math.min(world.solid(v.x, v.y, v.z), v.y - world.ground.bed(v.x, v.z));
+        if (s < 0.06) return out.copy(v);
+        d += Math.max(0.08, s * 0.8);
+      } else d += 0.4;
+    }
+    const s = Math.max(1.5, v.set(0, 4.5, 0).sub(o).dot(fwd));
+    return out.copy(o).addScaledVector(fwd, inTank(o) ? Math.min(s, 6) : s).clamp(v.set(-HALF.x, 0, -HALF.z), new Vector3(HALF.x, TANK.h, HALF.z));
+  }
+  function grab(x, y) {
+    within = inTank(wantP); spin.x = spin.y = 0;
+    spot(x, y, grip);
+    const d = wantP.distanceTo(grip);
+    // From far away the whole tank turns like something on a table, not round one of its ends.
+    if (!within) grip.lerp(v.set(0, 5, 0), Math.min(0.85, Math.max(0, (d - 10) / 25)));
+    // The point looked at lies as deep as the spot held. Moving it along the line of sight does not change the picture.
+    basis(); wantT.copy(wantP).addScaledVector(fwd, Math.max(1.5, d));
+  }
   const turn = (dx, dy) => {
-    v.copy(wantP).sub(wantT);
-    const r = v.length();
-    let th = Math.atan2(v.x, v.z) - dx * 0.0045, ph = Math.acos(Math.min(1, Math.max(-1, v.y / r))) + dy * 0.0045;
-    ph = Math.min(Math.PI - 0.25, Math.max(0.12, ph));
-    if (inTank(wantP)) { // inside the tank the eye turns instead of the world
-      const f = wantT.clone().sub(wantP), l = f.length();
-      let a = Math.atan2(f.x, f.z) - dx * 0.003, b = Math.asin(f.y / l) - dy * 0.003;
-      b = Math.min(1.4, Math.max(-1.4, b));
-      wantT.set(wantP.x + Math.sin(a) * Math.cos(b) * l, wantP.y + Math.sin(b) * l, wantP.z + Math.cos(a) * Math.cos(b) * l);
-    } else wantP.set(wantT.x + r * Math.sin(ph) * Math.sin(th), wantT.y + r * Math.cos(ph), wantT.z + r * Math.sin(ph) * Math.cos(th));
+    basis();
+    const pitch = Math.asin(Math.min(1, Math.max(-1, fwd.y))), k = within ? perPixel() : 0.0034, lim = within ? [-1.35, 1.35] : [-1.4, 0.45];
+    const a = within ? dx * k : -dx * k, b = Math.min(lim[1], Math.max(lim[0], pitch + (within ? dy : -dy) * k)) - pitch;
+    if (within) { wantT.sub(wantP).applyAxisAngle(right, b).applyAxisAngle(Y, a).add(wantP); return; }
+    const tilt = (q) => q.sub(grip).applyAxisAngle(right, b).applyAxisAngle(Y, a).add(grip);
+    tilt(wantP); tilt(wantT);
+    // Never into the glass or the ground by turning: slide outwards along the line from the spot held.
+    v.copy(wantP).sub(grip).normalize();
+    for (let i = 0; i < 60 && (Math.abs(wantP.x) < HALF.x + 0.6 && Math.abs(wantP.z) < HALF.z + 0.6 && wantP.y < TANK.h + 0.6); i++) { wantP.addScaledVector(v, 0.2); wantT.addScaledVector(v, 0.2); }
   };
   const basis = () => { fwd.copy(wantT).sub(wantP).normalize(); right.crossVectors(fwd, v.set(0, 1, 0)).normalize(); up.crossVectors(right, fwd); };
-  const pan = (dx, dy) => { basis(); const k = (wantP.distanceTo(wantT) * 0.9) / innerHeight / (wantMm / 27); v.copy(right).multiplyScalar(-dx * k).addScaledVector(up, dy * k); wantP.add(v); wantT.add(v); };
-  const dolly = (k) => {
-    const d = wantP.distanceTo(wantT);
-    basis();
-    // Close to the target the camera carries the target along, so you can dive in and keep going.
-    const step = d * (1 - k);
-    wantP.addScaledVector(fwd, step);
-    if (d - step < 2) wantT.copy(wantP).addScaledVector(fwd, 2);
-    if (wantP.length() > 95) wantP.setLength(95);
+  const pan = (dx, dy) => { basis(); const k = wantP.distanceTo(wantT) * perPixel(); v.copy(right).multiplyScalar(-dx * k).addScaledVector(up, dy * k); wantP.add(v); wantT.add(v); };
+  // Towards the spot under the cursor, and through the glass when it lies in the water. Away again, the tank comes back to the middle.
+  const dolly = (k, x = innerWidth / 2, y = innerHeight / 2) => {
+    spot(x, y, grip);
+    const d = Math.max(0.5, wantP.distanceTo(grip)), step = k < 1 ? Math.min(d * (1 - k), Math.max(0, d - 1.4)) : Math.min(6, Math.max(0.15, d * (1 - 1 / k))) * -1;
+    v.copy(grip).sub(wantP).normalize().multiplyScalar(step); wantP.add(v); wantT.add(v);
+    if (k > 1 && !inTank(wantP)) { wantT.lerp(v.set(0, 5, 0), Math.min(0.12, (k - 1) * 0.5)); if (wantP.length() > 48) wantP.setLength(48); }
   };
-  canvas.addEventListener('pointerdown', (e) => { canvas.setPointerCapture(e.pointerId); pointers.set(e.pointerId, [e.clientX, e.clientY]); drag = { pan: e.button === 2 || e.shiftKey, moved: 0 }; pinch = 0; });
+  canvas.addEventListener('pointerdown', (e) => { canvas.setPointerCapture(e.pointerId); pointers.set(e.pointerId, [e.clientX, e.clientY]); drag = { pan: e.button === 2 || e.shiftKey, moved: 0, held: false }; pinch = 0; spin.x = spin.y = 0; });
   canvas.addEventListener('pointermove', (e) => {
     const p = pointers.get(e.pointerId);
     if (!p || mode === 'window') return;
@@ -189,23 +216,34 @@ export function createRig({ camera, canvas, world, layout, frame, veil }) {
     pointers.set(e.pointerId, [e.clientX, e.clientY]);
     drag.moved += Math.abs(dx) + Math.abs(dy);
     if (drag.moved < 4) return;
-    takeOver(); smooth = 9;
+    takeOver(); smooth = 14;
+    if (!drag.held) { drag.held = true; wantP.copy(pos); wantT.copy(tgt); wantMm = mm; grab(e.clientX, e.clientY); }
     if (pointers.size === 2) {
       const [a, b] = [...pointers.values()], d = Math.hypot(a[0] - b[0], a[1] - b[1]);
-      if (pinch) dolly(pinch / d); pinch = d; pan(dx / 2, dy / 2);
-    } else if (drag.pan) pan(dx, dy); else turn(dx, dy);
+      if (pinch) dolly(pinch / d, (a[0] + b[0]) / 2, (a[1] + b[1]) / 2); pinch = d; pan(dx / 2, dy / 2);
+    } else if (drag.pan) pan(dx, dy); else {
+      turn(dx, dy);
+      const now = performance.now(), dt = Math.max(4, now - spin.at) / 1000, w = Math.min(1, dt * 14); spin.at = now;
+      spin.x += (dx / dt - spin.x) * w; spin.y += (dy / dt - spin.y) * w;
+    }
   });
-  const endPointer = (e) => { pointers.delete(e.pointerId); if (drag && drag.moved < 4 && e.type === 'pointerup') api.onTap?.(e); };
+  let tap = { at: 0, x: 0, y: 0 };
+  const endPointer = (e) => { pointers.delete(e.pointerId); if (performance.now() - spin.at > 70) spin.x = spin.y = 0; 
+    if (!drag || drag.moved >= 4 || e.type !== 'pointerup') return;
+    const now = performance.now(), twice = now - tap.at < 340 && Math.hypot(e.clientX - tap.x, e.clientY - tap.y) < 30;
+    tap = { at: twice ? 0 : now, x: e.clientX, y: e.clientY };
+    if (twice && mode !== 'window') api.view('home'); else api.onTap?.(e);
+  };
   canvas.addEventListener('pointerup', endPointer); canvas.addEventListener('pointercancel', endPointer);
   canvas.addEventListener('contextmenu', (e) => e.preventDefault());
-  canvas.addEventListener('wheel', (e) => { e.preventDefault(); if (mode === 'window') return; takeOver(); smooth = 6; dolly(Math.exp(Math.max(-80, Math.min(80, e.deltaY)) * 0.0022)); }, { passive: false });
+  canvas.addEventListener('wheel', (e) => { e.preventDefault(); if (mode === 'window') return; takeOver(); smooth = 7; spin.x = spin.y = 0; dolly(Math.exp(Math.max(-80, Math.min(80, e.deltaY)) * 0.0022), e.clientX, e.clientY); }, { passive: false });
   addEventListener('keydown', (e) => { if (!e.metaKey && !e.ctrlKey && !e.target.closest?.('input')) keys.add(e.code); });
   addEventListener('keyup', (e) => keys.delete(e.code)); addEventListener('blur', () => keys.clear());
 
   const api = {
     onTap: null, onMode: null, onCut: null,
     blink(fn) { if (!fading) curtain(700, fn); },
-    get mode() { return mode; }, target: tgt,
+    get mode() { return mode; }, get inside() { return inTank(pos); }, target: tgt,
     /** Where the viewer's head is, in screen heights from the middle of the screen; z as a change of distance. Used by head tracking. */
     look,
     setMode(m) {
@@ -220,7 +258,7 @@ export function createRig({ camera, canvas, world, layout, frame, veil }) {
     view(name, cut = false) {
       const s = load(name);
       if (mode !== 'still') api.setMode('still');
-      cancel();
+      cancel(); spin.x = spin.y = 0;
       if (cut) { jump(s); return; }
       let far = inTank(s.p) !== inTank(pos);
       for (let i = 1; i < 24 && !far; i++) { v.lerpVectors(pos, s.p, i / 24); far = inTank(v) !== inTank(pos) || (inTank(v) && world.solid(v.x, v.y, v.z) < 0.15); }
@@ -242,6 +280,10 @@ export function createRig({ camera, canvas, world, layout, frame, veil }) {
           v.copy(fwd).multiplyScalar(f * sp).addScaledVector(right, s * sp); v.y += h * sp;
           wantP.add(v); wantT.add(v);
         }
+        // Let go in motion and it glides out.
+        if (!pointers.size && Math.abs(spin.x) + Math.abs(spin.y) > 6) { const e = Math.exp(-dt * 5); turn(Math.max(-900, Math.min(900, spin.x)) * dt * 0.6, Math.max(-900, Math.min(900, spin.y)) * dt * 0.6); spin.x *= e; spin.y *= e; }
+        // Nobody gets lost in the dark: when the tank has left the view, it drifts back in.
+        if (!pointers.size && !inTank(wantP)) { v.copy(wantT); v.clamp(right.set(-HALF.x, 0, -HALF.z), up.set(HALF.x, TANK.h, HALF.z)); if (v.distanceTo(wantT) > 1) wantT.lerp(v, 1 - Math.exp(-dt * 1.5)); }
         right.copy(wantP); keepClear(wantP); wantT.add(right.subVectors(wantP, right));
       }
       const k = 1 - Math.exp(-dt * (mode === 'drift' ? 4 : smooth));

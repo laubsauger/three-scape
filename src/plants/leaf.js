@@ -11,7 +11,7 @@
 // Plants are modelled with local +y as the growth axis, root at the origin, in world units (1 = 10 cm).
 // Vertex data:  lf  = (across -1..1, along 0..1, ao 0..1, half width / length)
 //               tangent = (across the blade * length, half width / length); on stems (around, radius). Instances turn and scale it.
-//               aux = (flex: sway in units per unit of current, age 0 old .. 1 new, leaf random 0..1, 0 blade .. 1 stem)
+//               aux = (flex: sway in units per unit of current, age 0 old .. 1 new, leaf random 0..1, 0 blade .. 1 stem, 2 root)
 // Flex should be 0 at the root and grow about quadratically with height, continuous between stem and leaf base.
 import { BufferGeometry, BufferAttribute, Matrix4, Vector3, Quaternion, Color } from 'three/webgpu';
 import {
@@ -96,6 +96,7 @@ export class Foliage {
       const x = V.cross(V.add(G(i + 1, jr), G(i - 1, jr), -1), V.add(G(i, j + 1), G(i, j - 1), -1));
       nor[j * cols + i] = V.dot(x, x) < 1e-16 ? N : V.norm(x);
       if (V.dot(nor[j * cols + i], N) < 0 && Math.abs(curl) < 1.2) nor[j * cols + i] = V.add([0, 0, 0], nor[j * cols + i], -1);
+      if (nx === 1) { const q = (v0 + j * cols + i) * 4; nor[j * cols + i] = V.norm(V.add(nor[j * cols + i], [this.s[q] / L, this.s[q + 1] / L, this.s[q + 2] / L], i ? 0.5 : -0.5)); } // two-row blades are lit as if arched
     }
     for (let k = 0; k < g.length; k++) { this.p.push(...g[k]); this.n.push(...nor[k]); }
     const same = (a, b) => Math.abs(g[a][0] - g[b][0]) + Math.abs(g[a][1] - g[b][1]) + Math.abs(g[a][2] - g[b][2]) < 1e-6;
@@ -122,7 +123,7 @@ export class Foliage {
   }
 
   /** Round stem through pts. flex: number per point (array) or [base, tip]; sides 3 is enough for thin stems. */
-  tube({ pts, r0, r1 = r0, sides = 3, age = 0.5, rnd = 0.5, ao = [1, 1], flex = [0, 0], cap = false, far = 1 }) {
+  tube({ pts, r0, r1 = r0, sides = 3, age = 0.5, rnd = 0.5, ao = [1, 1], flex = [0, 0], cap = false, far = 1, root = false }) {
     const n = pts.length, v0 = this.p.length / 3;
     let N = null;
     for (let j = 0; j < n; j++) {
@@ -133,7 +134,7 @@ export class Foliage {
       for (let i = 0; i <= sides; i++) {
         const a = (i / sides) * 6.2832, d = [0, 1, 2].map((k) => N[k] * Math.cos(a) + S[k] * Math.sin(a));
         this.p.push(pts[j][0] + d[0] * r, pts[j][1] + d[1] * r, pts[j][2] + d[2] * r); this.n.push(...d);
-        this.l.push((i / sides) * 2 - 1, t, ao[0] + (ao[1] - ao[0]) * t, 0.1); this.a.push(f, age, rnd, 1); this.s.push(...V.cross(T, d), r);
+        this.l.push((i / sides) * 2 - 1, t, ao[0] + (ao[1] - ao[0]) * t, 0.1); this.a.push(f, age, rnd, root ? 2 : 1); this.s.push(...V.cross(T, d), r);
       }
     }
     for (let j = 0; j < n - 1; j++) for (let i = 0; i < sides; i++) {
@@ -164,6 +165,33 @@ export class Foliage {
       for (const s of [-1, 1]) put(V.add(V.add(p, dir, L * t), V.norm(V.add(V.add(dir, S, s * 0.95), N, 0.15)), l), 0, 0, dir);
       this.i.push(v, v + 1, v + 2, v + 1, v, v + 3);
     }
+  }
+
+  /**
+   * Shade inside the plant: leaf area is dropped into cells, and each vertex looks up through them in five directions.
+   * Written into ao, which darkens colour and ambient light. foot: height over which the base fades to dark at the ground.
+   */
+  shade({ floor = 0.26, foot = 0.14, dark = 0.22 } = {}) {
+    const P = this.p, n = P.length / 3, lo = [1e9, 1e9, 1e9], hi = [-1e9, -1e9, -1e9];
+    for (let i = 0; i < P.length; i++) { const k = i % 3; if (P[i] < lo[k]) lo[k] = P[i]; if (P[i] > hi[k]) hi[k] = P[i]; }
+    const size = [0, 1, 2].map((k) => hi[k] - lo[k]), h = Math.max(0.02, Math.min(0.14, Math.cbrt(size[0] * size[1] * size[2]) / 9 || 0.02)), N = size.map((q) => Math.ceil(q / h) + 1), G = new Float32Array(N[0] * N[1] * N[2]);
+    const at = (x, y, z) => { const a = Math.floor((x - lo[0]) / h), b = Math.floor((y - lo[1]) / h), c = Math.floor((z - lo[2]) / h); return a < 0 || b < 0 || c < 0 || a >= N[0] || b >= N[1] || c >= N[2] ? -1 : a + N[0] * (b + N[1] * c); };
+    for (let i = 0; i < this.i.length; i += 3) {
+      const [a, b, c] = [this.i[i] * 3, this.i[i + 1] * 3, this.i[i + 2] * 3], q = [0, 1, 2].map((k) => (P[a + k] + P[b + k] + P[c + k]) / 3);
+      const x = V.cross([P[b] - P[a], P[b + 1] - P[a + 1], P[b + 2] - P[a + 2]], [P[c] - P[a], P[c + 1] - P[a + 1], P[c + 2] - P[a + 2]]);
+      G[at(...q)] += Math.hypot(...x) / 2;
+    }
+    const D = [[0, 1, 0], [0.7, 0.7, 0], [-0.7, 0.7, 0], [0, 0.7, 0.7], [0, 0.7, -0.7]], deep = new Float32Array(n);
+    for (let i = 0; i < n; i++) for (const d of D) for (let k = 1; k < 9; k++) {
+      const g = at(P[i * 3] + d[0] * h * k, P[i * 3 + 1] + d[1] * h * k, P[i * 3 + 2] + d[2] * h * k);
+      if (g < 0) { if (k > 1) break; } else deep[i] += G[g];
+    }
+    const mid = Float32Array.from(deep).sort()[Math.floor(n * 0.7)] || 1;
+    for (let i = 0; i < n; i++) {
+      const y = foot ? Math.max(0, Math.min(1, P[i * 3 + 1] / foot)) : 1;
+      this.l[i * 4 + 2] *= (floor + (1 - floor) * Math.exp((-1.1 * deep[i]) / mid)) * (dark + (1 - dark) * y * (2 - y));
+    }
+    return this;
   }
 
   build(shortAt = 0.0028) {
@@ -205,8 +233,8 @@ const LAG = 0.42;
 /** Thin blades and stems widen to one pixel, so that far ones stay lines instead of breaking into dots. Local space, vertex stage. */
 const swell = () => {
   const pixel = cameraPosition.sub(mirrorPoint(positionLocal)).length().div(cameraProjectionMatrix.element(1).y.abs().mul(screenSize.y)); // half a pixel over there
-  const size = tangentLocal.length().max(1e-6), half = size.mul(attribute('tangent', 'vec4').w), out = mix(tangentLocal.div(size).mul(lfN.x), normalize(normalLocal), auxN.w);
-  return out.mul(pixel.mul(1.05).min(0.02).sub(half).max(0));
+  const size = tangentLocal.length().max(1e-6), half = size.mul(attribute('tangent', 'vec4').w), out = mix(tangentLocal.div(size).mul(lfN.x), normalize(normalLocal), auxN.w.min(1));
+  return out.mul(pixel.mul(1.2).min(0.02).sub(half).max(0));
 };
 export const swayDelta = ({ kind = 'water', t, f = auxN.x, ph = auxN.z.mul(43).add(seedN.y.mul(6.28)), tip = float(0), along = lfN.y, whip = 0, drift = 0 }) => {
   const p = positionLocal;
@@ -235,7 +263,7 @@ export const swayDelta = ({ kind = 'water', t, f = auxN.x, ph = auxN.z.mul(43).a
  */
 export function leafMaterial(o) {
   const { veins = 0, slope = 0.35, veinAmount = 0.35, blister = 0, parallel = 0, trans = 0.45, rough = 0.6, gloss = 0.1, dryGloss = 1, vary = 0.35,
-    damage = 0.03, holes = false, sway = 'water', flutter = 0.004, ceiling = null, sheen = null, surf = null, whip = 0, drift = 0, depth = 0.45, algae = 0.5, comb = false, sori = false, edge = 0.3, leafVary = 0.3, broad = false } = o;
+    damage = 0.03, holes = false, sway = 'water', flutter = 0.004, ceiling = null, sheen = null, surf = null, whip = 0, drift = 0, depth = 0.78, algae = 0.5, comb = false, sori = false, edge = 0.3, leafVary = 0.3, broad = false } = o;
   const u = lfN.x, t = lfN.y, au = abs(u), age = auxN.y, stem = smoothstep(0.4, 0.6, auxN.w);
   const face = dot(normalWorldGeometry, cameraPosition.sub(positionWorld)).greaterThanEqual(0);
 
@@ -281,14 +309,15 @@ export function leafMaterial(o) {
   }
   c = c.mul(rim.mul(edge).add(1));
   c = mix(c, hex(o.stem ?? o.mid), stem.mul(0.9));
-  const cav = lfN.z;
-  c = c.mul(cav.mul(depth).add(1 - depth));
+  c = mix(c, mix(vec3(0.05, 0.028, 0.012), vec3(0.18, 0.13, 0.07), age), smoothstep(1.4, 1.6, auxN.w)); // roots: pale when young, then brown
+  const cav = lfN.z, open = smoothstep(0.35, 0.95, cav);
+  c = c.mul(cav.mul(depth).add(1 - depth)).mul(open.mul(t.mul(0.4).add(0.08)).mul(stem.oneMinus()).add(1.15)); // dark inside, bright tips
   let teeth = null;
   if (comb) { // one blade carries a whole feathery frond: side branches with toothed edges and uneven lengths
     const s = t.div(lfN.w.max(0.02)).mul(comb).sub(au.mul(comb * 0.75)).add(u.greaterThan(0).select(0.5, 0)), row = floor(s), f = fract(s).sub(0.5).abs(), far = fwidth(s).mul(0.8).clamp(0, 1);
     const h = fract(sin(row.mul(12.99).add(auxN.z.mul(78.2)).add(u.greaterThan(0).select(4.1, 0))).mul(43758.5)), tooth = fract(au.mul(6).add(h));
     const w = tooth.mul(-0.16).add(0.44).mul(au.div(h.mul(0.6).add(0.45)).pow(2).oneMinus().max(0));
-    c = mix(c, hex(o.young).mul(1.15), smoothstep(0.45, 1, t).mul(0.45)); // growing tips
+    c = mix(c, hex(o.young).mul(1.15), smoothstep(0.45, 1, t).mul(far.mul(-0.5).add(1)).mul(0.45)); // growing tips
     teeth = f.lessThan(mix(w, float(0.5), far)).and(au.lessThan(h.mul(0.6).add(0.45))).or(au.lessThan(t.mul(-0.05).add(0.075)));
     c = c.mul(mix(f.mul(-1.5).add(1.35), float(0.95), far)).mul(h.mul(0.5).add(0.75)).mul(au.mul(0.55).add(0.65));
   }
@@ -305,7 +334,7 @@ export function leafMaterial(o) {
   const glow = pow(c.div(peak).mul(vec3(1, 1, 0.72)).max(0.02), vec3(thick.mul(0.9).add(0.75))).mul(peak).mul(exp(thick.mul(-1.25))).mul(stem.mul(0.85).oneMinus()).mul(max(float(trans), sickly.mul(0.6))).mul(2.5);
   const dry = smoothstep(WATER_Y - 0.02, WATER_Y + 0.04, positionWorld.y);
   const opts = {
-    name: o.name || 'leaf', color: c, translucency: glow, ao: cav,
+    name: o.name || 'leaf', color: c, translucency: glow, ao: pow(cav, float(0.65)),
     roughness: float(rough).add(face.select(0, 0.25)).add(vein.mul(0.1)).add(auxN.z.sub(0.5).mul(0.1)).sub(rim.mul(0.12)), specular: face.select(1, 0.35).mul(mix(float(gloss).mul(rim.mul(1.5).add(1)), float(dryGloss), dry)),
     ...o.extra,
   };
@@ -321,7 +350,7 @@ export function leafMaterial(o) {
   }
   if (teeth) opts.mask = teeth;
   if (sway) {
-    const tip = lfN.y.mul(lfN.y).mul(auxN.w.oneMinus()).mul(flutter), at = (tm) => swayDelta({ kind: sway, t: tm, tip, whip, drift });
+    const tip = lfN.y.mul(lfN.y).mul(auxN.w.oneMinus().max(0)).mul(flutter), at = (tm) => swayDelta({ kind: sway, t: tm, tip, whip, drift });
     let q = positionLocal.add(at(U.time));
     const wave = surf ? surf(q.xz).x : float(0);
     if (ceiling !== null) q = vec3(q.x, min(q.y, wave.add(ceiling).sub(auxN.z.mul(0.05))), q.z);

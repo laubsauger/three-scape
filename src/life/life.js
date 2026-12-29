@@ -49,7 +49,7 @@ export function buildLife(world) {
   const cm = world.cm, L = world.layout;
   M.hot = Object.values(L.spots).map(cm).filter((p) => p[1] < WATER_Y - 1);
   const settle = (p, room) => { const o = [...p]; for (let i = 0; i < 400; i++) { const x = p[0] + Math.cos(i * 2.4) * i * 0.008, z = p[2] + Math.sin(i * 2.4) * i * 0.008; if (Math.abs(x) < HALF.x - 0.6 && Math.abs(z) < HALF.z - 0.6 && nav.hard(x, nav.bedAt(x, z) + room * 0.7, z) > room) { o[0] = x; o[2] = z; break; } } o[1] = nav.bedAt(o[0], o[2]); return o; };
-  M.ramHome = settle(cm(L.spots.archFloor), 0.55); M.coryPile = settle([6.4, 0.5, 2.2], 0.5); M.cave = settle(cm(L.spots.cave), 0.35); M.cave[1] += 0.45;
+  M.shadeSpots = nav.shaded(rand, 6); M.ramHome = settle(cm(L.spots.archFloor), 0.55); M.coryPile = settle([6.4, 0.5, 2.2], 0.5); M.cave = settle(cm(L.spots.cave), 0.35); M.cave[1] += 0.45;
   const hatch = [5.2, 1.4]; M.hatchHome = hatch;
 
   // ---- populate ----
@@ -77,7 +77,7 @@ export function buildLife(world) {
   M.landNodes = land.landNodes(M); if (M.landNodes.length < 5) M.landNodes = nav.nodes.filter((n) => !n.wet);
   M.perches = nav.nodes.filter((n) => n.kind === 'hard' && n.y > WATER_Y + 0.6 && n.y < 10.4 && n.ny > 0.75); if (!M.perches.length) M.perches = M.landNodes;
   const frogBase = rig.alloc(2); for (let i = 0; i < 2; i++) { const a = makeAgent(M, 'frog', i, frogBase + i, 0.21, rand); const front = M.landNodes.filter((n) => n.z > -2.2), n = (front.length ? front : M.landNodes)[(rand() * (front.length || M.landNodes.length)) | 0]; Object.assign(a, { name: NAMES.frog[i], female: i, q: [0, 0, 0, 1], h: [0.6, 0, 0.8], nx: n.nx, ny: n.ny, nz: n.nz, x: n.x, y: n.y, z: n.z, anim: { leap: 0, crouch: 0, throat: 0, head: 0, breath: 0 } }); add(a); }
-  M.butterfly = land.makeButterfly(M, rig.alloc(1)); const bitBase = rig.alloc(200); M.bits = createBits(M, bitBase, 200); land.initTails(M);
+  M.butterfly = land.makeButterfly(M, rig.alloc(1)); const bitBase = rig.alloc(200), walkers = [...by.amano, ...by.cherry, ...by.snail, ...by.cory], shadeBase = rig.alloc(walkers.length); M.bits = createBits(M, bitBase, 200); land.initTails(M);
   M.puff = (x, z, n) => { if (!sim.mute) M.bits.puff(x, z, n); }; M.bubbles = (x, y, z) => { if (!sim.mute) M.bits.bubbles(x, y, z); }; M.scent = M.bits.scent;
 
   // ---- draw ----
@@ -91,12 +91,12 @@ export function buildLife(world) {
   rig.draw({ name: 'nerites', geometry: small.snailGeo(), base: snailBase, count: 6, where: 'both', pose: small.snailPose, surface: small.snailSurface(rig, snailBase) });
   rig.draw({ name: 'frogs', geometry: small.frogGeo(), base: frogBase, count: 2, where: 'both', pose: small.frogPose, surface: small.frogSurface(rig, frogBase) });
   const fly = rig.draw({ name: 'glasswing', geometry: small.butterflyGeo(), base: M.butterfly.slot, count: 1, where: 'dry', pose: small.butterflyPose, surface: small.butterflySurface(), mirror: false, order: 3 });
-  rig.draw({ name: 'bits', geometry: small.bitGeo(), base: bitBase, count: 200, where: 'both', pose: small.bitPose, surface: small.bitSurface(rig, bitBase), mirror: false, shadow: false, order: 2 });
+  rig.draw({ name: 'bits', geometry: small.bitGeo(), base: bitBase, count: 200 + walkers.length, where: 'both', pose: small.bitPose, surface: small.bitSurface(rig, bitBase), mirror: false, shadow: false, order: 1 });
 
   // ---- the director of rare events ----
   const day = () => M.day > 0.25, dusk = () => Math.abs(M.hour - 19.5) < 1.5 || Math.abs(M.hour - 7) < 1;
   const EVENTS = [ // name, per hour, condition, action, big
-    ['spar', 12, day, () => school.spar(M)], ['flash', 1, day, () => school.flash(M), 1], ['cory dash', 2, () => true, () => { const c = by.cory.filter((a) => a.state !== 'air dash').slice(0, 2 + ((rand() * 3) | 0)); c.forEach((a) => bottom.airDash(M, a)); M.log('The corys dashed up for air together'); M.highlight(() => [c[0].x, c[0].y, c[0].z], 1.2, 'Corys gulp air', 0.8, 7); return true; }],
+    ['spar', 45, day, () => school.spar(M)], ['display', 40, day, () => school.display(M)], ['flash', 16, () => day() && M.t - (M.scareT || 0) > 60, () => school.flash(M)], ['ram tiff', 26, day, () => bottom.ramTiff(M)], ['cory dash', 2, () => true, () => { const c = by.cory.filter((a) => a.state !== 'air dash').slice(0, 2 + ((rand() * 3) | 0)); c.forEach((a) => bottom.airDash(M, a)); M.log('The corys dashed up for air together'); M.highlight(() => [c[0].x, c[0].y, c[0].z], 1.2, 'Corys gulp air', 0.8, 7); return true; }],
     ['ram display', 1.5, day, () => bottom.ramDisplay(M)], ['moult', 0.3, () => M.day < 0.3 || rand() < 0.3, () => walk.startMoult(M), 1], ['frenzy', 0.4, () => M.moulted > 0 && M.t - M.moulted < 1800, () => walk.frenzy(M)],
     ['insect', 6, () => M.hour > 6 && M.hour < 21.5, () => M.bits.insect()], ['insect dusk', 9, dusk, () => M.bits.insect()], ['jump', 0.05, () => day() && !sim.mute, () => school.jump(M, by.hatchet[(rand() * 7) | 0]), 1], ['jump scared', 60, () => by.hatchet.some((a) => a.fear > 0.9), () => school.jump(M, by.hatchet.find((a) => a.fear > 0.9))],
     ['call', 3, () => dusk() || Math.abs(M.hour - 9) < 1, () => land.callBout(M)], ['call day', 0.6, day, () => land.callBout(M)], ['glasswing', 0.25, day, () => land.visit(M), 1],
@@ -140,7 +140,7 @@ export function buildLife(world) {
     const d = rig.data;
     for (const n in FISH) for (const a of by[n]) if (n === 'oto') walk.writeCling(a, d, writeFish); else writeFish(a, d);
     for (const a of by.amano) walk.writeShrimp(a, d); for (const a of by.cherry) walk.writeShrimp(a, d); walk.writeShrimp(shell, d);
-    for (const a of by.snail) walk.writeSnail(a, d); for (const a of by.frog) land.writeFrog(a, d); land.writeButterfly(M.butterfly, d); M.bits.write(d); fly.hidden = M.butterfly.state === 'away';
+    for (const a of by.snail) walk.writeSnail(a, d); for (const a of by.frog) land.writeFrog(a, d); land.writeButterfly(M.butterfly, d); M.bits.write(d); M.bits.shades(d, shadeBase, walkers); fly.hidden = M.butterfly.state === 'away';
   }
   const viewer = { x: 0, y: 0, z: 0, calm: 0 }; let cpu = 0, paused = false;
   world.onUpdate((dt0, camera) => {
@@ -158,7 +158,7 @@ export function buildLife(world) {
     agents, M, sim, step, rig, max: MAX,
     /** Drops food through the surface at x, z. */
     feed(x, z, kind = 'flakes') { M.bits.feed(x, z, kind); M.excite = 1; for (const a of agents) if (a.swims && a.bold > 0.55) a.hunger = Math.max(a.hunger, 0.35); M.log(kind === 'wafer' ? 'A wafer is sinking to the bottom' : 'Flakes are drifting on the surface'); M.highlight(() => { const f = M.foods[0]; return f ? [f.x, Math.min(f.y, WATER_Y - 0.3), f.z] : [x, 5, z]; }, 1.6, 'Feeding time', 1.1, 22); },
-    startle(p, strength = 1) { const R = 1.5 + strength * 2.5; for (const a of agents) { const d = dist(a, p); if (d < R && a.rand() < 0.88) startle(M, a, p.x, p.z, strength * clamp(1.25 - d / R, 0.3, 1), d * 0.05 + a.rand() * 0.03); } M.log('Something startled the fish'); },
+    startle(p, strength = 1) { const R = 1.5 + strength * 2.5; for (const a of agents) { const d = dist(a, p); if (d < R && a.rand() < 0.88) startle(M, a, p.x, p.z, strength * clamp(1.25 - d / R, 0.3, 1), d * 0.09 + a.rand() * 0.03); } M.log('Something startled the fish'); },
     get events() { return log; },
     /** The best thing to look at now, steady enough for a slow camera. */
     interesting() {

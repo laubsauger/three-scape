@@ -1,12 +1,12 @@
 // Shrimp, nerite, frog, butterfly and loose bits: geometry, vertex poses and surfaces.
 import {
   Fn, vec2, vec3, vec4, float, attribute, varying, color, mix, smoothstep, sin, cos, abs, select, normalize, dot, cross, exp, fract, floor, hash, step, max, min, pow, sign, length, fwidth,
-  normalWorldGeometry, positionWorld, cameraPosition, mx_noise_float, mx_worley_noise_float, sqrt,
+  normalWorldGeometry, positionWorld, cameraPosition, mx_worley_noise_float, sqrt,
 } from 'three/tsl';
+import { n3 } from './noise.js';
 import { Geo, multi, rot, curve, norm, sub, cr, sstep, mixp } from './rig.js';
 
 const SPEC = { position: 3, normal: 3, aux: 4, base: 4 };
-const n3 = (x, y, z) => mx_noise_float(vec3(x, y, z));
 const rz = (v, a) => vec3(v.x.mul(cos(a)).sub(v.y.mul(sin(a))), v.x.mul(sin(a)).add(v.y.mul(cos(a))), v.z);
 const rx = (v, a) => vec3(v.x, v.y.mul(cos(a)).sub(v.z.mul(sin(a))), v.y.mul(sin(a)).add(v.z.mul(cos(a))));
 const ry = (v, a) => vec3(v.x.mul(cos(a)).add(v.z.mul(sin(a))), v.y, v.z.mul(cos(a)).sub(v.x.mul(sin(a))));
@@ -19,7 +19,8 @@ const SH = { body: 0, leg: 1, claw: 2, swim: 3, ant: 4, eye: 5, fan: 6, gut: 7, 
 const sR = curve([0, 0.03, 0.08, 0.16, 0.26, 0.36, 0.42, 0.55, 0.7, 0.84, 0.94, 1], [0.006, 0.026, 0.044, 0.062, 0.073, 0.074, 0.07, 0.068, 0.058, 0.045, 0.03, 0.016]);
 const X0 = 0.4, seg = (s) => { const f = (s - 0.4) / 0.092; return s > 0.4 && s < 0.95 ? f - Math.floor(f) : 0; };
 export function shrimpShell() {
-  const g = new Geo(SPEC), limb = (part, idx, side, base, pts, radii, sides) => g.tube(pts, radii, sides, (v) => ({ aux: [part, idx, v, side], base: [...base, 0] }));
+  const g = new Geo(SPEC);
+  const limb = (part, idx, side, base, pts, radii, sides) => g.tube(pts, radii, sides, (v) => ({ aux: [part, idx, v, side], base: [...base, 0] }));
   for (const side of [1, -1]) {
     for (let i = 0; i < 3; i++) { const s = 0.21 + i * 0.062, b = [X0 - s, -sR(s) * 0.8, side * 0.032], k = 0.03 - i * 0.045; limb(SH.leg, i, side, b, [[0, 0, 0], [k * 0.3, -0.016, side * 0.045], [k * 0.9, 0.004, side * 0.085], [k * 1.8, -0.045, side * 0.112], [k * 2.4, -0.1, side * 0.118]], [0.011, 0.0105, 0.009, 0.006, 0.003], 5); }
     for (let i = 0; i < 2; i++) { const s = 0.11 + i * 0.05, b = [X0 - s, -sR(s) * 0.85, side * 0.022]; limb(SH.claw, i, side, b, [[0, 0, 0], [0.028, -0.035, side * 0.022], [0.065, -0.03, side * 0.03], [0.09, -0.042, side * 0.022], [0.112, -0.05, side * 0.014]], [0.0075, 0.007, 0.006, 0.0085, 0.002], 5); }
@@ -56,7 +57,9 @@ export const shrimpPose = (st) => {
   const limb = is(SH.leg).or(is(SH.claw)).or(is(SH.swim)).or(is(SH.ant)).or(is(SH.fan)).toVar();
   // Rippling walk: neighbours a third of a cycle apart, left and right opposed.
   const wp = s2.x.add(idx.mul(2.09)).add(side.mul(1.57));
-  const swing = sin(wp).mul(0.42).mul(s2.y), lift = max(cos(wp), 0).mul(0.3).mul(s2.y).mul(side);
+  // A foot stays put for six tenths of the cycle while the body passes over it, then swings forward through the water.
+  const ph = fract(wp.div(6.2832)).toVar(), air = ph.sub(0.6).div(0.4).clamp(0, 1).toVar();
+  const swing = mix(ph.div(0.6).clamp(0, 1).mul(-2).add(1), 1, smoothstep(0, 1, air)).mul(0.5).mul(s2.y), lift = sin(air.mul(3.1416)).mul(0.4).mul(s2.y).mul(side);
   const splay = s2.w.mul(0.5);
   // Claws alternate between the ground and the mouth and never stop.
   const pk = sin(s3.x.add(side.mul(1.57)).add(idx.mul(1.3))).mul(0.5).add(0.5), pick = mix(float(-0.25), 0.75, pk).mul(s3.y);
@@ -99,7 +102,7 @@ export const shrimpSurface = (rig, base, inner) => () => {
     am.assign(mix(am, color(0x7a3b2a), dots.mul(0.8))); am.assign(mix(am, color(0xe6dcc4), smoothstep(0.96, 0.995, up).mul(0.6)));
     const mott = n3(s.mul(26), u.mul(16), s5.w.mul(30)).toVar(), fine = n3(s.mul(110), u.mul(70), s5.w.mul(3));
     const ch = mix(color(0x7a241e), color(0x6e0505), smoothstep(0.7, 0.05, clear)).toVar();
-    ch.mulAssign(mott.mul(0.28).add(fine.mul(0.2)).add(0.92)); ch.assign(mix(ch, color(0x7c2a20), smoothstep(0.965, 0.995, up).mul(0.3)));
+    ch.mulAssign(mott.mul(0.4).add(fine.mul(0.3)).add(0.95)); ch.assign(mix(ch, vec3(0.05, 0.002, 0.003), smoothstep(0.22, 0.5, fine).mul(0.5))); // pigment sits in grains ch.assign(mix(ch, color(0x7c2a20), smoothstep(0.965, 0.995, up).mul(0.3)));
     const c = select(tint.greaterThan(1.5), color(0xd8dccf), select(tint.greaterThan(0.5), ch, am)).toVar();
     const seam = smoothstep(0.72, 0.97, B.w).mul(select(body, 1, 0)).toVar(); // overlapping shell plates
     c.mulAssign(float(1).sub(seam.mul(0.6)));
@@ -110,13 +113,14 @@ export const shrimpSurface = (rig, base, inner) => () => {
     // A clear shell gets denser where the eye grazes it.
     const solid = mix(float(0.95), 0.36, clear).mul(mix(mix(0.93, 0.62, clear), 1, smoothstep(0.32, 0.46, s))).toVar(); // the carapace is the clearest part
     const a = solid.add(rim.mul(rim).mul(0.5)).add(dots.mul(0.4).mul(select(tint.lessThan(0.5), 1, 0))).add(seam.mul(0.2)).toVar();
+    a.subAssign(smoothstep(-0.1, -0.45, mott.add(fine.mul(0.6))).mul(select(tint.greaterThan(0.5), 0.3, 0.12))); // thin places between the grains let light in
     a.assign(select(body, a, select(is(SH.ant), 0.85, select(fan, mix(0.75, 0.45, clear), mix(0.95, 0.6, clear)))));
     a.assign(select(tint.greaterThan(1.5), a.mul(0.5), a));
-    const rel = n3(s.mul(60), u.mul(40), 2).mul(0.06);
+    const rel = n3(s.mul(60), u.mul(40), 2).mul(0.06).add(fine.mul(0.07));
     return { c, a: a.clamp(0, 0.98), seam, rel };
   });
   return {
-    color: k.c, alpha: k.a, depthWrite: true, roughness: k.seam.mul(0.2).add(0.24), translucency: k.c.mul(clear.mul(0.5).add(0.05)),
+    color: k.c, alpha: k.a, depthWrite: true, roughness: k.seam.mul(0.2).add(0.27).add(k.rel.mul(0.9)), translucency: k.c.mul(clear.mul(0.5).add(0.05)),
     normal: normalize(N.mul(sg).add(vec3(k.rel, float(0.14).add(k.rel), k.rel))).mul(sg),
     mask: A.x.greaterThan(0.5).or(dot(N, cameraPosition.sub(positionWorld)).greaterThan(-0.02)),
   };
@@ -274,7 +278,7 @@ export const butterflySurface = () => () => {
 };
 
 // ================= loose bits: flakes, wafers, flies, sand puffs, bubbles, springtails =================
-export const BIT = { flake: 0, wafer: 1, insect: 2, sand: 3, bubble: 4, springtail: 5 };
+export const BIT = { flake: 0, wafer: 1, insect: 2, sand: 3, bubble: 4, springtail: 5, shade: 6 };
 export function bitGeo() { const g = new Geo(SPEC); g.ball([0, 0, 0], 0.5, 14, 8, (n) => ({ aux: [Math.atan2(n[2], n[0]), n[1], 0, 0], normal: n })); return g.build(); }
 export const bitPose = (st) => {
   const P = attribute('position', 'vec3'), N = attribute('normal', 'vec3'), kind = st(2).x, seed = st(5).w;
@@ -282,7 +286,7 @@ export const bitPose = (st) => {
   const flake = is(BIT.flake).or(is(BIT.sand));
   const rag = sin(a.mul(3).add(seed.mul(40))).mul(0.14).add(sin(a.mul(5).add(seed.mul(17))).mul(0.12)).add(1);
   const s = select(flake, vec3(rag, 0.07, rag.mul(0.8)), select(is(BIT.wafer), vec3(1, 0.36, 1), select(is(BIT.insect), vec3(1, 0.5, 0.45), select(is(BIT.springtail), vec3(1, 0.42, 0.42), vec3(1)))));
-  const p = P.mul(s).toVar(); p.y.addAssign(select(flake, sin(P.x.mul(5).add(seed.mul(9))).mul(0.06), 0));
+  const p = select(is(BIT.shade), vec3(P.x, 0, P.z.mul(st(2).z)), P.mul(s)).toVar(); p.y.addAssign(select(flake, sin(P.x.mul(5).add(seed.mul(9))).mul(0.06), 0));
   return place(st, p, N.div(s.max(0.05)));
 };
 export const bitSurface = (rig, base) => () => {
@@ -291,5 +295,6 @@ export const bitSurface = (rig, base) => () => {
   const flake = select(h.lessThan(0.33), color(0xb5402a), select(h.lessThan(0.6), color(0xc98a34), select(h.lessThan(0.8), color(0x6d7a34), color(0x8a5a34)))).mul(n3(P.x.mul(18), P.z.mul(18), h.mul(9)).mul(0.3).add(0.85));
   const c = select(is(BIT.flake), flake, select(is(BIT.wafer), color(0x4a5a2c).mul(n3(P.x.mul(22), P.y.mul(22), P.z.mul(22)).mul(0.4).add(0.8)), select(is(BIT.insect), color(0x17130f), select(is(BIT.sand), color(0xc9b48e), select(is(BIT.springtail), color(0xece9e0), vec3(0.8))))));
   const rim = pow(float(1).sub(abs(dot(N, V))), 2.2);
-  return { color: c, alpha: select(is(BIT.bubble), rim.mul(0.85).add(0.06), select(is(BIT.sand), s2.y.mul(0.8), 1)), depthWrite: true, roughness: select(is(BIT.bubble), 0.05, 0.6), translucency: select(is(BIT.flake), c.mul(0.5), select(is(BIT.bubble), vec3(0.4), vec3(0))), normal: N };
+  const shade = is(BIT.shade), soft = P.x.mul(P.x).add(P.z.mul(P.z)).mul(4).oneMinus().max(0); // the dark place under a small animal
+  return { color: select(shade, vec3(0), c), specular: select(shade, 0, 1), alpha: select(shade, soft.mul(soft).mul(s2.y), select(is(BIT.bubble), rim.mul(0.85).add(0.06), select(is(BIT.sand), s2.y.mul(0.8), 1))), depthWrite: false, roughness: select(is(BIT.bubble), 0.05, 0.6), translucency: select(is(BIT.flake), c.mul(0.5), select(is(BIT.bubble), vec3(0.4), vec3(0))), normal: N };
 };

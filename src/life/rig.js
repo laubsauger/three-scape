@@ -12,9 +12,10 @@ export const STRIDE = 6, MAX = 640; // vec4s per animal, animals (food and tiny 
 function shortIndex(g, ratio, error = 0.03) {
   const p = g.attributes.position, b = g.attributes.fbase || g.attributes.base, pos = new Float32Array(p.count * 3), body = g.attributes.aux && b;
   for (let i = 0; i < p.count; i++) for (let k = 0; k < 3; k++) pos[i * 3 + k] = p.array[i * 3 + k] + (b && (g.attributes.fbase || (body && g.userData.limbs)) ? b.array[i * b.itemSize + k] : 0);
-  const idx = new Uint32Array(g.index.array), want = Math.floor((idx.length * ratio) / 3) * 3;
+  const keep = g.userData.keep || 0, idx = new Uint32Array(g.index.array).slice(keep), want = Math.floor((idx.length * ratio) / 3) * 3;
   const [out] = MeshoptSimplifier.simplify(idx, pos, 3, want, error, ['Permissive']);
-  return new BufferAttribute(p.count > 65535 ? out : new Uint16Array(out), 1);
+  const all = keep ? Uint32Array.from([...g.index.array.slice(0, keep), ...out]) : out; // the shade under an animal is never simplified away
+  return new BufferAttribute(p.count > 65535 ? all : new Uint16Array(all), 1);
 }
 
 await MeshoptSimplifier.ready;
@@ -118,7 +119,7 @@ export class Geo {
   build() {
     const g = new InstancedBufferGeometry();
     for (const k in this.spec) g.setAttribute(k, new BufferAttribute(new Float32Array(this.d[k]), this.spec[k]));
-    g.setIndex(new BufferAttribute(this.n > 65535 ? new Uint32Array(this.idx) : new Uint16Array(this.idx), 1));
+    g.userData.keep = this.keep || 0; g.setIndex(new BufferAttribute(this.n > 65535 ? new Uint32Array(this.idx) : new Uint16Array(this.idx), 1));
     return g;
   }
 }

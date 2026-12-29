@@ -1,6 +1,6 @@
 // Small CPU mesh helpers and shader helpers shared by rocks, wood and substrate.
-import { BufferGeometry, BufferAttribute, Mesh } from 'three/webgpu';
-import { vec2, vec3, vec4, float, uv, texture, varying, positionWorld, cameraPosition, select, abs, pow, normalize, smoothstep, floor, fract, min, length } from 'three/tsl';
+import { BufferGeometry, BufferAttribute, Mesh, Vector3 } from 'three/webgpu';
+import { If, Loop, Break, Fn, int, uniform, max, mix, dot, vec2, vec3, vec4, float, uv, texture, varying, positionWorld, cameraPosition, select, abs, pow, normalize, smoothstep, floor, fract, min, length } from 'three/tsl';
 import { MeshoptSimplifier } from 'meshoptimizer';
 import { tnoise, hash1, hash2 } from '../core/noise.js';
 import { bake } from '../core/bake.js';
@@ -46,6 +46,19 @@ export function relief(pos, nrm, idx, iterations) {
   const c = new Float32Array(nv);
   for (let i = 0; i < nv; i++) { const k = i * 3; if (w[i]) c[i] = (pos[k] - a[k]) * nrm[k] + (pos[k + 1] - a[k + 1]) * nrm[k + 1] + (pos[k + 2] - a[k + 2]) * nrm[k + 2]; }
   return c;
+}
+/** How component c of a vec4 attribute grows across the surface, smooth from vertex to vertex: xyz per world unit. */
+export function surfaceGradient(pos, idx, A, c) {
+  const out = new Float32Array((pos.length / 3) * 4), w = new Float32Array(pos.length / 3), e = new Vector3(), f = new Vector3(), n = new Vector3(), g = new Vector3(), at = (v, i) => v.fromArray(pos, i * 3);
+  for (let i = 0; i < idx.length; i += 3) {
+    const a = idx[i], b = idx[i + 1], d = idx[i + 2]; at(g, a); at(e, b).sub(g); at(f, d).sub(g); n.crossVectors(e, f);
+    const l = n.lengthSq(); if (l < 1e-14) continue;
+    const u = A[b * 4 + c] - A[a * 4 + c], v = A[d * 4 + c] - A[a * 4 + c], area = Math.sqrt(l);
+    g.crossVectors(f, n).multiplyScalar(u).addScaledVector(e.cross(n), -v).divideScalar(l);
+    for (const k of [a, b, d]) { out[k * 4] += g.x * area; out[k * 4 + 1] += g.y * area; out[k * 4 + 2] += g.z * area; w[k] += area; }
+  }
+  for (let i = 0; i < w.length; i++) if (w[i]) for (let k = 0; k < 3; k++) out[i * 4 + k] /= w[i];
+  return out;
 }
 /** Drops triangles that show nothing. err: how far the surface may move, world units; bend: how much a turned normal counts. */
 const thin = ({ pos, nrm, idx }, err, bend) => MeshoptSimplifier.simplifyWithAttributes(idx, pos, 3, nrm, 3, [bend, bend, bend], null, 12, err / MeshoptSimplifier.getScale(pos, 3), ['Permissive'])[0];
@@ -151,4 +164,44 @@ export function triplanar(tex, q, nq, scale) {
   const s = X.mul(w.x).add(Y.mul(w.y)).add(Z.mul(w.z)).toVar();
   const g = vec3(0, X.z.sub(0.5), X.y.sub(0.5)).mul(w.x).add(vec3(Y.y.sub(0.5), 0, Y.z.sub(0.5)).mul(w.y)).add(vec3(Z.y.sub(0.5), Z.z.sub(0.5), 0).mul(w.z));
   return { h: s.x, extra: s.w, g };
+}
+
+/** 0 switches all relief marching off, to compare or to save time. */
+export const parallax = uniform(1);
+/** Marches heightAt(uvWorld) along the eye ray, then closes in on the crossing. P2: plane coordinates, E: eye direction (planeU, planeV, normal). Returns xy hit offset, z height. */
+export const march = (P2, E, depth, steps, fade0, heightAt, flat = 0.22) => Fn(() => {
+  const fade = fade0.mul(parallax).toVar(), slope = E.xy.div(max(E.z, flat)).mul(depth).negate().toVar(); // plane shift over the full depth
+  const out = vec3(0, 0, 0).toVar();
+  If(fade.greaterThan(0.01), () => {
+    const n = float(steps).toVar(), lo = float(0).toVar(), g0 = float(1).toVar(), hi = float(1).toVar(), g1 = float(-1).toVar(); // the ray is above the surface at lo, below it at hi
+    const gapAt = (t) => t.oneMinus().sub(heightAt(P2.add(slope.mul(t).mul(fade))));
+    Loop({ start: int(0), end: int(n), type: 'int' }, ({ i }) => {
+      const t = float(i).add(1).div(n).toVar(), g = gapAt(t).toVar();
+      If(g.lessThanEqual(0), () => { hi.assign(t); g1.assign(g); Break(); });
+      lo.assign(t); g0.assign(g);
+    });
+    const cross = () => mix(lo, hi, g0.div(max(g0.sub(g1), 1e-4)).clamp(0, 1));
+    const m = cross().toVar(), g = gapAt(m).toVar();
+    If(g.greaterThan(0), () => { lo.assign(m); g0.assign(g); }).Else(() => { hi.assign(m); g1.assign(g); });
+    const t = cross().toVar();
+    out.assign(vec3(slope.mul(t).mul(fade), t));
+  });
+  return out;
+})();
+
+/**
+ * Bakes a wrapped surface once. node gives (height 0..1, tone, extra, extra2); w and h are the tile's size and relief its depth, in world units.
+ * a: tone, extra, openness (how much of the sky a point sees), height.  b: normal across and up the tile, extra2.
+ */
+export function bakeSurface(renderer, size, node, { w, h, relief, name }) {
+  const raw = texture(bake(renderer, size, node, { half: true, name: `${name}-raw` })), [sx, sy] = Array.isArray(size) ? size : [size, size];
+  const at = (x, y) => raw.sample(uv().add(vec2(x / w, y / h))).level(0), c = at(0, 0); // x, y in world units
+  const e = (1.5 * w) / sx, f = (1.5 * h) / sy;
+  const n = normalize(vec3(at(e, 0).x.sub(at(-e, 0).x).mul(-relief / (2 * e)), at(0, f).x.sub(at(0, -f).x).mul(-relief / (2 * f)), 1));
+  let shut = float(0);
+  for (const r of [0.012, 0.03, 0.07]) for (let i = 0; i < 6; i++) { const q = i * 1.0472 + r * 40; shut = shut.add(at(Math.cos(q) * r, Math.sin(q) * r).x.sub(c.x).max(0).mul(relief / r).min(2)); }
+  const a = bake(renderer, size, vec4(c.y, c.z, shut.mul(-1.7 / 18 * 2).exp(), c.x), { name: `${name}-a` });
+  const b = bake(renderer, size, vec4(n.x.mul(0.5).add(0.5), n.y.mul(0.5).add(0.5), c.w, 1), { name: `${name}-b` });
+  raw.value.renderTarget?.dispose();
+  return { a: texture(a), b: texture(b) };
 }

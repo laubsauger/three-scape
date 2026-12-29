@@ -90,6 +90,7 @@ export default {
     trunkTip: [64, 12, 14], mossShelf: [-46, 24, 4], islet: [104, 73, -33], limb: [24, 102, -25], feeding: [55, 66, 18],
   },
   views: {
+    home: { p: [140, 31, 270], t: [-15, 52, 0], mm: 40, f: 295 }, // where the piece begins, and where a double click leads back to
     hero: { p: [12, 60, 455], t: [0, 60, 0], mm: 56, f: 440 },
     crossing: { p: [-78, 80, 195], t: [-28, 66, -11], mm: 85, f: 212 },
     inside: { p: [78, 14, 37], t: [18, 26, -16], mm: 24, f: 66 },

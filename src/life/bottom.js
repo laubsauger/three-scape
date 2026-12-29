@@ -1,6 +1,6 @@
 // Bolivian rams (a pair with a home) and Sterba's corydoras (a gang on the sand).
 import { WATER_Y, HALF } from '../config.js';
-import { clamp, setState, choose, toward, avoid, feed, dist, wrap } from './brain.js';
+import { startle, clamp, setState, choose, toward, avoid, feed, dist, wrap } from './brain.js';
 
 // ---- rams ----
 export function thinkRam(M, a) {
@@ -33,11 +33,14 @@ export function steerRam(M, a) {
   const h = M.ramHome, mate = a.mate, t = M.t;
   a.hover = false; a.face = null; a.nose = 0; a.shimmy = false; a.chew = false; a.lean = 0;
   a.patternT = a.fear > 0.3 ? 0.9 : a.state === 'court' || a.state === 'clean stone' ? -0.8 : a.state === 'threaten' || a.state === 'chase' ? 0.25 : 0;
-  a.spreadT = { court: 1, threaten: 1, chase: 0.3, sleep: 0.3, rest: 0.45 }[a.state] ?? 0.55;
-  if (a.state !== 'chase' && a.state !== 'hide' && feed(M, a, (f) => f.y < WATER_Y - 0.6, 1.5)) return avoid(M, a, 0.4, 0.2);
+  a.spreadT = { court: 1, threaten: 1, chase: 0.3, bolt: 0.2, sleep: 0.3, rest: 0.45 }[a.state] ?? 0.55;
+  if (a.state !== 'chase' && a.state !== 'bolt' && a.state !== 'hide' && feed(M, a, (f) => f.y < WATER_Y - 0.6, 1.5)) return avoid(M, a, 0.4, 0.2);
   const go = (p, v, stop = 0.2) => { const l = toward(a, p[0], p[1], p[2], v); if (l < stop) { a.hover = true; a.face = a.face ?? a.yaw; a.ws = Math.min(0.12, l); } else if (l < 0.8) a.ws = Math.max(0.25, v * l / 0.8); return l; };
   switch (a.state) {
-    case 'chase': { const b = a.target; if (b && dist(b, { x: h[0], y: h[1], z: h[2] }) < 2.6) { toward(a, b.x, b.y + 0.05, b.z, 4.2); b.fear = Math.max(b.fear, 0.35); } else a.until = 0; break; }
+    case 'chase': { const b = a.target; if (b && dist(b, { x: h[0], y: h[1], z: h[2] }) < 2.6) { toward(a, b.x, b.y + 0.05, b.z, 4.2); b.fear = Math.max(b.fear, 0.35); if (b === mate) { b.until = Math.max(b.until, t + 0.3); if (dist(a, b) < 0.5) a.until = 0; } } else a.until = 0;
+      if (a.speed > 1.8) for (const q of M.near(a.x, a.y, a.z, 1.1)) if (q.shoal && q.esc <= 0 && t - (q.scared ?? -9) > 4) { startle(M, q, a.x, a.z, 0.8); break; } // a chase through a school sends it flying
+      break; }
+    case 'bolt': { const l = go(a.goal, 3.6, 0.3); if (l < 0.4) a.until = 0; break; }
     case 'threaten': { const b = a.target; if (b) { a.hover = true; toward(a, b.x, b.y + 0.1, b.z, 0.35); a.face = Math.atan2(b.z - a.z, b.x - a.x) + a.hand * 1.2; a.shimmy = Math.sin(t * 5) > 0.3; } break; }
     case 'court': {
       if (!mate) break;
@@ -66,6 +69,14 @@ export function steerRam(M, a) {
     }
   }
   avoid(M, a, 0.45, 0.4);
+}
+/** The pair falls out: one drives the other round the home stone, then they settle again. */
+export function ramTiff(M) {
+  const a = M.by.ram[M.rand() < 0.7 ? 0 : 1], b = a.mate, h = M.ramHome; if (a.fear > 0.3 || b.fear > 0.3 || dist(a, b) > 2.6 || a.state === 'eat' || b.state === 'eat') return false;
+  let best = null, bs = -1; for (let i = 0; i < 20; i++) { const t = M.rand() * 6.28, r = 1.2 + M.rand() * 1.2, p = [clamp(h[0] + Math.cos(t) * r, -HALF.x + 0.7, HALF.x - 0.7), 0, clamp(h[2] + Math.sin(t) * r, -HALF.z + 0.6, HALF.z - 0.6)]; p[1] = M.nav.bedAt(p[0], p[2]) + 0.45 + M.rand() * 0.9; const d = Math.hypot(p[0] - a.x, p[2] - a.z); if (d > bs && M.nav.clear(...p) > 0.28 && M.nav.reachable(...p)) { bs = d; best = p; } }
+  if (!best) return false;
+  a.target = b; setState(M, a, 'chase', 2.6); setState(M, b, 'bolt', 3); b.goal = best;
+  M.log(`${a.name} drives ${b.name} round the stone`); M.highlight(() => [(a.x + b.x) / 2, (a.y + b.y) / 2, (a.z + b.z) / 2], 1.3, 'The rams quarrel', 0.95, 5); return true;
 }
 export function ramDisplay(M) {
   const a = M.by.ram[(M.rand() * 2) | 0]; if (a.fear > 0.2) return false;
@@ -100,9 +111,9 @@ function pick(M, a, R) { // next patch: sand first, not too far from the gang
 }
 export function steerCory(M, a) {
   a.hover = false; a.face = null; a.nose = 0; a.chew = false; a.low = true;
-  const seat = M.nav.bedAt(a.x, a.z) + a.len * 0.125;
+  const seat = M.nav.bedTop(a.x, a.z) + a.len * 0.115;
   if (a.state === 'air dash') {
-    a.low = false;
+    a.low = false; a.patternT = 0;
     if (a.leg === 0) { const top = WATER_Y - a.top; a.hover = true; a.wx = 0; a.wz = 0; a.wy = 1; a.ws = 4.6; a.nose = 1.0; a.speed = 3; avoid(M, a, 0.2, 0); if (a.y > top - 0.04) { a.leg = 1; a.bite = 1; a.speed = 0; M.ripple(a.x, a.z, 0.12, 0.03); M.bubbles(a.x, WATER_Y - 0.1, a.z); a.goal = [a.x + (a.rand() - 0.5) * 0.8, 0, a.z + (a.rand() - 0.5) * 0.6]; } }
     else { a.hover = false; const l = toward(a, a.goal[0], M.nav.bedAt(a.goal[0], a.goal[2]) + 0.1, a.goal[2], 3.4); a.nose = -0.7; a.hover = true; if (a.y < seat + 0.25 || l < 0.3) { a.low = true; setState(M, a, 'forage', 4); a.goal = null; } avoid(M, a, 0.3, 0); }
     return;
@@ -123,8 +134,9 @@ export function steerCory(M, a) {
 /** Keeps a bottom fish on the bed: follows the slope and settles on its fins. */
 export function ground(M, a, dt) {
   if (!a.low || a.esc > 0.1) return;
-  const e = 0.14, f = Math.cos(a.yaw), h = Math.sin(a.yaw), seat = M.nav.bedAt(a.x, a.z) + a.len * 0.125 + a.speed * 0.03;
+  const e = 0.14, f = Math.cos(a.yaw), h = Math.sin(a.yaw), seat = M.nav.bedTop(a.x, a.z) + a.len * 0.115 + a.speed * 0.03;
   const k = 1 - Math.exp(-dt * (a.y > seat + 0.5 ? 2.2 : 9)); a.y = Math.max(a.y + (seat - a.y) * k, seat - 0.03);
   const slope = Math.atan2(M.nav.bedAt(a.x + f * e, a.z + h * e) - M.nav.bedAt(a.x - f * e, a.z - h * e), 2 * e);
+  a.pattern = a.patternT = clamp(1 - (a.y - seat) / 0.12, 0, 1); // how closely it sits, for the shade under it
   a.slope = (a.slope || 0) + (slope * 0.8 - (a.slope || 0)) * (1 - Math.exp(-dt * 7)); a.tilt = a.slope;
 }

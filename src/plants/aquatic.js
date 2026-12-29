@@ -9,6 +9,38 @@ import * as S from './aq_species.js';
 const clamp = (x, a = 0, b = 1) => Math.max(a, Math.min(b, x));
 const step = (a, b, x) => { const t = clamp((x - a) / (b - a)); return t * t * (3 - 2 * t); };
 
+/** Thin film around cushions and rhizomes: the same surface, hardly lifted. aA.x = how closed it is; the shader tears its edge. */
+function mossFilm(hard, spots, ok) {
+  const P = [], A = [], I = [];
+  for (const h of hard) {
+    const near = spots.filter((s) => s.id === h.id);
+    if (!near.length) continue;
+    const g = h.mesh.geometry, pos = g.attributes.position.array, nrm = g.attributes.normal.array, idx = g.index.array, n = pos.length / 3, T = new Float32Array(n), under = new Uint8Array(n), map = new Int32Array(n).fill(-1);
+    for (const s of near) {
+      const reach = s.R * s.film, r2 = reach * reach;
+      for (let i = 0; i < n; i++) {
+        const dx = pos[i * 3] - s.p.x, dy = pos[i * 3 + 1] - s.p.y, dz = pos[i * 3 + 2] - s.p.z, d2 = dx * dx + dy * dy + dz * dz;
+        if (d2 > r2 || nrm[i * 3] * s.n.x + nrm[i * 3 + 1] * s.n.y + nrm[i * 3 + 2] * s.n.z < 0) continue;
+        if (d2 < s.hole * s.hole * s.R * s.R) under[i] = 1; // a cushion covers it
+        T[i] = Math.max(T[i], 1 - Math.max(0, Math.sqrt(d2) / s.R - s.core) / (s.film - s.core));
+      }
+    }
+    for (let i = 0; i < idx.length; i += 3) {
+      if (Math.max(T[idx[i]], T[idx[i + 1]], T[idx[i + 2]]) <= 0.02 || (under[idx[i]] && under[idx[i + 1]] && under[idx[i + 2]])) continue;
+      const v0 = idx[i] * 3; if (!ok(pos[v0], pos[v0 + 1], pos[v0 + 2])) continue;
+      for (let k = 0; k < 3; k++) {
+        const v = idx[i + k];
+        if (map[v] < 0) { map[v] = P.length / 3; const e = 0.004 + 0.01 * T[v]; P.push(pos[v * 3] + nrm[v * 3] * e, pos[v * 3 + 1] + nrm[v * 3 + 1] * e, pos[v * 3 + 2] + nrm[v * 3 + 2] * e); A.push(T[v], 0.5, 1, 1); }
+        I.push(map[v]);
+      }
+    }
+  }
+  const g = new BufferGeometry();
+  g.setAttribute('position', new BufferAttribute(new Float32Array(P), 3)); g.setAttribute('aA', new BufferAttribute(new Float32Array(A), 4));
+  g.setIndex(new BufferAttribute(new Uint32Array(I), 1)); g.computeVertexNormals(); g.userData.shortAt = 0.004;
+  return g;
+}
+
 /** Closed moss skin: copies the hardscape triangles inside the spots and lifts them into domes; the rim dives under the bark. */
 function mossBody(hard, spots, ok) {
   const P = [], A = [], I = [];
@@ -105,7 +137,7 @@ export function buildAquatic(world) {
     variants.forEach((f, i) => {
       const list = items.filter((q) => q.v === i);
       if (!list.length) return;
-      const m = world.instances(f.build(opts.shortAt), material, list.map((q) => q.m), list[0].s ? list.map((q) => q.s) : null, 11 + i * 7 + name.length);
+      const m = world.instances((opts.shade === false ? f : f.shade(opts.shade)).build(opts.shortAt), material, list.map((q) => q.m), list[0].s ? list.map((q) => q.s) : null, 11 + i * 7 + name.length);
       m.name = `aq_${name}_${i}`;
       world.place(m, opts.where || 'wet', { mirror: opts.mirror ? opts.mirror(i) : true, shadow: opts.shadow ?? true });
       tris += f.tris * list.length; n += list.length;
@@ -179,7 +211,7 @@ export function buildAquatic(world) {
       const from = 0.15;
       for (let t = from; t < 1; t += 0.2 / h) world.occ.splat(p.x + u[0] * h * t, p.y + h * t, p.z + u[2] * h * t, 0.24, (opts.occ ?? 0.09) * (0.5 + t), opts.col || [0.12, 0.22, 0.04]);
     }
-    plant(name, vs, mat, items, { shadow: true, shortAt: HS.at(-1) > 2.1 ? 0.0018 : 0.003, mirror: (i) => i % per !== per - 1, pearl: opts.pearl });
+    plant(name, vs, mat, items, { shadow: true, shortAt: HS.at(-1) > 2.1 ? 0.0018 : 0.0026, mirror: (i) => i % per !== per - 1, pearl: opts.pearl });
   };
   // Canopy of the thicket: low towards the open middle and the front, nearly at the surface at the right rear.
   const canopy = (x, z) => {
@@ -197,13 +229,13 @@ export function buildAquatic(world) {
   };
   const pick = (k) => (x, z) => (which(x, z) === k ? thick(x, z) * step(-0.1, 0.35, ground.pathEdge(x, z)) : 0);
   const inner = (make, o = {}) => (s, h, strip) => make(s, h, strip ? { ...o, strip, shoots: 0.5 } : o);
-  stems('rotala', inner(S.makeRotala), [0.9, 1.6, 2.4, 3.3, 4.3], S.MAT.rotala(), sow(T, 0.1, 5, pick('rotala')), canopy, 0.5, { rough: 0.4, pearl: 60 });
+  stems('rotala', inner(S.makeRotala), [0.9, 1.6, 2.4, 3.3, 4.3], S.MAT.rotala(), sow(T, 0.107, 5, pick('rotala')), canopy, 0.5, { rough: 0.4, pearl: 60 });
   stems('limnophila', S.makeLimnophila, [1.5, 2.6, 3.8, 4.8], S.MAT.limnophila(), sow(T, 0.17, 6, pick('limno')), (x, z) => Math.min(WATER_Y - 0.15, canopy(x, z) + 0.7), 0.5, { rough: 0.7, occ: 0.07 });
   stems('pogostemon', S.makePogostemon, [1.1, 1.9, 2.8], S.MAT.pogostemon(), sow(T, 0.14, 7, pick('pogo')), (x, z) => canopy(x, z) - 0.35, 0.55, { rough: 0.5, occ: 0.07 });
   stems('coral', inner(S.makeRotala), [1.6, 2.4, 3.3], S.MAT.coral(), sow(T, 0.17, 8, pick('coral')), (x, z) => canopy(x, z) - 0.2, 0.5, { rough: 0.4, col: [0.25, 0.09, 0.05], mound: 0.8 });
   // Valley: Rotala trimmed low, bushy, falling towards the path.
   stems('meadow', inner(S.makeRotala, { shoots: 2, strip: 0.12, wander: 0.09, lean: 0.25 }), [0.4, 0.7, 1.05, 1.5, 2.0], S.MAT.rotala(),
-    sow([-3.6, 1.8, -HALF.z, -1], 0.18, 9, (x, z) => meadow(x, z) * step(0, 0.45, ground.pathEdge(x, z)) * gaps(x, z)),
+    sow([-3.6, 1.8, -HALF.z, -1], 0.195, 9, (x, z) => meadow(x, z) * step(0, 0.45, ground.pathEdge(x, z)) * gaps(x, z)),
     (x, z) => ground.bed(x, z) + 0.6 + step(-1.6, -3.8, z) * 0.85 + step(0.2, 1.2, ground.pathEdge(x, z)) * 0.4 + drift(x, z, 1.7) * 0.3, 0.55, { rough: 0.2, occ: 0.17, mound: 1.15, splay: 0.4, pearl: 130 });
   // Far end of the path: fine pale stems that rise with distance from the sand and leave its last metre open.
   stems('mist', S.makeMist, [0.5, 0.9, 1.4, 1.9], S.MAT.mist(),
@@ -214,7 +246,7 @@ export function buildAquatic(world) {
   {
     let reach = 0;
     const r = rng(23), items = [], bank = [], z = HALF.z - 0.0055;
-    const vs = [0.1, 0.2, 0.42].flatMap((drop, i) => many(2, (k) => S.makeSpill(850 + i * 3 + k, { runners: 3 + i, drop, wide: 0.22, roots: i, rise: 0.1 + i * 0.07 }))); vs.push(S.makeSpill(870, { runners: 2, drop: 0.16, straps: 3 }));
+    const vs = [0.1, 0.2, 0.42].flatMap((drop, i) => many(2, (k) => S.makeSpill(850 + i * 3 + k, { runners: 2, drop, wide: 0.22, roots: 1 + (i > 1), rise: 0.1 + i * 0.07 }))); vs.push(S.makeSpill(870, { runners: 2, drop: 0.16, straps: 3 }));
     const swell = (x) => clamp(0.56 + fbm3(x * 0.75 + 11, 1, 5, 2) * 1.7 + fbm3(x * 2.3, 8, 2, 2) * 0.9); // 0 bare .. 1 thick
     for (let x = -HALF.x + 0.25; x < HALF.x - 0.25; x += 0.11 / Math.sqrt(D)) {
       const e = ground.pathEdge(x, z), y = ground.bed(x, HALF.z - 0.02), h = swell(x);
@@ -228,7 +260,7 @@ export function buildAquatic(world) {
     }
     report.frontReach = +((reach * 0.11) / Math.sqrt(D) / (2 * HALF.x)).toFixed(2);
     plant('bank', many(3, (i) => S.makeMonteCarlo(120 + i)), S.MAT.monteCarlo(), bank, { shadow: false, shortAt: 0.0021, mirror: (i) => i < 2 });
-    plant('spill', vs, S.MAT.spill(), items, { shadow: false, mirror: () => false });
+    plant('spill', vs, S.MAT.spill(), items, { shade: false, shadow: false, mirror: () => false });
   }
   // Staurogyne: low bushes stitching stones, crypts and sand together.
   stems('staurogyne', S.makeStaurogyne, [0.35, 0.55, 0.8], S.MAT.staurogyne(),
@@ -366,7 +398,13 @@ export function buildAquatic(world) {
     cushion(pool, 6, 0.8, 0.28, 0.09, (q) => !isWood(q.id) && !lit(q) && q.p.x > 2 && q.n.y > 0.1 && colony(q.p.x * 1.6, q.p.y * 1.6, q.p.z * 1.6, 29) > 0);
     const body = mossBody(world.hard, spots, (x, y, z) => y < WATER_Y - 0.1 && ground.inside(x, z, 0.1) && y > ground.bed(x, z));
     body.computeBoundingSphere();
-    world.place(Object.assign(new Mesh(body, S.MAT.mossBody()), { name: 'aq_moss_body' }), 'wet', { shadow: false });
+    const skin = S.MAT.mossBody(), inWater = (x, y, z) => y < WATER_Y - 0.06 && y > ground.bed(x, z) && ground.inside(x, z, 0.06);
+    world.place(Object.assign(new Mesh(body, skin), { name: 'aq_moss_body' }), 'wet', { shadow: false });
+    // Whatever sits on wood or stone sits in a film of moss with a dark, closed middle.
+    const seats = [...spots.map((q) => ({ ...q, hole: 0.6, core: 0.8, film: 1.5 })), ...[[anub, 0.12, 1.8], [buce, 0.1, 1.8], [bolb, 0.13, 1.8], [fern, 0.15, 1.8], [fernS, 0.09, 1.8]].flatMap(([l, R, film]) => l.map((q) => ({ p: q.p, n: q.n, id: q.id, R, hole: 0, core: 0.45, film })))];
+    const film = mossFilm(world.hard, seats, inWater);
+    world.place(Object.assign(new Mesh(film, skin), { name: 'aq_moss_film' }), 'wet', { mirror: false, shadow: false });
+    report.mossFilm = film.index.count / 3; total += report.mossFilm;
     report.mossBody = body.index.count / 3; total += report.mossBody;
     const { points, area } = onCoat(body, Math.round(2900 * D), r);
     report.mossArea = +area.toFixed(1);
@@ -374,6 +412,11 @@ export function buildAquatic(world) {
       if (q.t < 0.05) continue;
       const up = V.norm([q.n[0] + (r() - 0.5) * 0.5, q.n[1] + 0.2, q.n[2] + (r() - 0.5) * 0.5]);
       moss.push({ m: placeMatrix(V.add(q.p, q.n, -0.012), up, r() * 6.28, 0.75 + r() * 0.5), v: seq(5), s: [clamp(q.lump * 1.1 - 0.05 + (r() - 0.5) * 0.3), clamp(0.5 + colony(...q.p, 3) + (r() - 0.5) * 0.3), r(), r()] });
+    }
+    // Short, scattered sprigs where the film runs out over the bark.
+    for (const q of onCoat(film, Math.round(1100 * D), r).points) {
+      if (q.t < 0.3 + r() * 0.5) continue;
+      moss.push({ m: placeMatrix(V.add(q.p, q.n, -0.008), V.norm([q.n[0] + (r() - 0.5) * 0.8, q.n[1] + 0.1, q.n[2] + (r() - 0.5) * 0.8]), r() * 6.28, 0.28 + 0.3 * q.t * r()), v: seq(5), s: [clamp(0.3 + r() * 0.3), r(), r(), r()] });
     }
     const vs = [...many(5, (i) => S.makeMoss(700 + i)), ...many(3, (i) => S.makeMoss(710 + i, { hang: true, fronds: 9, R: 0.03, L: 0.17, W: 0.036 }))];
     const under = bark.filter((q) => q.n.y < -0.35 && q.p.y > 1.6), tufts = [];
@@ -383,7 +426,7 @@ export function buildAquatic(world) {
       tufts.push(q);
       for (const k of under.filter((k) => k.p.distanceTo(q.p) < 0.2).slice(0, 20)) moss.push({ m: placeMatrix([k.p.x, k.p.y + 0.02, k.p.z], [k.n.x * 0.3 + (r() - 0.5) * 0.5, -1, k.n.z * 0.3 + (r() - 0.5) * 0.5], r() * 6.28, 0.6 + r() * 0.7), v: 5 + seq(3), s: seeds(r, 0.45) });
     }
-    plant('moss', vs, S.MAT.moss(), moss, { shortAt: 0.0016, mirror: (i) => i % 2 === 0, pearl: 90, flutter: 0.0015 });
+    plant('moss', vs, S.MAT.moss(), moss, { shade: { foot: 0.04, dark: 0.5, floor: 0.62 }, shortAt: 0.0016, mirror: (i) => i % 2 === 0, pearl: 90, flutter: 0.0015 });
   }
 
   // ---- Floaters ----
@@ -396,8 +439,8 @@ export function buildAquatic(world) {
       (frog ? f : items).push({ x, z, rad, m: placeMatrix([x, WATER_Y + 0.006, z], [(r() - 0.5) * 0.06, 1, (r() - 0.5) * 0.06], r() * 6.28, 0.8 + r() * 0.4), v: Math.floor(r() * 3), s: seeds(r) });
       world.occ.splat(x, WATER_Y - 0.05, z, rad * 0.6, 0.35, [0.12, 0.22, 0.05]);
     }
-    plant('salvinia', many(3, (i) => S.makeSalvinia(800 + i)), S.MAT.salvinia(world.water.surfAt), items, { where: 'both' });
-    plant('frogbit', many(3, (i) => S.makeFrogbit(820 + i)), S.MAT.frogbit(world.water.surfAt), f, { where: 'both' });
+    plant('salvinia', many(3, (i) => S.makeSalvinia(800 + i)), S.MAT.salvinia(world.water.surfAt), items, { shade: false, where: 'both' });
+    plant('frogbit', many(3, (i) => S.makeFrogbit(820 + i)), S.MAT.frogbit(world.water.surfAt), f, { shade: false, where: 'both' });
   }
   if (beads.length) world.place(Object.assign(world.instances(new IcosahedronGeometry(1, 1), S.MAT.pearl(), beads.map((b) => b.m), beads.map((b) => b.s)), { name: 'aq_pearls' }), 'wet', { mirror: false, shadow: false }).userData.noLod = true;
   total += beads.length * 80; report.pearls = beads.length;

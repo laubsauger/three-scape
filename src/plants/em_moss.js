@@ -1,27 +1,27 @@
 // Moss clumps, spike moss and hanging strands. Every clump brings its own dark cushion so no soil shows between fronds.
 import { BufferGeometry, BufferAttribute } from 'three/webgpu';
 import { MeshoptSimplifier } from 'meshoptimizer';
-import { Geo, spine, blade, tube, bead, add, norm, mixv, cross } from './em_geo.js';
+import { Geo, wander, spine, blade, tube, bead, add, norm, mixv, cross } from './em_geo.js';
 import { noise3, worley3 } from '../core/noise.js';
+import { HALF } from '../config.js';
 
 const G = 2.399963;
 const dirOn = (a, el) => [Math.cos(a) * Math.cos(el), Math.sin(el), Math.sin(a) * Math.cos(el)];
 
 /** Low uneven mound, part STEM (old brown-green shade). */
 function mound(g, R, H, seed, sides = 9, skirt = 0.05) {
-  const top = g.vert([0, H, 0], [0, 1, 0], 0, 0, 0.35, 0.3, 2, 0.5), rows = [0.55, 0.92, 1.05];
+  const top = g.vert([0, H, 0], [0, 1, 0], 0, 0, 0.6, 0.3, 2, 0.5), rows = [0.55, 0.92, 1.05];
   let prev = -1;
   rows.forEach((q, j) => {
     const row = g.count;
     for (let i = 0; i < sides; i++) {
       const a = (i / sides) * 6.2832, k = 0.82 + 0.36 * noise3(Math.cos(a) * 1.7 + seed * 9, seed, Math.sin(a) * 1.7);
       const y = [H * 0.82, H * 0.3, -skirt][j];
-      g.vert([Math.cos(a) * R * q * k, y, Math.sin(a) * R * q * k], norm([Math.cos(a) * q, 1.1 - q * 0.8, Math.sin(a) * q]), 0, q, 0.3 - j * 0.08, 0.3, 2, 0.5);
+      g.vert([Math.cos(a) * R * q * k, y, Math.sin(a) * R * q * k], norm([Math.cos(a) * q, 1.1 - q * 0.8, Math.sin(a) * q]), 0, q, 0.55 - j * 0.17, 0.3, 2, 0.5);
     }
-    if (j === 2) for (let i = 0; i < sides; i += 1) g.far(top, row + i, row + ((i + 1) % sides));
     for (let i = 0; i < sides; i++) {
       const b = (i + 1) % sides;
-      if (prev < 0) g.tri(top, row + i, row + b); else { g.tri(prev + i, row + i, prev + b); g.tri(prev + b, row + i, row + b); }
+      for (const put of ['tri', 'far']) if (prev < 0) g[put](top, row + i, row + b); else { g[put](prev + i, row + i, prev + b); g[put](prev + b, row + i, row + b); }
     }
     prev = row;
   });
@@ -30,7 +30,7 @@ function mound(g, R, H, seed, sides = 9, skirt = 0.05) {
 /** Cushion moss: a tight dome of needle rosettes, some with spore capsules on wire stalks. R radius, H height. */
 export function cushion(r, { R = 0.3, H = 0.17, spores = 0, gap = R < 0.2 ? 0.0225 : R < 0.26 ? 0.0265 : 0.031 } = {}) {
   const g = new Geo(), sd = r() * 50, tufts = Math.round((2.1 * R * (R + H)) / (gap * gap) * 0.44);
-  mound(g, R * 0.92, H * 0.86, sd);
+  mound(g, R * 0.92, H * 0.9, sd, 13);
   for (let k = 0; k < tufts; k++) {
     const q = Math.sqrt((k + 0.5) / tufts), a = k * G + r() * 0.5, ca = Math.cos(a), sa = Math.sin(a);
     const wob = 0.8 + 0.4 * noise3(ca * 1.7 + sd * 9, sd, sa * 1.7), el = Math.acos(q);
@@ -47,8 +47,8 @@ export function cushion(r, { R = 0.3, H = 0.17, spores = 0, gap = R < 0.2 ? 0.02
       const nn = norm(add(n, o, -0.45)), base = add(add(c, n, -L * 0.3), o, L * 0.1), w = 0.005;
       const x = g.vert(add(base, s, w), nn, -1, 0, 0.18 * deep, age - 0.25, 0, rn), y = g.vert(add(base, s, -w), nn, 1, 0, 0.18 * deep, age - 0.25, 0, rn);
       tips.push(g.vert(add(add(c, n, L * (1.1 - sp * 0.35)), o, L * sp), norm(add(n, o, 0.3)), 0, 1, deep, age + 0.15, 0, rn)); g.tri(x, y, tips[i]);
+      if (i % 3 === 0) g.far(x, y, tips[i]); // single needles: a triangle across the tips would shade the felt below it
     }
-    g.far(tips[0], tips[2], tips[4]);
   }
   for (let k = 0; k < spores; k++) {
     const a = r() * 6.28, q = Math.sqrt(r()) * 0.7, p = [Math.cos(a) * q * R, H * Math.sqrt(1 - q * q) * 0.9, Math.sin(a) * q * R];
@@ -56,7 +56,7 @@ export function cushion(r, { R = 0.3, H = 0.17, spores = 0, gap = R < 0.2 ? 0.02
     tube(g, sp, 0.0019, 0.0015, { part: 3, rnd: r() });
     const e = sp[5]; bead(g, add(e.p, [Math.cos(a) * 0.007, 0, Math.sin(a) * 0.007]), norm(add(e.d, [Math.cos(a), -0.9, Math.sin(a)])), 0.0055, 0.013, { part: 4, sides: 5, rows: 3, rnd: r() });
   }
-  return g.finish(0.05);
+  return g.finish(1.2);
 }
 
 /** One feathered fern-moss frond, 1 to 1.5 cm: arched axis, side branches whose beaded edge is cut in the shader. */
@@ -72,9 +72,9 @@ function feather(g, r, p, d, L, { pairs = 11, w = 0.034, droop = 1.1, ao = 1, ag
     for (const s of [-1, 1]) {
       const f = 0.55 + r() * 0.35, sd = norm([q.s[0] * s + q.d[0] * f, q.s[1] * s + q.d[1] * f, q.s[2] * s + q.d[2] * f]);
       const A = age + (r() - 0.5) * 0.15, n1 = norm(add(q.u, sd, -0.25));
-      const out = g.vert(add(add(q.p, sd, len), q.u, -len * (0.15 + r() * 0.3)), norm(add(q.u, sd, 0.5)), 0, 1, ao, A + 0.2, 0, rn);
-      g.tri(g.vert(add(q.p, q.d, -W), n1, -1, 0, ao * 0.6, A - 0.1, 0, rn), g.vert(add(q.p, q.d, W), n1, 1, 0, ao * 0.6, A - 0.1, 0, rn), out);
-      if (k === 1 && s > 0) g.far(i, out, end); // far away a frond is a sliver over the felt
+      const b1 = g.vert(add(q.p, q.d, -W), n1, -1, 0, ao * 0.6, A - 0.1, 0, rn), b2 = g.vert(add(q.p, q.d, W), n1, 1, 0, ao * 0.6, A - 0.1, 0, rn), out = g.vert(add(add(q.p, sd, len), q.u, -len * (0.15 + r() * 0.3)), norm(add(q.u, sd, 0.5)), 0, 1, ao, A + 0.2, 0, rn);
+      g.tri(b1, b2, out);
+      g.far(b1, b2, out); // far away the side leaves alone, without the axis
     }
   }
 }
@@ -90,7 +90,7 @@ export function fernMoss(r, { fronds = 17, R = 0.17, hang = 0 } = {}) {
     if (hang) d = [d[0] * 0.5, 0.35, 1.1];
     feather(g, r, add([Math.cos(a) * q, 0.012 + top * 0.03, Math.sin(a) * q], norm([d[0], 0, d[2]]), top > 0.45 ? -0.05 : 0), d, (0.095 + r() * 0.075) * (1 + hang), { pairs: 7 + (r() * 3 | 0), droop: 0.9 + r() * 0.6 + hang, age: 0.25 + top * 0.25 + r() * 0.2, ao: 0.4 + 0.6 * top });
   }
-  return g.finish(0.08);
+  return g.finish(4);
 }
 
 /** Selaginella: flat sprays that fork again and again. */
@@ -115,7 +115,7 @@ export function selaginella(r, { sprays = 9 } = {}) {
     const e = st[4], up = norm(add([0, 1, 0], e.d, -0.3));
     fork(e.p, norm(add(e.d, [Math.cos(a), 0, Math.sin(a)], 0.6)), up, 0.17, 0.021, 3, r(), 0.75 + r() * 0.25);
   }
-  return g.finish(0.25, 0.35, 0.35);
+  return g.finish(0.25, 0.35, 0.2);
 }
 
 /** Pendulous moss: threads with tiny leaves, hanging from a limb. */
@@ -123,18 +123,19 @@ export function strand(r, { len = 1, threads = 4 } = {}) {
   const g = new Geo(); g.thin = true;
   for (let q = 0; q < threads; q++) {
     const L = len * (0.45 + r() * 0.6), n = Math.max(6, Math.round(L * 15)), a = r() * 6.28;
-    const sp = spine([Math.cos(a) * 0.05, 0.02, Math.sin(a) * 0.05], [Math.cos(a) * 0.5, -1, Math.sin(a) * 0.5], [Math.cos(a), 0, Math.sin(a)], L, n, { droop: 1.4, wob: 0.22, r });
+    const sp = spine([Math.cos(a) * 0.05, 0.02, Math.sin(a) * 0.05], [Math.cos(a) * 0.5, -1, Math.sin(a) * 0.5], [Math.cos(a), 0, Math.sin(a)], L, n, { droop: 1.4, wob: 0.22, r }); wander(sp, r, 0.03 + 0.05 * L);
     tube(g, sp, 0.0045, 0.0018, { part: 0, age: 0.2, step: 2 });
     for (let k = 1; k < n * 3; k++) {
+      if (r() < 0.16) continue;
       const f = sp[Math.min(n, Math.floor(k / 3))], e = sp[Math.min(n, Math.floor(k / 3) + 1)], c = mixv(f.p, e.p, (k % 3) / 3);
-      const b = k * 2.2 + r(), o = norm(add([f.s[0] * Math.cos(b), f.s[1] * Math.cos(b) - 0.35, f.s[2] * Math.cos(b)], f.u, Math.sin(b)));
-      const l = (0.026 + r() * 0.024) * (1 - f.t * 0.5), s = [f.d[0] * 0.007, f.d[1] * 0.007, f.d[2] * 0.007], nn = norm(add(f.u, [0, 1, 0]));
+      const b = k * 2.2 + r() * 2.6, o = norm(add([f.s[0] * Math.cos(b), f.s[1] * Math.cos(b) - 0.35, f.s[2] * Math.cos(b)], f.u, Math.sin(b)));
+      const l = (0.014 + r() * 0.04) * (1 - f.t * 0.5), s = [f.d[0] * 0.007, f.d[1] * 0.007, f.d[2] * 0.007], nn = norm(add(f.u, [0, 1, 0]));
       const age = 0.35 + r() * 0.3 + f.t * 0.2, rn = r(), W = -0.006, i = g.vert(add(c, s), nn, -1, 0, 0.7, age, 0, rn, W), j = g.vert(add(c, s, -1), nn, 1, 0, 0.7, age, 0, rn, W);
-      const t = g.vert(add(add(c, o, l), [0, -l * 0.3, 0]), nn, 0, 1, 1, age + 0.2, 0, rn, W);
+      const t = g.vert(add(add(c, o, l), [0, -l * r() * 0.8, 0]), nn, 0, 1, 1, age + 0.2, 0, rn, W);
       g.tri(i, j, t); if (k % 2) g.far(i, j, t);
     }
   }
-  return g.finish(0.5);
+  return g.finish(1.1 / len);
 }
 
 /** Small turf of upright shoots that stands on the coat and breaks its outline. */
@@ -148,9 +149,9 @@ export function turf(r, { shoots = 24, R = 0.085, tall = 1 } = {}) {
       tips.push(g.vert(add(add(c, n, L * (1.15 - sp * 0.4)), o, L * sp), norm(add(n, o, 0.3)), 0, 1, 1, age + 0.16, 0, rn));
       g.tri(g.vert(add(p, s, 0.0042), nn, -1, 0, 0.3, age - 0.2, 0, rn), g.vert(add(p, s, -0.0042), nn, 1, 0, 0.3, age - 0.2, 0, rn), tips[i]);
     }
-    g.far(tips[0], tips[2], tips[3]);
+    const o = g.count - 15; g.far(o + 1, o + 2, tips[0]); g.far(o + 7, o + 8, tips[2]);
   }
-  return g.finish(0.05);
+  return g.finish(14);
 }
 
 /** Hair-cap moss: a loose tuft of separate upright stems with whorls of needles, 0.05 to 0.2 units tall. */
@@ -169,7 +170,7 @@ export function haircap(r, { stems = 11, R = 0.07, tall = 0.13 } = {}) {
       g.far(tips[0], tips[1], tips[2]);
     }
   }
-  return g.finish(0.07);
+  return g.finish(8);
 }
 
 /** Old man's beard (Tillandsia usneoides): grey threads that fork and curl. */
@@ -184,7 +185,7 @@ export function usnea(r, { threads = 5, len = 1 } = {}) {
       blade(g, spine(f.p, o, norm([-o[1], o[0], 0.2]), (0.05 + r() * 0.06) * (1 - f.t * 0.4), 2, { curl: (r() - 0.5) * 3 }), { w: 0.0026, prof: 'grass', nx: 1, age: 0.35 + r() * 0.4, rnd: r(), ao: 0.7 + r() * 0.3 });
     }
   }
-  return g.finish(0.35);
+  return g.finish(0.9 / len);
 }
 
 const step = (a, b, x) => { const t = Math.max(0, Math.min(1, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
@@ -193,6 +194,26 @@ export const cushionField = (x, y, z) => {
   const a = worley3(x * 2.3, y * 2.3, z * 2.3)[0], b = worley3(x * 5.1 + 7, y * 5.1, z * 5.1)[0];
   return 0.62 * Math.sqrt(Math.max(0, 1 - a * a * 1.15)) + 0.38 * Math.sqrt(Math.max(0, 1 - b * b * 1.2));
 };
+/**
+ * The coarse index of a big surface. The culler (core/cull.js) switches detail per cell of 2.4 units and sorts triangles into
+ * cells by their centre, so each cell is simplified alone and its border kept. Otherwise holes open where a fine cell meets a coarse one.
+ */
+export function coarse(index, pos, ratio, err, C = 2.4) {
+  const cell = (a, b, c) => [HALF.x, 0, HALF.z].map((h, e) => Math.floor(Math.max(0, (pos[a * 3 + e] + pos[b * 3 + e] + pos[c * 3 + e]) / 3 + h) / C)).join(), lists = new Map(), out = [];
+  for (let i = 0; i < index.length; i += 3) { const t = [index[i], index[i + 1], index[i + 2]], k = cell(...t); if (!lists.has(k)) lists.set(k, []); lists.get(k).push(...t); }
+  for (const [k, l] of lists) {
+    let best = l;
+    for (const ring of [0.08, 0.2, 0.4]) { // vertices this close to the wall of the cell stay, so that no triangle slips into the next one
+      const lock = new Uint8Array(pos.length / 3);
+      for (const v of l) if ([HALF.x, 0, HALF.z].some((h, e) => { const q = (pos[v * 3 + e] + h) / C; return Math.abs(q - Math.round(q)) * C < ring; })) lock[v] = 1;
+      const [ix] = MeshoptSimplifier.simplifyWithAttributes(Uint32Array.from(l), pos, 3, pos, 3, [0, 0, 0], lock, Math.max(3, Math.round((l.length / 3) * ratio) * 3), err / MeshoptSimplifier.getScale(pos, 3), ['LockBorder', 'Permissive']);
+      let ok = ix.length > 0; for (let i = 0; ok && i < ix.length; i += 3) ok = cell(ix[i], ix[i + 1], ix[i + 2]) === k;
+      if (ok) { best = ix; break; }
+    }
+    for (const v of best) out.push(v);
+  }
+  return out;
+}
 /**
  * Grows one continuous moss body over the given surfaces. thick(p, n, id) is the depth in world units, below 0 where bare:
  * there the coat dives under the bark, so its edge follows the relief. Grooves are bridged by smoothing first.
@@ -227,7 +248,7 @@ export async function mossCoat(sources, thick, hidden, target, species = () => 0
       const o = norm([m[i * 3], m[i * 3 + 1] + 0.12, m[i * 3 + 2]]), k = step(-0.02, 0.06, t[i]);
       const s = [base[i * 3] + (q[i * 3] - base[i * 3]) * k, base[i * 3 + 1] + (q[i * 3 + 1] - base[i * 3 + 1]) * k, base[i * 3 + 2] + (q[i * 3 + 2] - base[i * 3 + 2]) * k];
       const lump = cushionField(...s), d = t[i] > 0 ? t[i] * (0.3 + 1.05 * lump) : t[i], p = add(s, o, d);
-      P.push(...p); A.push(Math.min(1, Math.max(0, t[i] / 0.1)), lump, species(...s), 0.22 + 0.78 * step(0.15, 0.75, lump));
+      P.push(...p); A.push(Math.min(1, Math.max(0, t[i] / 0.1)), lump, species(...s), 0.72 + 0.28 * step(0.1, 0.8, lump)); // gentle: the mesh is coarser than the domes, more would show its triangles
     }
     const nn = new Float32Array(n * 3);
     for (let i = 0; i < tris.length; i += 3) {
@@ -236,12 +257,12 @@ export async function mossCoat(sources, thick, hidden, target, species = () => 0
       for (let k = 0; k < 3; k++) for (let e = 0; e < 3; e++) nn[tris[i + k] * 3 + e] += f[e];
       I.push(first + tris[i], first + tris[i + 1], first + tris[i + 2]);
     }
-    for (let i = 0; i < n; i++) { const v = norm([nn[i * 3], nn[i * 3 + 1], nn[i * 3 + 2]]), s = v[0] * m[i * 3] + v[1] * m[i * 3 + 1] + v[2] * m[i * 3 + 2] < 0 ? -1 : 1; N.push(v[0] * s, v[1] * s, v[2] * s); }
+    for (let i = 0; i < n; i++) { const v = norm([nn[i * 3], nn[i * 3 + 1], nn[i * 3 + 2]]), s = v[0] * m[i * 3] + v[1] * m[i * 3 + 1] + v[2] * m[i * 3 + 2] < 0 ? -1 : 1; N.push(...norm([v[0] * s * 0.45 + m[i * 3] * 0.55, v[1] * s * 0.45 + m[i * 3 + 1] * 0.55, v[2] * s * 0.45 + m[i * 3 + 2] * 0.55])); }
   }
   const pos = new Float32Array(P);
   const [index] = MeshoptSimplifier.simplify(new Uint32Array(I), pos, 3, target * 3, 0.004, ['Permissive']);
   const g = new BufferGeometry();
-  g.userData.short = MeshoptSimplifier.simplify(index, pos, 3, Math.round(target * 0.25) * 3, 0.02, ['Permissive'])[0]; g.userData.shortAt = 0.005;
+  g.userData.short = coarse(index, pos, 0.35, 0.035); g.userData.shortAt = 0.005;
   g.setAttribute('position', new BufferAttribute(pos, 3)); g.setAttribute('normal', new BufferAttribute(new Float32Array(N), 3));
   g.setAttribute('aA', new BufferAttribute(new Float32Array(A), 4)); g.setIndex(new BufferAttribute(index, 1));
   return g;

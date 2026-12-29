@@ -1,11 +1,11 @@
 // Horn wood: twisted, fluted, checked limbs that share one smooth-union body, plus roots, twigs and splinters.
 import { CatmullRomCurve3, Vector3 } from 'three/webgpu';
-import { Fn, vec2, vec3, vec4, float, uv, attribute, positionWorld, cameraViewMatrix, normalWorldGeometry, mix, smoothstep, abs, floor, step, normalize, color, cross, texture, max, dot, positionLocal, normalLocal, cameraPosition, cameraProjectionMatrix, screenSize } from 'three/tsl';
+import { Fn, vec2, vec3, vec4, float, uv, attribute, positionWorld, cameraViewMatrix, normalWorldGeometry, mix, smoothstep, abs, floor, step, normalize, color, cross, texture, max, dot, positionLocal, normalLocal, cameraPosition, cameraProjectionMatrix, screenSize, dFdx, dFdy, length } from 'three/tsl';
 import { rng, noise3, tnoise, hash2 } from '../core/noise.js';
 import { tankMaterial } from '../core/material.js';
 import { WATER_Y } from '../config.js';
 import { stone } from './rocks.js';
-import { clamp01, sstep, vertexNormals, relief, levels, mergeParts, placeSplit, proxy, fb, ridge, bakeRelief, cellular } from './meshkit.js';
+import { clamp01, sstep, vertexNormals, relief, levels, mergeParts, placeSplit, proxy, fb, ridge, bakeSurface, surfaceGradient, march, toEye, cellular } from './meshkit.js';
 
 const crease = (n) => 1 - Math.abs(n * 2 - 1);
 const V = (a) => new Vector3(a[0], a[1], a[2]);
@@ -133,7 +133,10 @@ function makeLimb(o) {
   for (let i = 0; i < nrm.length; i += 3) { const l = Math.hypot(nrm[i], nrm[i + 1], nrm[i + 2]) || 1; nrm[i] /= l; nrm[i + 1] /= l; nrm[i + 2] /= l; }
   const cv = relief(pos, nrm, ix, segs > 40 ? 8 : 2); seam(cv, 1);
   for (let i = 0; i < nv; i++) A[i * 4 + 2] = cv[i] / (0.02 + 0.035 * B[i * 4 + 3]) - 2.2 * hole[i];
-  return levels({ pos, nrm, idx: ix, attrs: { aW: A, aT: B }, spine: sp }, R0, o.buried);
+  const aU = surfaceGradient(pos, ix, A, 0), lim = 1.7 / 0.95; // a fold of the mesh must not throw the relief about
+  for (let i = 0; i < nv; i++) { const l = Math.hypot(aU[i * 4], aU[i * 4 + 1], aU[i * 4 + 2]), k = l > lim ? lim / l : 1; for (let c = 0; c < 3; c++) aU[i * 4 + c] *= k; }
+  for (let i = 0; i < nr; i++) for (let c = 0; c < 3; c++) { const a = i * nc * 4 + c, b = a + segs * 4; aU[a] = aU[b] = (aU[a] + aU[b]) / 2; }
+  return levels({ pos, nrm, idx: ix, attrs: { aW: A, aT: B, aU }, spine: sp }, R0, o.buried);
 }
 const capsules = (pts) => pts.slice(1).map((b, i) => [pts[i], b]);
 function field(caps, x, y, z) {
@@ -159,86 +162,87 @@ const checks = (p, nu, nv, len, width, keep) => {
   return sum;
 };
 
+const FURROW = 0.075; // depth of the bark tile, world units
+
 function woodMaterial(renderer) {
-  // u runs across the grain, v along it. First tile: fine fibre with faint strands. Second: sparse checks, and lichen discs.
-  const tile = bakeRelief(renderer, 1024, Fn(() => {
-    const p = uv();
-    const w = p.add(vec2(fb(p.mul(vec2(3, 5)), vec2(3, 5), 4).sub(0.5).mul(0.13), 0)).toVar();
-    const patch = smoothstep(0.38, 0.66, fb(p.mul(vec2(6, 9)).add(1.7), vec2(6, 9), 3)).toVar();
-    const strands = ridge(tnoise(w.mul(vec2(23, 9)), vec2(23, 9))), fine = ridge(tnoise(w.mul(vec2(61, 13)), vec2(61, 13)));
-    const fibre = tnoise(w.mul(vec2(150, 17)), vec2(150, 17)), hair = tnoise(w.mul(vec2(300, 40)), vec2(300, 40));
-    const pit = cellular(p.mul(vec2(34, 74)), vec2(34, 74)).toVar();
-    const h = float(0.66).sub(strands.pow(7).mul(patch.mul(0.7).add(0.3)).mul(0.36)).sub(fine.pow(4).mul(patch.mul(0.16).add(0.12))).add(fibre.sub(0.5).mul(0.3)).add(hair.sub(0.5).mul(0.2))
-      .add(fb(p.mul(vec2(70, 150)), vec2(70, 150), 2).sub(0.5).mul(0.2)).sub(smoothstep(0.3, 0.1, pit.x).mul(smoothstep(0.86, 0.92, pit.z)).mul(0.4));
-    return vec4(h.clamp(0, 1), fb(w.mul(vec2(9, 8)), vec2(9, 8), 6, 0.62), 0, 1);
-  })(), 2.2, 'wood');
-  const tile2 = bakeRelief(renderer, 1024, Fn(() => {
-    const p = uv();
-    const long = checks(p, 5, 2, 0.75, 0.085, 0.8), mid = checks(p.add(0.37).fract(), 13, 7, 0.8, 0.1, 0.7), small = checks(p.add(0.71).fract(), 34, 19, 0.9, 0.09, 0.35);
-    // Cross checks: the same idea turned across the grain, short and rare.
-    const across = checks(p.yx.add(0.19).fract(), 38, 12, 0.45, 0.07, 0.3);
-    const crack = max(max(long, mid.mul(0.85)), max(small.mul(0.6), across.mul(0.55)));
+  // u runs across the grain, v along it: 9.5 by 21 cm. Long furrows that braid and part, plates between them split across,
+  // fibre on the plates, drying checks, and lichen discs for the dry side.
+  const bark = bakeSurface(renderer, [1024, 2048], Fn(() => {
+    const p = uv(), w = p.add(vec2(fb(p.mul(vec2(3, 5)), vec2(3, 5), 2).sub(0.5).mul(0.2), fb(p.mul(vec2(5, 5)).add(3.1), vec2(5, 5), 2).sub(0.5).mul(0.06))).toVar();
+    const patch = smoothstep(0.36, 0.6, fb(p.mul(vec2(3, 4)).add(1.7), vec2(3, 4), 3)).toVar();
+    const vale = (u, v, o) => abs(tnoise(w.mul(vec2(u, v)).add(o), vec2(u, v)).mul(2).sub(1)); // 0 along the winding middle of a furrow
+    const d1 = vale(7, 4, 0.2).toVar(), d2 = vale(15, 9, 0.7).toVar(), pl = cellular(w.mul(vec2(5, 11)).add(0.3), vec2(5, 11)).toVar();
+    const g1 = smoothstep(0.3, 0.02, d1).toVar(), g2 = smoothstep(0.26, 0.02, d2).mul(patch.mul(0.65).add(0.35)).toVar();
+    const snap = smoothstep(0.1, 0.02, pl.y.sub(pl.x)).mul(step(0.45, pl.z)).mul(patch).toVar();
+    const strands = ridge(tnoise(w.mul(vec2(31, 9)), vec2(31, 9))), fibre = tnoise(w.mul(vec2(110, 13)), vec2(110, 13)), hair = tnoise(w.mul(vec2(230, 40)), vec2(230, 40));
+    const chk = max(checks(p, 7, 3, 0.75, 0.075, 0.6), checks(p.add(0.37).fract(), 19, 9, 0.85, 0.09, 0.45).mul(0.7)).toVar();
+    const h = float(0.74).add(smoothstep(0.1, 0.8, d1).mul(0.14)).add(pl.z.sub(0.5).mul(0.12)).sub(g1.mul(0.52)).sub(g2.mul(0.26)).sub(snap.mul(0.2)).sub(chk.mul(0.3))
+      .sub(strands.pow(5).mul(0.1)).add(fibre.sub(0.5).mul(0.13)).add(hair.sub(0.5).mul(0.07)).clamp(0, 1);
     const warp = vec2(fb(p.mul(vec2(20, 44)), vec2(20, 44), 3), fb(p.mul(vec2(20, 44)).add(5), vec2(20, 44), 3)).sub(0.5);
     const L = cellular(p.mul(vec2(6, 13)).add(warp.mul(0.3)), vec2(6, 13)).toVar(), R = L.z.mul(0.3).add(0.08);
     const disc = smoothstep(R, R.sub(0.07), L.x).mul(step(0.6, L.z)).mul(smoothstep(0, 0.7, L.x.div(R)).mul(0.25).add(0.75));
-    return vec4(crack.oneMinus(), disc, 0, 1);
-  })(), 0.9, 'checks');
-  const a = attribute('aW', 'vec4'), t = attribute('aT', 'vec4'), tex = texture(tile);
+    return vec4(h, fb(w.mul(vec2(9, 8)), vec2(9, 8), 6, 0.62), disc, max(chk, max(g1.mul(0.85), snap.mul(0.6))));
+  })(), { w: 0.95, h: 2.1, relief: FURROW, name: 'bark' });
+  const a = attribute('aW', 'vec4'), t = attribute('aT', 'vec4');
   const N = normalize(normalWorldGeometry), Tn = normalize(t.xyz.sub(N.mul(dot(t.xyz, N)))), Un = cross(Tn, N);
-  const s1 = tex.sample(a.xy).toVar(), s2 = tex.sample(a.xy.mul(vec2(3, 2.6)).add(0.4)).toVar();
-  const ck = texture(tile2).sample(a.xy.mul(vec2(1, 0.83)).add(0.21)).toVar(), ck2 = texture(tile2).sample(a.xy.mul(vec2(2, 1.9)).add(0.63)).toVar();
+  const px = max(length(dFdx(positionWorld)), length(dFdy(positionWorld))), stout = smoothstep(0.03, 0.45, t.w).toVar(); // twigs carry little relief
+  const gx = dFdx(a.xy).toVar(), gy = dFdy(a.xy).toVar(), eN = dot(toEye, N).toVar(), eF = toEye.sub(N.mul(eN)), eT = vec2(dot(eF, attribute('aU', 'vec4').xyz), dot(eF, Tn).div(2.1)); // smooth across triangles, or the grain would break at every edge
+  const hit = march(a.xy, vec3(eT, eN.max(0)), stout.mul(FURROW), mix(float(8), 18, smoothstep(0.005, 0.0015, px)), smoothstep(0.011, 0.004, px).mul(stout), (p) => bark.a.sample(p).grad(gx, gy).w, 0.34).toVar();
+  const P = a.xy.add(hit.xy).toVar(), k2 = vec2(3, 2);
+  const s1 = bark.a.sample(P).grad(gx, gy).toVar(), n1 = bark.b.sample(P).grad(gx, gy).toVar(), s2 = bark.a.sample(P.mul(k2).add(0.4)).grad(gx.mul(k2), gy.mul(k2)).toVar(), n2 = bark.b.sample(P.mul(k2).add(0.4)).grad(gx.mul(k2), gy.mul(k2)).toVar();
   // Slow, isotropic patches for stains and films, and a fuzz-sized texture, borrowed from the stone tiles.
   const pw = positionWorld, iso = vec2(pw.x.add(pw.z.mul(0.7)), pw.y.sub(pw.z.mul(0.5)));
-  const blot = texture(stone.tile).sample(iso.mul(0.085)).toVar(), blot2 = texture(stone.tile).sample(iso.mul(0.27).add(0.4)).toVar(), fuzz = texture(stone.grit).sample(iso.mul(1.45)).toVar();
-  const h = s1.x.mul(0.6).add(s2.x.mul(0.4)).toVar(), cav = a.z.clamp(-1.6, 1.6).toVar(), torn = a.w.max(0), damp = a.w.negate().max(0).toVar();
-  const crack = max(ck.x.oneMinus(), ck2.x.oneMinus().mul(smoothstep(0.45, 0.6, blot2.w)).mul(0.8)).toVar();
-
-  const y = pw.y.sub(WATER_Y), rag = s1.w.sub(0.5).mul(0.4).add(blot.w.sub(0.5).mul(1.1));
+  const blot = stone.face.sample(iso.mul(0.085)).toVar(), blot2 = stone.face.sample(iso.mul(0.27).add(0.4)).toVar(), fuzz = texture(stone.grit).sample(iso.mul(1.45)).toVar();
+  const h = s1.w.mul(0.65).add(s2.w.mul(0.35)).toVar(), cav = a.z.clamp(-1.6, 1.6).toVar(), torn = a.w.max(0), damp = a.w.negate().max(0).toVar();
+  const crack = max(n1.z, n2.z.mul(0.45)).toVar(), open = s1.z.mul(s2.z.mul(0.4).add(0.6)).toVar();
+  const y = pw.y.sub(WATER_Y), rag = s1.x.sub(0.5).mul(0.4).add(blot.x.sub(0.5).mul(1.1));
   const dry = smoothstep(0.35, 1.15, y.add(rag)).toVar(), film = smoothstep(0.0, 0.05, y).mul(dry.oneMinus()).toVar(), wet = dry.oneMinus().toVar();
-  const fibre = smoothstep(0.42, 0.8, h).toVar(), tone = blot2.w.mul(0.6).add(blot.w.mul(0.4)).toVar();
+  const fibre = smoothstep(0.42, 0.8, h).toVar(), tone = blot2.x.mul(0.6).add(blot.x.mul(0.4)).toVar();
   const up = N.y;
   // Growth softens the grain under it.
-  const moss = smoothstep(0.25, 0.85, up).mul(smoothstep(0.47, 0.6, blot2.w.mul(0.6).add(blot.w.mul(0.4)).add(damp.mul(0.12)))).toVar();
+  const moss = smoothstep(0.25, 0.85, up).mul(smoothstep(0.47, 0.6, blot2.x.mul(0.6).add(blot.x.mul(0.4)).add(damp.mul(0.12)))).toVar();
   const algae = smoothstep(0.2, 0.85, up).mul(smoothstep(0.46, 0.62, tone.add(fuzz.x.sub(0.5).mul(0.35)))).mul(wet).toVar();
-  const lichen = max(ck.w, ck2.w.mul(smoothstep(0.5, 0.6, blot2.w))).mul(smoothstep(0.54, 0.64, blot.w.add(blot2.w.sub(0.5).mul(0.8)))).mul(dry).mul(damp.oneMinus()).mul(smoothstep(-0.5, 0.1, up)).toVar();
+  const lichen = s1.y.mul(smoothstep(0.54, 0.64, blot.x.add(blot2.x.sub(0.5).mul(0.8)))).mul(dry).mul(damp.oneMinus()).mul(smoothstep(-0.5, 0.1, up)).toVar();
   const cover = max(algae.mul(0.7), max(moss.mul(dry).mul(0.7), smoothstep(0.1, 0.5, lichen))).toVar();
   const keep = cover.oneMinus();
-  const cg = vec2(ck.y, ck.z).sub(0.5).mul(1.7).add(vec2(ck2.y, ck2.z).sub(0.5).mul(1.0));
-  const gu = s1.y.sub(0.5).add(s2.y.sub(0.5).mul(0.8)).mul(keep.mul(0.75).add(0.25)).sub(cg.x.mul(-1).mul(keep)), gv = s1.z.sub(0.5).add(s2.z.sub(0.5).mul(0.7)).mul(0.7).add(cg.y.mul(keep));
+  const nT = n1.xy.sub(0.5).mul(2).mul(stout.mul(0.8).add(0.2)).add(n2.xy.sub(0.5).mul(0.9)).mul(keep.mul(0.6).add(0.4));
   const fz = fuzz.yz.sub(0.5).mul(cover).mul(1.6);
-  const normal = normalize(N.sub(Un.mul(gu.add(fz.x)).add(Tn.mul(gv.add(fz.y))).mul(mix(float(0.8), 1.9, t.w))));
+  const normal = normalize(N.add(Un.mul(nT.x.sub(fz.x))).add(Tn.mul(nT.y.sub(fz.y))));
 
   // Wet umber heartwood below; silver-tan and bleached above, warmer where the weather has not reached.
-  let below = mix(color(0x20160f), color(0x3f2e20), fibre.mul(0.65).add(smoothstep(0.3, 0.7, tone).mul(0.35)));
-  below = mix(below, color(0x49392a), smoothstep(0.56, 0.68, blot2.w).mul(0.35));
+  let below = mix(color(0x2e2219), color(0x5c4836), fibre.mul(0.65).add(smoothstep(0.3, 0.7, tone).mul(0.35)));
+  below = mix(below, color(0x66523c), smoothstep(0.56, 0.68, blot2.x).mul(0.35));
   let above = mix(color(0x635847), color(0x91846d), fibre.mul(0.4).add(smoothstep(0.32, 0.68, tone).mul(0.6)));
-  above = mix(above, color(0x5c4e3e), smoothstep(0.5, 0.66, blot.w).mul(0.55));
+  above = mix(above, color(0x5c4e3e), smoothstep(0.5, 0.66, blot.x).mul(0.55));
   // Sun and rain take the brown out first: silver-grey, streaked along the grain, on about a third of the dry wood.
-  const silver = smoothstep(0.49, 0.58, blot.w.mul(0.45).add(blot2.w.mul(0.35)).add(s1.w.mul(0.2)).add(up.mul(0.035)).add(fibre.sub(0.5).mul(0.05))).toVar();
-  above = mix(above, mix(color(0x55565a), color(0xa3a4a2), fibre.mul(0.6).add(s2.w.mul(0.4))), silver.mul(0.85));
+  const silver = smoothstep(0.49, 0.58, blot.x.mul(0.45).add(blot2.x.mul(0.35)).add(s1.x.mul(0.2)).add(up.mul(0.035)).add(fibre.sub(0.5).mul(0.05))).toVar();
+  above = mix(above, mix(color(0x55565a), color(0xa3a4a2), fibre.mul(0.6).add(s2.x.mul(0.4))), silver.mul(0.85));
   above = mix(above, color(0x3a3026), damp.mul(0.75));
-  above = above.mul(smoothstep(-0.75, 0.25, up.add(blot2.w.sub(0.5).mul(0.9))).mul(0.6).add(0.4)); // the underside stays damp and dark
+  above = above.mul(smoothstep(-0.75, 0.25, up.add(blot2.x.sub(0.5).mul(0.9))).mul(0.6).add(0.4)); // the underside stays damp and dark
+  // No algae and no snails on the shaded side: a pale biofilm covers the bare wood there and lets the furrows stand out.
+  below = mix(below, below.mul(1.9).add(color(0x2c2a22)), smoothstep(0.25, -0.45, up.add(blot2.x.sub(0.5).mul(0.7))));
   let c = mix(below, above, dry);
-  c = c.mul(fibre.mul(0.6).add(0.56)).mul(s2.w.sub(0.5).mul(0.35).add(1));
-  c = mix(c, c.mul(vec3(0.2, 0.175, 0.15)), smoothstep(0.15, 1.15, cav.negate()).mul(0.85));
+  c = c.mul(fibre.mul(0.6).add(0.56)).mul(s2.x.sub(0.5).mul(0.35).add(1));
+  c = mix(c, c.mul(vec3(0.2, 0.175, 0.15)), smoothstep(0.15, 1.15, cav.negate()).mul(0.65));
   c = mix(c, c.mul(1.6), smoothstep(0.3, 1.4, cav).mul(0.6));
   c = mix(c, mix(color(0x6b5236), color(0x9a855f), h).mul(mix(0.5, 1, dry)), torn.mul(smoothstep(-0.6, 0.3, cav)).mul(0.5));
-  c = mix(c, c.mul(0.1), crack.mul(keep.mul(0.7).add(0.3)));
+  // Furrows are dark in the colour as well, or the shaded side of a trunk would show no bark at all.
+  c = c.mul(open.mul(1.05).add(0.1)).mul(crack.mul(-0.8).mul(keep.mul(0.6).add(0.4)).add(1));
   // Submerged: silt in the lows, short green-brown algae fuzz on top, pale biofilm in thin patches.
   c = mix(c, color(0x453a29).mul(0.65), smoothstep(0.3, 0.9, up).mul(smoothstep(0.72, 0.45, h)).mul(wet).mul(0.55));
   c = mix(c, mix(color(0x181b0e), color(0x454a24), smoothstep(0.35, 0.85, fuzz.x)), algae.mul(0.7));
-  c = mix(c, color(0x9a9684).mul(0.62), smoothstep(0.57, 0.68, blot2.w.sub(blot.w).add(0.5)).mul(smoothstep(0.4, 0.75, fuzz.x)).mul(wet).mul(0.16));
+  c = mix(c, color(0x9a9684).mul(0.62), smoothstep(0.57, 0.68, blot2.x.sub(blot.x).add(0.5)).mul(smoothstep(0.4, 0.75, fuzz.x)).mul(wet).mul(0.16));
   // Dry: moss stain on top faces, crusty lichen discs.
   c = mix(c, mix(color(0x262b13), color(0x565d2b), smoothstep(0.35, 0.85, fuzz.x)), moss.mul(dry).mul(0.6));
   c = mix(c, mix(color(0x565f4d), color(0x7f8973), smoothstep(0.45, 0.95, lichen)).mul(fuzz.x.mul(0.5).add(0.62)), smoothstep(0.1, 0.5, lichen).mul(0.7));
   // Splash line.
   const rim = y.add(rag.mul(0.6));
   c = mix(c, c.mul(0.22).add(vec3(0.004, 0.0035, 0.002)), smoothstep(-0.16, 0.03, rim).mul(smoothstep(0.62, 0.22, rim)).mul(0.9));
-  const ao = smoothstep(-1.4, 0.3, cav).mul(0.72).add(0.28).mul(crack.mul(-0.7).add(1)).mul(smoothstep(0.25, 0.7, h).mul(0.25).add(0.75));
+  const ao = smoothstep(-1.4, 0.3, cav).mul(0.72).add(0.28).mul(open.mul(0.45).add(0.55));
   // Half a pixel fatter at any distance: invisible on a trunk, but the finest twigs stay lines instead of rows of dots.
   const halfPixel = cameraPosition.sub(positionLocal).length().div(cameraProjectionMatrix.element(1).y.mul(screenSize.y)).min(0.03);
   // Capillary water: whole at the waterline, torn into patches higher up, and it leaves cracks and moss open.
-  const soak = film.mul(smoothstep(0.34, 0.56, smoothstep(0.8, 0.05, y).add(blot2.w.sub(0.5).mul(0.7)).add(s1.w.sub(0.5).mul(0.35)))).mul(cover.oneMinus()).mul(crack.oneMinus()).toVar();
+  const soak = film.mul(smoothstep(0.34, 0.56, smoothstep(0.8, 0.05, y).add(blot2.x.sub(0.5).mul(0.7)).add(s1.x.sub(0.5).mul(0.35)))).mul(cover.oneMinus()).mul(crack.oneMinus()).toVar();
   const m = tankMaterial({
     name: 'wood', solid: true, position: positionLocal.add(normalLocal.mul(halfPixel.mul(1.1))), color: c.max(0.003), normal, ao,
     roughness: mix(float(0.9).sub(fibre.mul(0.24)), 0.42, soak), specular: mix(mix(float(0.3), 0.45, dry), 0.8, soak),

@@ -1,26 +1,47 @@
-// The opening: the tank as a soft glow that comes into focus by itself. Nothing to do, nothing to read.
-// First paint is the blurred still in index.html. All motion is CSS on the compositor, because this thread is busy for
-// seconds at a time while the tank is built. The stills come from scripts/stills.mjs.
+// The opening: a picture of the tank comes into focus while the real one is built, with a few quiet words on what is going on.
+// First paint is in index.html. The motion is CSS on the compositor, because this thread is busy for seconds at a time.
+// The stills come from scripts/stills.mjs.
 export function createOpening() {
-  const load = document.querySelector('#load'), line = load.querySelector('p'), cls = document.body.classList;
-  let over = null;
-  const say = (text) => { load.style.display = ''; line.textContent = text; line.classList.add('on'); };
-  const patience = setTimeout(() => say('The water is still settling. A moment longer.'), 45000);
-  const bar = load.querySelector('s > s');
+  const load = document.querySelector('#load'), line = load.querySelector('p'), picture = load.querySelector('i'), track = load.querySelector('s'), bar = track.querySelector('s'), count = load.querySelector('small');
+  const born = performance.now(), READ = 2600; // a line stays long enough to be read
+  let over = null, next = null, since = born, timer = 0, shown = 0;
+  const swap = () => {
+    timer = 0; if (over || next === null || next === line.textContent) return;
+    line.classList.add('off');
+    setTimeout(() => { line.textContent = next; line.classList.remove('off'); since = performance.now(); }, 800);
+  };
+  const say = (text) => { next = text; if (!timer) timer = setTimeout(swap, Math.max(0, READ - (performance.now() - since))); };
+  // The number is read off the line itself, so both always agree.
+  const tick = setInterval(() => {
+    const x = Math.max(shown, Math.round((new DOMMatrix(getComputedStyle(bar).transform).a || 0) * 100));
+    if (x !== shown) { shown = x; count.textContent = `${x} %`; track.setAttribute('aria-valuenow', x); }
+  }, 120);
+  const waits = [[40, 'Good water takes its time. It opens by itself.'], [90, 'Still at it. A first visit takes the longest, the next one is quick.']].map(([s, text]) => setTimeout(() => say(text), s * 1000));
+  const rest = () => { clearInterval(tick); clearTimeout(timer); waits.forEach(clearTimeout); };
   return {
-    /** Draws the line of light towards `p` (0..1) over the given seconds. The browser moves it by itself, so it keeps going while this thread is busy. */
-    progress(p, seconds) { if (!over) { bar.style.transitionDuration = `${seconds.toFixed(2)}s`; bar.style.transform = `scaleX(${p})`; } },
-    /** The live tank is on screen, in the hero view: the glow comes into focus and is gone. */
+    say,
+    /** Moves the line of light and the focus towards `p` (0..1). It runs fast at first and ever slower, so it never stands still when a step takes longer than `seconds`. */
+    progress(p, seconds) {
+      if (over) return;
+      const t = `${(seconds * 2).toFixed(2)}s`;
+      bar.style.transitionDuration = picture.style.transitionDuration = t;
+      bar.style.transform = `scaleX(${p})`; picture.style.filter = `blur(${(3.4 * (1 - p) ** 1.4 + 0.2).toFixed(2)}vmax)`;
+    },
+    /** The live tank is on screen, in the same view: the picture dissolves into it. */
     done(now = false) {
+      // On a first visit the hints stay until they could be read, however fast the tank was.
+      const first = load.classList.contains('first') && !now, left = first ? 10500 - performance.now() : 0;
+      if (left > 0) return (over ??= new Promise((r) => setTimeout(r, left)).then(() => { over = null; return this.done(); }));
       return (over ??= new Promise((resolve) => {
-        clearTimeout(patience); line.classList.remove('on');
-        const end = () => { load.remove(); cls.remove('opening'); resolve(); };
+        rest(); if (first) try { localStorage.dioSeen = 1; } catch { /* private mode */ }
+        const end = () => { load.remove(); document.body.classList.remove('opening'); resolve(); };
         if (now) return end();
+        count.textContent = '100 %'; picture.style.transitionDuration = ''; picture.style.filter = 'blur(0)';
         load.classList.add('clear');
-        setTimeout(end, 3400); // a timer, not an animation event: it also comes when the page is hidden
+        setTimeout(end, 2600); // a timer, not an animation event: it also comes when the page is hidden
       }));
     },
-    /** The tank cannot be shown: the glow stays, with one sentence on it. */
-    fail(text) { if (!over) { clearTimeout(patience); say(text); } },
+    /** The tank cannot be shown: the picture stays, with one sentence on it. */
+    fail(text) { if (!over) { rest(); load.style.display = ''; load.classList.add('failed'); line.classList.remove('off'); line.textContent = text; } },
   };
 }

@@ -18,17 +18,17 @@ const kelvin = (k, out = new Color()) => { // approximate black body, linear, no
 // hour, lamp level, lamp K, window level, window K, sky fill, fill K, exposure
 // At night the lamps burn low and warm: a lit tank in a dark room, never moonlit grey.
 const DAY = [
-  [0, 0.19, 3200, 0.03, 9000, 0.15, 6800, 3.1],
-  [5.2, 0.19, 3200, 0.03, 9000, 0.15, 6800, 3.1],
+  [0, 0.19, 3200, 0.02, 3300, 0.15, 5200, 3.1],
+  [5.2, 0.19, 3200, 0.02, 3300, 0.15, 5200, 3.1],
   [6.6, 0.14, 3300, 0.42, 3900, 0.42, 9500, 2.2],
   [8.5, 0.45, 4000, 0.55, 3900, 0.35, 6300, 1.9],
   [11, 1, 4300, 0.14, 5200, 0.55, 5600, 1.62],
   [15, 1, 4200, 0.18, 4900, 0.55, 5600, 1.62],
   [17.5, 0.5, 3500, 0.5, 3300, 0.42, 5000, 1.8],
   [19.3, 0.14, 2900, 0.42, 2800, 0.2, 5800, 2.3],
-  [21, 0.17, 2900, 0.04, 9000, 0.13, 6800, 3.0],
-  [22.2, 0.19, 3200, 0.03, 9000, 0.15, 6800, 3.1],
-  [24, 0.19, 3200, 0.03, 9000, 0.15, 6800, 3.1],
+  [21, 0.19, 3100, 0.03, 3300, 0.15, 5200, 2.9],
+  [22.2, 0.19, 3200, 0.02, 3300, 0.15, 5200, 3.1],
+  [24, 0.19, 3200, 0.02, 3300, 0.15, 5200, 3.1],
 ];
 
 export function createLights(renderer, tier) {
@@ -71,7 +71,7 @@ export function createLights(renderer, tier) {
   // Behind each lamp its light washes over the dark ceiling, so reflections fade out instead of ending at an edge.
   const wash = new MeshBasicNodeMaterial({ side: BackSide, transparent: true, depthWrite: false }); wash.colorNode = U.keyColor; wash.opacityNode = smoothstep(0.5, 0, length(uv().sub(0.5))).pow(2).mul(0.16);
   { const m = new Mesh(new PlaneGeometry(58, 34).rotateX(-Math.PI / 2), wash); m.position.set(0, LAMPS.y + 1, LAMPS.z); room.add(m); }
-  for (const x of LAMPS.x) { const m = new Mesh(new BoxGeometry(5.2, 0.1, 0.9), lm); m.position.set(x, LAMPS.y - 5, LAMPS.z); room.add(m); }
+  for (const x of LAMPS.x) { const m = new Mesh(new BoxGeometry(6, 0.1, 0.7), lm); m.position.set(x, LAMPS.y - 5, LAMPS.z); room.add(m); }
   const wm = new MeshBasicNodeMaterial(); wm.colorNode = U.winColor.mul(0.9).add(U.skyColor.mul(0.05));
   for (const [dx, dy] of [[-1, 0.5], [1, 0.5], [-1, -0.5], [1, -0.5]]) {
     const m = new Mesh(new BoxGeometry(0.2, 8.4, 6.4), wm); m.position.set(33, 9 + dy * 9, 6 + dx * 3.5); room.add(m);
@@ -87,8 +87,8 @@ export function createLights(renderer, tier) {
   return {
     /** The eye adapts to the colour of the light, but only in part: evening stays warm, moonlight cool. */
     balance,
-    /** 1 under moonlight, 0 by day: colour vision fades with the light. */
-    get night() { return Math.min(1, Math.max(0, (row(hour)[7] - 3.2) / 3)); },
+    /** 1 when only the low lamps burn, 0 by day. */
+    get night() { const r = row(hour); return Math.min(1, Math.max(0, (0.32 - r[1] - r[3]) / 0.08)); },
     group, lamps, win,
     /** Taste: warmth -1 (cool) .. 1 (warm), level as a factor on the lamps and the fill. */
     get warmth() { return warmth; }, set warmth(v) { warmth = v; lastEnv = -99; this.setHour(hour); },
@@ -105,13 +105,14 @@ export function createLights(renderer, tier) {
     setHour(h) {
       hour = ((h % 24) + 24) % 24;
       const r = row(hour);
-      U.keyColor.value.copy(kelvin(tint(r[2]), c)).multiplyScalar(level * r[1] * 17 * (1 + 0.9 * this.night));
+      U.keyColor.value.copy(kelvin(tint(r[2]), c)).multiplyScalar(level * r[1] * 17);
       U.winColor.value.copy(kelvin(r[4], c)).multiplyScalar(r[3] * 9);
       U.skyColor.value.copy(kelvin(tint(r[6]), c)).multiplyScalar(level * r[5] * 0.45);
-      U.roomColor.value.setRGB(0.015, 0.022, 0.023).multiplyScalar(0.12 + 0.88 * r[5]);
       exposure = r[7];
       const k = kelvin(tint(r[2]), c); balance.setRGB(k.r ** -0.38, k.g ** -0.38, Math.max(k.b, 0.05) ** -0.3);
       balance.multiplyScalar(1 / (0.2126 * balance.r * k.r + 0.7152 * balance.g * k.g + 0.0722 * balance.b * k.b));
+      // The eye has adapted to the lamps, so the dark room is judged by the same balance and stays neutral, never blue.
+      U.roomColor.value.setRGB(0.017 / balance.r, 0.021 / balance.g, 0.02 / balance.b).multiplyScalar(0.12 + 0.88 * r[5]);
       U.keyDir.value.set(-0.05, -1, -0.12).normalize();
       const e = Math.sin(Math.PI * Math.min(1, Math.max(0, (hour - 5.5) / 14.5)));
       // Morning sun rakes along the tank, evening sun comes round to the front.

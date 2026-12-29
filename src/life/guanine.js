@@ -1,6 +1,6 @@
 // Light from guanine: stacks of thin crystal plates in fish skin and fish eyes. They work as a Bragg mirror, so the colour that comes
 // back depends on the angle between lamp, plate and eye: it slides from green over cyan and blue to violet as that angle opens.
-import { vec3, vec4, float, exp, dot, normalize, sqrt, pow, mix, positionViewDirection, cameraViewMatrix } from 'three/tsl';
+import { vec3, vec4, float, exp, dot, normalize, sqrt, pow, mix, max, positionViewDirection, cameraViewMatrix } from 'three/tsl';
 
 const bell = (x, c, w) => exp(x.sub(c).div(w).pow2().negate());
 /** Linear RGB of a narrow band of light, l in nm. */
@@ -28,7 +28,8 @@ export function addPlatelets(m, normalWorld, gp) {
     model.direct = (input, builder) => {
       direct(input, builder);
       const n = normalize(cameraViewMatrix.transformDirection(normalWorld));
-      input.reflectedLight.directSpecular.addAssign(input.lightColor.mul(platelets(n, gp, positionViewDirection, input.lightDirection)).mul(dot(n, input.lightDirection).smoothstep(-0.05, 0.25)));
+      const flash = input.lightColor.mul(platelets(n, gp, positionViewDirection, input.lightDirection)).mul(dot(n, input.lightDirection).smoothstep(-0.05, 0.25)).toVar();
+      input.reflectedLight.directSpecular.addAssign(flash.div(max(flash.r, max(flash.g, flash.b)).mul(0.45).add(1))); // a flash keeps its colour instead of burning out
     };
     return model;
   };

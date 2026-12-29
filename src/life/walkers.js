@@ -20,17 +20,44 @@ export function nextNode(M, a, ok, goal = null, algae = 0.5) {
   if (best) { if (c.user === a) c.user = null; a.from = c; a.node = best; best.user = a; }
   return !!best;
 }
+/**
+ * Puts a walker on the drawn surface: feels for it with rays under the front, the back and both sides, lays the body along
+ * the plane they give and lifts it over bumps. reach: front, back, half width; foot: where the side rays stand; belly: free height.
+ */
+export function footing(M, a, dt, reach, foot, belly) {
+  if (a.node.kind === 'glass' || a.from.kind === 'glass') { a.tn = null; return; }
+  const n = [a.nx, a.ny, a.nz], L = a.len;
+  if ((a.feel = (a.feel || 0) - dt) <= 0) {
+    a.feel = 0.09 + 0.02 * a.seed;
+    const h = a.h, d = h[0] * n[0] + h[1] * n[1] + h[2] * n[2]; let f = [h[0] - n[0] * d, h[1] - n[1] * d, h[2] - n[2] * d]; const l = Math.hypot(...f) || 1; f = f.map((v) => v / l);
+    const s = [f[1] * n[2] - f[2] * n[1], f[2] * n[0] - f[0] * n[2], f[0] * n[1] - f[1] * n[0]], [lf, lb, w] = reach.map((v) => v * L), x = foot * L;
+    const up = (u, v) => M.nav.surface(a.x + f[0] * u + s[0] * v, a.y + f[1] * u + s[1] * v, a.z + f[2] * u + s[2] * v, n[0], n[1], n[2]);
+    const mid = up(0, 0); if (mid === null) { a.tn = null; return; }
+    const cap = (v, r) => (v === null ? mid : clamp(v, mid - r, mid + r)), A = cap(up(lf, 0), lf * 0.8), B = cap(up(-lb, 0), lb * 0.8), C = cap(up(x, w), w), D = cap(up(x, -w), w);
+    const sx = (A - B) / (lf + lb), sy = (C - D) / (2 * w); // slope of the ground along and across the body
+    a.tn = [n[0] - f[0] * sx - s[0] * sy, n[1] - f[1] * sx - s[1] * sy, n[2] - f[2] * sx - s[2] * sy];
+    a.off = Math.max((C + D) / 2 - sx * x, mid - belly * L);
+  }
+  if (!a.tn) return;
+  const k = ease(7, dt), m = a.off * k; a.off -= m; a.x += n[0] * m; a.y += n[1] * m; a.z += n[2] * m;
+  a.nx += (a.tn[0] - a.nx) * k; a.ny += (a.tn[1] - a.ny) * k; a.nz += (a.tn[2] - a.nz) * k; const nl = Math.hypot(a.nx, a.ny, a.nz) || 1; a.nx /= nl; a.ny /= nl; a.nz /= nl;
+}
 /** Moves the contact point towards the current node; returns true on arrival. */
 export function crawl(a, dt, v, turn = 4) {
   const b = a.node, f = a.from; let dx = b.x - a.x, dy = b.y - a.y, dz = b.z - a.z;
   const l = Math.hypot(dx, dy, dz), k = ease(Math.max(0.4, v * 14), dt);
-  a.nx += (b.nx - a.nx) * k; a.ny += (b.ny - a.ny) * k; a.nz += (b.nz - a.nz) * k; const nl = Math.hypot(a.nx, a.ny, a.nz) || 1; a.nx /= nl; a.ny /= nl; a.nz /= nl;
-  if (l < 0.035) return true;
+  if (!a.tn) { a.nx += (b.nx - a.nx) * k; a.ny += (b.ny - a.ny) * k; a.nz += (b.nz - a.nz) * k; const nl = Math.hypot(a.nx, a.ny, a.nz) || 1; a.nx /= nl; a.ny /= nl; a.nz /= nl; }
+  // Close enough along the surface counts; so does having tried for long, when the node sits in a crack.
+  if (a.leg !== b) { a.leg = b; a.legT = 0; } a.legT += dt;
+  const up = dx * a.nx + dy * a.ny + dz * a.nz;
+  if (l < 0.035 || (Math.abs(up) < 0.12 && l * l - up * up < 0.0016) || a.legT > 3 + 1.6 / Math.max(v, 0.004)) return true;
   dx /= l; dy /= l; dz /= l;
-  const h = a.h, e = ease(turn, dt), al = clamp(h[0] * dx + h[1] * dy + h[2] * dz, -1, 1);
+  const h = a.h, e = ease(turn, dt), hx = h[0], hz = h[2], al = clamp(h[0] * dx + h[1] * dy + h[2] * dz, -1, 1);
   if (al < -0.95) { h[0] += a.nz * 0.1; h[2] -= a.nx * 0.1; h[1] += 0.05; }
   h[0] += (dx - h[0]) * e; h[1] += (dy - h[1]) * e; h[2] += (dz - h[2]) * e; const hl = Math.hypot(...h) || 1; h[0] /= hl; h[1] /= hl; h[2] /= hl;
-  const s = Math.min(l, v * dt * clamp(al * 0.8 + 0.35, 0.05, 1)); a.x += dx * s; a.y += dy * s; a.z += dz * s; a.going = s / dt;
+  a.turning = Math.hypot(h[0] - hx, h[2] - hz) / dt;
+  const s = Math.min(l, v * dt * clamp((al - 0.2) * 1.5, 0.04, 1)); // turn first, then go
+  a.x += dx * s; a.y += dy * s; a.z += dz * s; a.going = s / dt;
   return l - s < 0.035 || (f !== b && l < 0.02);
 }
 const pose = (a, dt, rate) => { frame(a.h, [a.nx, a.ny, a.nz], q); slerp(a.q, q, ease(rate, dt), a.q); };
@@ -51,7 +78,7 @@ export function fly(M, a, dt) {
   if (sp > 0.05) { const h = a.h, k = ease(6, dt), s = w.back ? -1 : 1; h[0] += (a.vx / sp * s - h[0]) * k; h[1] += (a.vy / sp * s * 0.7 - h[1]) * k; h[2] += (a.vz / sp * s - h[2]) * k; }
   const near = clamp(1 - l / 0.35, 0, 1); a.nx = n.nx * near; a.ny = n.ny * near + 1 - near; a.nz = n.nz * near; const nl = Math.hypot(a.nx, a.ny, a.nz) || 1; a.nx /= nl; a.ny /= nl; a.nz /= nl;
   pose(a, dt, 7);
-  if (l < 0.05) { a.x -= n.nx * a.rideOn; a.y -= n.ny * a.rideOn; a.z -= n.nz * a.rideOn; a.node = a.from = n; a.attached = true; a.fly = null; a.ride = a.rideOn; a.nx = n.nx; a.ny = n.ny; a.nz = n.nz; return true; }
+  if (l < 0.05) { a.x -= n.nx * a.rideOn; a.y -= n.ny * a.rideOn; a.z -= n.nz * a.rideOn; a.node = a.from = n; a.attached = true; a.fly = null; a.tn = null; a.feel = 0; a.ride = a.rideOn; a.nx = n.nx; a.ny = n.ny; a.nz = n.nz; return true; }
   if (w.t > 9) { const k = M.nav.nearest(a.x, a.y, a.z, (o) => o.wet && o.kind !== 'land' && o.open, 2) || n; w.to = k; w.t = 3; w.tries = (w.tries || 0) + 1; } // push and pull cancelled out: let the target win
   return false;
 }
@@ -80,7 +107,7 @@ export function moveOto(M, a, dt) {
     a.speed = 0; const rasp = a.state === 'rasp';
     a.chew = rasp; const stroke = Math.max(0, Math.sin(a.breath * 1.1)); // forward in little strokes, as the mouth rasps
     if (rasp && crawl(a, dt, 0.028 + 0.06 * stroke, 1.6)) { a.node.algae *= 0.6; a.hunger = clamp(a.hunger - 0.004, 0, 1); if (!nextNode(M, a, otoOk, null, 1)) a.until = 0; }
-    a.amp += (0.06 + (rasp ? 0.1 * stroke : 0) - a.amp) * ease(5, dt); a.freq += (1.1 - a.freq) * ease(5, dt); pose(a, dt, 5);
+    a.amp += (0.06 + (rasp ? 0.1 * stroke : 0) - a.amp) * ease(5, dt); a.freq += (1.1 - a.freq) * ease(5, dt); footing(M, a, dt, [0.3, 0.45, 0.14], 0.1, 0.02); pose(a, dt, 5);
   }
   a.bend += (clamp(Math.sin(M.t * 0.21 + a.seed * 30) * 0.35, -1, 1) * (a.fly ? 0.2 : 1) - a.bend) * ease(2, dt);
   a.phase = (a.phase + a.freq * dt) % 1; a.yr = 0; small(M, a, dt, false); a.pecBeat = a.fly ? 0.3 : 0.08; a.pecOpen += (0.75 - a.pecOpen) * 0.1 * (a.fly ? 0 : 1);
@@ -124,8 +151,11 @@ export function moveShrimp(M, a, dt) {
   } else if (a.fly) {
     swimT = 1; flexT = 0.04; pickT = 0.15; if (fly(M, a, dt)) setState(M, a, a.prey ? 'go to food' : 'graze', 6 + a.rand() * 10);
   } else {
-    const st = a.state, v = a.len * ({ walk: 0.55, 'go to food': 0.85, search: 1.6, graze: 0.1, eat: 0, moult: 0, hide: 0.05 }[st] ?? 0.1) * (a.rest > M.t ? 0 : 1);
-    a.going = 0;
+    const st = a.state;
+    // A few steps, then a stop to pick with the claws.
+    if ((a.boutT = (a.boutT || 0) - dt) <= 0) { a.step = !a.step; a.boutT = a.step ? 0.5 + a.rand() * 1.3 : ({ walk: 0.25, 'go to food': 0.2, search: 0.1, hide: 9 }[st] ?? 1.4) * (0.4 + a.rand() * 1.8); }
+    const v = !a.step || a.rest > M.t ? 0 : a.len * ({ walk: 0.7, 'go to food': 0.95, search: 1.6, graze: 0.42, eat: 0, moult: 0, hide: 0.3 }[st] ?? 0.3);
+    a.going = 0; a.turning = 0;
     if (st === 'go to food' && a.prey) {
       const f = a.prey, l = Math.hypot(f.x - a.x, f.y - a.y, f.z - a.z); a.goal = [f.x, f.y, f.z];
       if (l < 0.16 + a.len * 0.35 || f.held === a) { setState(M, a, 'eat', 4); a.until = Math.max(a.until, M.t + 4); }
@@ -136,13 +166,14 @@ export function moveShrimp(M, a, dt) {
       if (a.goal && Math.hypot(a.goal[0] - a.x, a.goal[1] - a.y, a.goal[2] - a.z) < 0.2 && st === 'walk') a.until = 0;
       if (!nextNode(M, a, shrimpOk, a.goal, st === 'graze' ? 0.8 : 0.1)) { const n = spotNear(M, a, 4, shrimpOk); if (n) takeOff(M, a, n, 0.9); }
     }
-    walkT = clamp(a.going / (a.len * 0.5), 0, 1.2); pose(a, dt, 6);
+    a.going = Math.max(a.going, Math.min(0.5, a.turning) * a.len * 0.35); walkT = clamp(a.going / (a.len * 0.12), 0, 1); if (walkT > 0.3) pickT = 0.25;
+    footing(M, a, dt, [0.3, 0.12, 0.13], 0.12, 0.05); pose(a, dt, 7);
     if (st === 'moult') { pickT = 0; flexT = 0.3 + 0.25 * Math.max(0, Math.sin(M.t * 7)) * (a.until - M.t < 3 ? 1 : 0); if (M.t > a.until - 0.05 && a.moulting) { a.moulting = false; M.castShell(a); flick(M, a, a.x + a.h[0], a.z + a.h[2]); setState(M, a, 'hide', 60); } }
     if (st === 'hide') pickT = 0.35;
   }
   const s = a.anim, L = a.len;
-  s.flex += (flexT - s.flex) * ease(a.fly?.flick ? 55 : 5, dt); s.swim += (swimT - s.swim) * ease(6, dt); s.walkA += (walkT - s.walkA) * ease(8, dt); s.pickA += (pickT - s.pickA) * ease(4, dt);
-  s.walk = (s.walk + (a.going || 0) * dt / (L * 0.32) * 6.283) % 6283.2; s.pick = (s.pick + dt * 6.283 * (3.2 + a.seed * 1.4)) % 6283.2; s.beat = (s.beat + dt * 6.283 * (a.fly ? 6 : 1.2)) % 6283.2;
+  s.flex += (flexT - s.flex) * ease(a.fly?.flick ? 55 : 5, dt); s.swim += (swimT - s.swim) * ease(6, dt); s.walkA += (walkT - s.walkA) * ease(12, dt); a.touch = (a.touch ?? 1) + ((a.attached ? 1 : 0) - (a.touch ?? 1)) * ease(a.attached ? 9 : 30, dt); s.pickA += (pickT - s.pickA) * ease(4, dt);
+  s.walk = (s.walk + (a.going || 0) * dt / (L * 0.18) * 6.283) % 6283.2; s.pick = (s.pick + dt * 6.283 * (3.2 + a.seed * 1.4)) % 6283.2; s.beat = (s.beat + dt * 6.283 * (a.fly ? 6 : 1.2)) % 6283.2;
   a.light += (M.day ** 0.6 - a.light) * ease(1 / 40, dt);
 }
 export function flick(M, a, fx, fz) {
@@ -155,7 +186,7 @@ export function writeShrimp(a, d) {
   let o = a.slot * STRIDE * 4; const s = a.anim, r = a.attached ? a.ride : 0;
   d[o++] = a.x + a.nx * r; d[o++] = a.y + a.ny * r; d[o++] = a.z + a.nz * r; d[o++] = a.gone ? 0 : a.len; for (let i = 0; i < 4; i++) d[o++] = a.q[i];
   d[o++] = s.walk; d[o++] = s.walkA; d[o++] = s.flex; d[o++] = s.swim; d[o++] = s.pick; d[o++] = s.pickA; d[o++] = s.beat; d[o++] = a.fear;
-  d[o++] = a.tint; d[o++] = a.clear; d[o++] = a.saddle; d[o++] = a.berried; d[o++] = 0; d[o++] = a.light; d[o++] = 0; d[o] = a.seed;
+  d[o++] = a.tint; d[o++] = a.clear; d[o++] = a.saddle; d[o++] = a.berried; d[o++] = a.gone ? 0 : a.touch ?? 0; d[o++] = a.light; d[o++] = 0; d[o] = a.seed;
 }
 export function startMoult(M) {
   const c = M.by.cherry.concat(M.by.amano).filter((a) => a.attached && !a.prey), a = c[(M.rand() * c.length) | 0]; if (!a || M.shell.life > 0) return false;
@@ -175,7 +206,7 @@ export function moveSnail(M, a, dt) {
   a.tuck += ((M.t < (a.tuckT || 0) ? 1 : 0) - a.tuck) * ease(M.t < (a.tuckT || 0) ? 5 : 0.5, dt);
   a.going = 0; const v = (a.state === 'rest' ? 0 : a.state === 'climb' ? 0.0115 : 0.0055 + a.active * 0.005) * (1 - a.tuck);
   if (v > 0 && crawl(a, dt, v, 0.35)) { a.node.algae *= 0.3; nextNode(M, a, a.ok, a.state === 'climb' ? [a.x, 9, a.z] : a.y > WATER_Y - 0.1 && M.day > 0.12 ? [a.x, 0, a.z] : null, 1); }
-  pose(a, dt, 0.8); a.wave = (a.wave + dt * (0.6 + v * 60)) % 628.3;
+  footing(M, a, dt, [0.42, 0.4, 0.2], 0, 0.02); pose(a, dt, 1.2); a.wave = (a.wave + dt * (0.6 + v * 60)) % 628.3;
 }
 export function writeSnail(a, d) {
   let o = a.slot * STRIDE * 4; d[o++] = a.x; d[o++] = a.y; d[o++] = a.z; d[o++] = a.len; for (let i = 0; i < 4; i++) d[o++] = a.q[i];

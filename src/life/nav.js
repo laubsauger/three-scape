@@ -17,6 +17,7 @@ export function createNav(world) {
     return (f[q] * (1 - a) + f[q + 1] * a) * (1 - b) + (f[q + BX] * (1 - a) + f[q + BX + 1] * a) * b;
   };
   const bedAt = plane(bed), sandAt = plane(sand);
+  const bedTop = (x, z) => bedAt(x, z) + clamp(0.006 + sandAt(x, z) * 0.2, 0.006, 0.03); // on top of the grains
 
   // Real hardscape surface, sampled; it corrects the coarse solid model wherever the sculpted meshes differ from it.
   const pts = world.scatterOnHard(9000, 99, (p) => Math.abs(p.x) < HALF.x - 0.05 && Math.abs(p.z) < HALF.z - 0.05 && p.y > 0 && p.y < TANK.h)
@@ -112,7 +113,46 @@ export function createNav(world) {
     for (let d = 0; d < Q.length; d++) for (const q of Q[d] || []) { if (esc[q] !== d) continue; const i = q % NX, j = ((q / NX) | 0) % NY, k = (q / NX / NY) | 0;
       for (const [a, b, c] of [[1, 0, 0], [-1, 0, 0], [0, 1, 0], [0, -1, 0], [0, 0, 1], [0, 0, -1]]) { const x = i + a, y = j + b, z = k + c; if (x < 0 || y < 0 || z < 0 || x >= NX || y > W || z >= NZ) continue; const n = x + NX * (y + NY * z), e = d + (sdf[n] > 0.06 && y * C > bedAt(x * C - HALF.x, z * C - HALF.z) ? 1 : 9); if (esc[n] < 0 || e < esc[n]) { esc[n] = e; (Q[e] ||= []).push(n); } } } }
 
+  // The drawn hardscape itself, as triangles sorted into cells, for the feet of everything that walks.
+  const T = 0.25, TX = Math.ceil(TANK.w / T), TY = Math.ceil((WATER_Y + 1) / T), TZ = Math.ceil(TANK.d / T), tri = [];
+  const cellsOf = (x0, x1, y0, y1, z0, z1, f) => { const q = (v, h, n) => clamp(Math.floor((v + h) / T), 0, n - 1); for (let k = q(z0, HALF.z, TZ); k <= q(z1, HALF.z, TZ); k++) for (let j = q(y0, 0, TY); j <= q(y1, 0, TY); j++) for (let i = q(x0, HALF.x, TX); i <= q(x1, HALF.x, TX); i++) f(i + TX * (j + TY * k)); };
+  const each = (f) => { for (const { mesh } of world.hard) {
+    const p = mesh.geometry.attributes.position.array, ix = mesh.geometry.index.array;
+    for (let i = 0; i < ix.length; i += 3) { const a = ix[i] * 3, b = ix[i + 1] * 3, c = ix[i + 2] * 3, y = Math.min(p[a + 1], p[b + 1], p[c + 1]); if (y > WATER_Y + 1 || Math.max(p[a + 1], p[b + 1], p[c + 1]) < 0) continue; f(p, a, b, c, y); }
+  } };
+  const start = new Uint32Array(TX * TY * TZ + 1); let many = 0;
+  const spread = (p, a, b, c, y, f) => cellsOf(Math.min(p[a], p[b], p[c]), Math.max(p[a], p[b], p[c]), y, Math.max(p[a + 1], p[b + 1], p[c + 1]), Math.min(p[a + 2], p[b + 2], p[c + 2]), Math.max(p[a + 2], p[b + 2], p[c + 2]), f);
+  each((p, a, b, c, y) => { tri.push(p, a, b, c); spread(p, a, b, c, y, (q) => { start[q + 1]++; many++; }); });
+  for (let i = 1; i < start.length; i++) start[i] += start[i - 1];
+  const items = new Uint32Array(many), fill = start.slice();
+  for (let t = 0; t < tri.length; t += 4) { const [p, a, b, c] = [tri[t], tri[t + 1], tri[t + 2], tri[t + 3]]; spread(p, a, b, c, Math.min(p[a + 1], p[b + 1], p[c + 1]), (q) => { items[fill[q]++] = t; }); }
+  /** Height of the ground over a point, measured along the unit normal n; null if there is none within reach. */
+  const surface = (x, y, z, nx, ny, nz, up = 0.15, down = 0.22) => {
+    let best = -1e9; const ox = x + nx * up, oy = y + ny * up, oz = z + nz * up, L = up + down, ex = ox - nx * L, ey = oy - ny * L, ez = oz - nz * L;
+    cellsOf(Math.min(ox, ex), Math.max(ox, ex), Math.min(oy, ey), Math.max(oy, ey), Math.min(oz, ez), Math.max(oz, ez), (q) => {
+      for (let i = start[q]; i < start[q + 1]; i++) {
+        const t = items[i], p = tri[t], a = tri[t + 1], b = tri[t + 2], c = tri[t + 3];
+        const ux = p[b] - p[a], uy = p[b + 1] - p[a + 1], uz = p[b + 2] - p[a + 2], vx = p[c] - p[a], vy = p[c + 1] - p[a + 1], vz = p[c + 2] - p[a + 2];
+        const hx = -ny * vz + nz * vy, hy = -nz * vx + nx * vz, hz = -nx * vy + ny * vx, det = ux * hx + uy * hy + uz * hz; if (Math.abs(det) < 1e-9) continue;
+        const sx = ox - p[a], sy = oy - p[a + 1], sz = oz - p[a + 2], u = (sx * hx + sy * hy + sz * hz) / det; if (u < 0 || u > 1) continue;
+        const kx = sy * uz - sz * uy, ky = sz * ux - sx * uz, kz = sx * uy - sy * ux, v = -(nx * kx + ny * ky + nz * kz) / det; if (v < 0 || u + v > 1) continue;
+        const d = (vx * kx + vy * ky + vz * kz) / det; if (d >= 0 && d <= L) best = Math.max(best, up - d);
+      }
+    });
+    if (ny > 0.25) { // sand and soil are a height field
+      const over = (d) => oy - ny * d - bedTop(ox - nx * d, oz - nz * d); let a = 0, fa = over(0);
+      if (fa > 0) for (let i = 1; i <= 5; i++) { const b = (L * i) / 5, fb = over(b); if (fb <= 0) { best = Math.max(best, up - (a + (b - a) * (fa / (fa - fb)))); break; } a = b; fa = fb; }
+    }
+    return best < -1e8 ? null : best;
+  };
+
   const nav = {
+    surface, bedTop,
+    /** Roomy places in open water with wood or rock overhead. */
+    shaded(rand, n) {
+      const all = []; for (let i = 0; i < 700; i++) { const p = nav.open(rand, 1, 3.8, 0.55, 0.4); let k = 0; for (const [a, b] of [[0, 0], [0.5, 0], [-0.5, 0], [0, 0.5], [0, -0.5]]) for (let h = 0.7; h < 3.4 && p[1] + h < WATER_Y; h += 0.25) if (hard(p[0] + a, p[1] + h, p[2] + b) < 0.05) { k++; break; } if (k > 2) all.push([k + p[2] * 0.25, p]); }
+      all.sort((a, b) => b[0] - a[0]); const out = []; for (const [, p] of all) { if (out.length < n && out.every((o) => Math.hypot(o[0] - p[0], o[2] - p[2]) > 1.5)) out.push(p); } return out;
+    },
     reachable: (x, y, z) => way[cellOf(x, y, z)] >= 0,
     /** Direction of the shortest free route to open water. */
     wayOut(x, y, z, out) {

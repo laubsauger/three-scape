@@ -1,5 +1,5 @@
 // The parts every animal shares: traits and needs, utility choice, the swimming motor, fear, eating, and writing to the rig.
-import { HALF, WATER_Y } from '../config.js';
+import { HALF, WATER_Y, FILTER } from '../config.js';
 import { STRIDE } from './rig.js';
 
 export const clamp = (x, a, b) => (x < a ? a : x > b ? b : x);
@@ -11,8 +11,10 @@ const g = [0, 0, 0];
 /** Same field as currentAt() in core/medium.js. */
 export function current(x, y, z, t, flow, out) {
   const a = x * 0.33 - t * 0.55 + z * 0.21, b = z * 0.47 + t * 0.37 + y * 0.31, c = x * 0.81 + y * 0.4 - t * 1.13;
-  const k = (Math.sin(t * 0.11 + x * 0.12) * 0.35 + 0.8) * flow;
-  out[0] = (Math.sin(a) * 0.6 + Math.sin(c) * 0.25 + 0.3) * k; out[1] = Math.cos(b + a) * 0.12 * k; out[2] = (Math.cos(b) * 0.5 + Math.sin(c * 1.3 + 1) * 0.22) * k;
+  const k = (Math.sin(t * 0.11 + x * 0.12) * 0.35 + 0.8) * flow, up = (v, p, q) => { v = clamp((v - p) / (q - p), 0, 1); return v * v * (3 - 2 * v); };
+  const qx = x - FILTER.x, qz = z - FILTER.z, s = qx * FILTER.dx + qz * FILTER.dz, w = qz * FILTER.dx - qx * FILTER.dz, far = Math.max(0, s), r = far * 0.22 + 0.7;
+  const jet = Math.exp(-(w * w) / (r * r)) * up(s, -0.8, 0.3) / (far * 0.11 + 1) * up(y, 3.2, 6);
+  out[0] = (Math.sin(a) * 0.4 + Math.sin(c) * 0.22 + 0.6 - 1.15 * up(y, 1.5, 5.5) - jet * 1.1) * k; out[1] = Math.cos(b + a) * 0.12 * k; out[2] = (Math.cos(b) * 0.4 + jet * 0.35 + Math.sin(c * 1.3 + 1) * 0.22) * k;
   return out;
 }
 
@@ -49,7 +51,7 @@ export function choose(M, a, opts) {
 export function needs(M, a, dt) {
   a.hunger = clamp(a.hunger + dt / 25000 * (0.7 + a.active * 0.6), 0, 1);
   a.energy = clamp(a.energy + (a.resting ? dt / 1800 : -dt / (9000 + 9000 * M.day) * (0.5 + a.speed)), 0, 1);
-  a.fear *= Math.exp(-dt / (a.species === 'oto' ? 120 : 24));
+  a.fear *= Math.exp(-dt / (a.species === 'oto' ? 120 : a.shoal ? 22 - 14 * a.bold : 24)); // the bold calm down first
   a.curious = clamp(a.curious + dt / 400, 0, 1);
   a.belly *= Math.exp(-dt / 1500);
   a.mood = clamp(a.mood + (a.rand() - 0.5) * 0.02, 0, 1);
@@ -90,11 +92,19 @@ export function startle(M, a, fromX, fromZ, strength = 1, delay = 0) {
   a.pend = Math.max(0.001, delay + 0.008 + a.rand() * 0.02); a.pendX = fromX; a.pendZ = fromZ; a.pendS = strength;
 }
 function fireStartle(M, a) {
-  const away = Math.atan2(a.z - a.pendZ, a.x - a.pendX) + (a.rand() - 0.5) * 1.3;
-  a.escYaw = away; a.esc = 0.55; a.escDir = Math.sign(wrap(away - a.yaw)) || 1; a.escV = (7 + a.rand() * 5) * clamp(a.pendS, 0.35, 1.2);
-  a.fear = clamp(a.fear + 0.55 * a.pendS, 0, 1); a.freeze = M.t + 0.6 + a.rand() * 2.5; a.food = null;
+  let away = Math.atan2(a.z - a.pendZ, a.x - a.pendX); const s = a.shoal;
+  if (s) { // the school opens round the threat like a fountain: each fish leaves on its own side of the line to the middle
+    const mid = Math.atan2(s.z - a.pendZ, s.x - a.pendX), side = Math.sign(wrap(away - mid)) || a.hand; away += side * (0.35 + a.rand() * 0.55);
+    if (a.pendS > 0.35 && M.t - (s.alarm ?? -99) > 6) { s.alarm = M.t; s.from = [a.pendX, a.pendZ]; s.fresh = true; M.scareT = M.t; }
+  } else away += (a.rand() - 0.5) * 1.3;
+  a.escYaw = away; a.esc = a.esc0 = s ? 0.95 + a.rand() * 0.35 : 0.55; a.escDir = Math.sign(wrap(away - a.yaw)) || 1; a.escV = (s ? 11 + a.rand() * 8 : 7 + a.rand() * 5) * clamp(a.pendS, 0.35, 1.2);
+  a.fear = clamp(a.fear + 0.55 * a.pendS, 0, 1); a.freeze = s ? 0 : M.t + 0.6 + a.rand() * 2.5; a.food = null; a.rival = null; if (s && (a.state === 'spar' || a.state === 'eat')) a.until = 0;
   if (a.attached) M.detach(a);
-  for (const b of M.near(a.x, a.y, a.z, 1.1)) if (b !== a && b.swims && b.esc <= 0 && a.rand() < 0.8 * a.pendS) startle(M, b, a.x - Math.cos(away), a.z - Math.sin(away), a.pendS * (b.species === a.species ? 0.93 : 0.5), 0.03 + a.rand() * 0.03);
+  // The alarm runs on from neighbour to neighbour as a wave, about eight units a second, and everyone flees the same thing.
+  for (const b of M.near(a.x, a.y, a.z, s ? 1.5 : 1.1)) if (b !== a && b.swims && b.esc <= 0 && M.t - (b.scared ?? -9) > 2.5 && a.rand() < 0.9 * a.pendS) {
+    const own = b.species === a.species; startle(M, b, s ? a.pendX : a.x - Math.cos(away), s ? a.pendZ : a.z - Math.sin(away), a.pendS * (own ? 0.95 : 0.5), dist(a, b) * 0.12 + a.rand() * 0.03);
+  }
+  a.scared = M.t;
 }
 
 /** The motor: turns the wish into kicks, glides, turns, banking and fin work. Runs every frame. */
@@ -105,10 +115,10 @@ export function swim(M, a, dt) {
   const flat = Math.hypot(a.wx, a.wz);
   if (a.face !== null) ty = a.face; else if (flat > 0.2) ty = Math.atan2(a.wz, a.wx);
   if (a.esc > 0) {
-    a.esc -= dt; const early = a.esc > 0.47;
-    ty = a.escYaw; maxTurn = 26; rate = 38;
+    a.esc -= dt; const early = a.esc > a.esc0 - 0.07;
+    ty = a.escYaw; maxTurn = 26; rate = 38; if (!early && a.shoal) { a.esc4 = (a.esc4 || 0) - dt; if (a.esc4 <= 0) { a.esc4 = 0.08; const f = 0.35 + a.speed * L * 0.12, x = a.x + Math.cos(ty) * f, z = a.z + Math.sin(ty) * f; if (M.nav.clear(x, a.y, z) < a.margin) { M.nav.grad(x, a.y, z, g); const k = Math.cos(ty) * g[2] - Math.sin(ty) * g[0]; a.escYaw = wrap(ty + (Math.sign(k) || a.hand) * 0.5); } } } // slides along a wall instead of into it
     if (!early && a.escV) { a.speed = Math.max(a.speed, a.escV); a.escV = 0; }
-    a.speed *= Math.exp(-dt / 0.28); ampT = early ? 0.2 : 1.25; freqT = 6 + a.speed * 0.9;
+    a.speed *= Math.exp(-dt / (a.shoal ? 0.42 : 0.28)); ampT = early ? 0.2 : 1.25; freqT = 6 + a.speed * 0.9;
     a.kt = 0.5;
   } else if (sp.style === 'burst') {
     a.kt -= dt;
@@ -134,7 +144,7 @@ export function swim(M, a, dt) {
   a.pr += ((tp - a.pitch) * 5 - a.pr) * ease(8, dt); a.pitch += a.pr * dt;
   a.roll += (clamp(a.yr * a.speed * 0.09, -0.3, 0.3) + (a.lean || 0) - a.roll) * ease(4, dt);
   bendT = clamp(a.yr / Math.max(0.9, a.speed) * 0.62, -1.5, 1.5);
-  if (a.esc > 0.47) bendT = a.escDir * 2.6;
+  if (a.esc > a.esc0 - 0.07) bendT = a.escDir * 2.6;
   a.bend += (bendT - a.bend) * ease(a.esc > 0 ? 40 : 9, dt);
   a.amp += (ampT * (0.9 + a.seed * 0.2) - a.amp) * ease(a.kick > 0 ? 16 : 6, dt);
   a.freq += (freqT - a.freq) * ease(9, dt);
@@ -150,7 +160,7 @@ export function swim(M, a, dt) {
   if (c < margin) { M.nav.grad(a.x, a.y, a.z, g, clr); const k = (margin - c) * 2.4; sx += g[0] * k; sy += g[1] * k; sz += g[2] * k; }
   a.sx += (sx - a.sx) * e; a.sy += (sy - a.sy) * e; a.sz += (sz - a.sz) * e;
   current(a.x, a.y, a.z, M.t, M.flow, g);
-  const dr = 0.045 * (sp.drift ?? 1);
+  const dr = 0.045 * (sp.drift ?? 1) + (a.wash || 0);
   a.x += Math.cos(a.yaw) * cp * v + (a.sx + g[0] * dr) * dt; a.z += Math.sin(a.yaw) * cp * v + (a.sz + g[2] * dr) * dt;
   a.y += Math.sin(a.pitch) * v + (a.sy + g[1] * dr) * dt;
   if (!a.air) {
@@ -167,7 +177,7 @@ export function swim(M, a, dt) {
 /** Eyes, gills, mouth, fins, light adaptation. */
 export function small(M, a, dt, still) {
   const sp = a.gait;
-  if (M.t > a.et) { a.et = M.t + 1 + a.rand() * 3; const w = a.rand() < 0.4 ? 0 : 1; a.etx = (a.rand() - 0.5) * 0.7 * w; a.ety = (a.rand() - 0.55) * 0.5 * w; }
+  if (M.t > a.et) { a.et = M.t + 0.4 + a.rand() ** 2 * 2.6; const w = a.rand() < 0.3 ? 0.15 : 1; a.etx = (a.rand() - 0.5) * 0.85 * w; a.ety = (a.rand() - 0.55) * 0.65 * w; }
   const lead = clamp(a.yr * 0.22, -0.45, 0.45);
   a.ex += (a.etx - lead - a.ex) * ease(24, dt); a.ey += (a.ety - a.pitch * 0.5 - a.ey) * ease(24, dt);
   a.breath += dt * a.breathRate * (1 + a.fear * 0.9 + a.speed * 0.15) * 6.283;
