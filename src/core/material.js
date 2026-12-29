@@ -35,7 +35,8 @@ class TankNodeMaterial extends MeshPhysicalNodeMaterial {
  * o.roughness    float node
  * o.normal       world-space vec3 node (default: geometry normal)
  * o.position     LOCAL-space vec3 node (default positionLocal). For instanced meshes positionLocal already has the instance transform.
- * o.prevWorld    world position last frame, for things that swim (temporal AA)
+ * o.prevWorld    world position last frame, for things that swim or sway (temporal AA)
+ * o.alive        an animal: it leaves no trail in the temporal filter
  * o.translucency vec3 node; makes the surface a thin blade lit from behind
  * o.ao           float node, cavity occlusion for ambient light
  * o.solid        true for closed hard bodies (rock, wood, soil): normals are never flipped
@@ -80,7 +81,20 @@ export function tankMaterial(o = {}) {
   m.maskNode = o.mask ? o.mask.and(pathMask()) : pathMask();
   m.maskShadowNode = o.mask || bool(true);
   m.outputNode = vec4(throughWater(output.rgb), 1);
-  if (o.prevWorld) m.mrtNode = mrt({ velocity: vec4(velocityFrom(o.prevWorld), 0, 1), normal: vec4(normalView.mul(0.5).add(0.5), 0) }); // alpha 0: this one moves by itself, see the temporal pass in frame.js
+  if (o.prevWorld) m.mrtNode = mrt({ velocity: vec4(velocityFrom(o.prevWorld), 0, 1), normal: vec4(normalView.mul(0.5).add(0.5), o.alive ? 0 : 0.25) }); // alpha: 0 an animal, 0.25 a swaying plant, 1 what stands still. See the temporal pass in frame.js
   return m;
+}
+/**
+ * three.js blends the extra targets (normal, velocity) the same way for every material: it only asks the MRT node of the pass. Here a material
+ * that brings its own rule with setBlendMode gets it, so that something half clear can leave what lies behind it alone.
+ */
+export function honourBlendModes(renderer) {
+  const u = renderer.backend.pipelineUtils, make = u.createRenderPipeline;
+  u.createRenderPipeline = function (object, ...rest) {
+    const pass = object.context.mrt, own = object.material.mrtNode?.blendModes;
+    if (!pass || !own) return make.call(this, object, ...rest);
+    const was = pass.blendModes; pass.blendModes = { ...was, ...own };
+    try { return make.call(this, object, ...rest); } finally { pass.blendModes = was; }
+  };
 }
 export { path, vApparent, velocityNode };

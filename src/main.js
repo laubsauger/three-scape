@@ -98,17 +98,14 @@ function resize() {
 }
 addEventListener('resize', resize); resize(); setView(q.get('view') || (shotMode ? 'hero' : 'home'));
 
-// Hold the frame rate by trading resolution, slowly enough that nobody sees it happen. If a smaller picture is not
-// faster, the display itself sets the pace (50 Hz, power saving): give the resolution back and accept that pace.
-let budget = 18.8, slow = 0, calm = 0, wait = 60, trial = null;
+// A sharp picture at 30 frames is calmer than a blurred one at 60: resolution is given up late, never far, and comes back soon
+// after a busy spell. Smaller tiers run on weaker machines and may go lower.
+const FLOOR = tierName === 'ultra' ? 0.85 : 0.61;
+let slow = 0, calm = 0;
 function setScale(s) { scale = s; frame.ui.scale = share() * s; slow = calm = 0; }
 function pace(dt) {
-  if (trial && (trial.t += dt) > 4) {
-    if (ms > trial.ms * 0.95 && ms > budget) { if (scale > 0.75) { setScale(scale * 0.85); trial.t = 0; return; } budget = trial.ms * 1.12; setScale(trial.scale); }
-    trial = null;
-  }
-  slow = ms > budget ? slow + dt : 0; calm = ms < budget * 0.93 ? calm + dt : 0;
-  if (!trial && slow > 2.5 && scale > 0.62) { if (scale < 1) wait = Math.min(1800, wait * 2); trial = { ms, scale, t: 0 }; setScale(scale * 0.85); } else if (calm > wait && scale < 1) setScale(Math.min(1, scale / 0.85));
+  slow = ms > 36 ? slow + dt : 0; calm = ms < 27 ? calm + dt : 0;
+  if (slow > 5 && scale * 0.85 >= FLOOR - 0.01) setScale(scale * 0.85); else if (calm > 20 && scale < 1) setScale(Math.min(1, scale / 0.85));
 }
 // Shader time is a 32-bit float: after hours its steps grow coarse. Start it over at a camera cut, where nobody can tell.
 const rewind = () => { U.time.value = 0; water.rewind(); frame.reset(); };
@@ -144,6 +141,6 @@ window.__dio = {
   scene,
   ready: false, setView, setHour: (h) => lights.setHour(h), U, camera, renderer, world, water, lights, frame, rig, ui, sound,
   stats: () => ({ fps: +(1000 / ms).toFixed(1), calls: renderer.info.render.drawCalls, tris: renderer.info.render.triangles, scale,
-    // Drawn is what the graphics chip really works out; the filter builds the picture up from it. The governor is testing a smaller one, holding one, or idle.
-    drawn: [canvas.width, canvas.height].map((x) => Math.round(x * frame.ui.scale)), screen: [innerWidth, innerHeight].map((x) => Math.round(x * devicePixelRatio)), governor: trial ? 'trying' : scale < 0.999 ? 'lowered' : 'idle', tier: tierName }),
+    // Drawn is what the graphics chip really works out; the filter builds the picture up from it. The governor holds a smaller one, or is idle.
+    drawn: [canvas.width, canvas.height].map((x) => Math.round(x * frame.ui.scale)), screen: [innerWidth, innerHeight].map((x) => Math.round(x * devicePixelRatio)), governor: scale < 0.999 ? 'lowered' : 'idle', tier: tierName }),
 };
