@@ -76,9 +76,9 @@ export function fall(world, { count, density, size, variants, material, seed = 3
   }
   return { height: at };
 }
-export function perch(world, { count, seed, accept, size, variants, material, where = 'wet' }) { // things that landed on wood or stone
+export function perch(world, { count, seed, accept, size, variants, material, where = 'wet', up = 0 }) { // up: 1 grows towards the sky and not straight out of the bark. things that landed on wood or stone
   const r = rng(seed), it = variants.map(() => []), Y = new Vector3(0, 1, 0), q = new Quaternion();
-  for (const { p, n } of world.scatterOnHard(count, seed, accept)) { q.setFromUnitVectors(Y, n).multiply(new Quaternion().setFromAxisAngle(Y, r() * 6.283)); const L = size(r); it[(r() * variants.length) | 0].push(new Matrix4().compose(p.clone().addScaledVector(n, 0.012), q, new Vector3(L, L * (0.7 + 0.6 * r()), L))); }
+  for (const { p, n } of world.scatterOnHard(count, seed, accept)) { q.setFromUnitVectors(Y, n.clone().addScaledVector(Y, up * 2.4).normalize()).multiply(new Quaternion().setFromAxisAngle(Y, r() * 6.283)); const L = size(r); it[(r() * variants.length) | 0].push(new Matrix4().compose(p.clone().addScaledVector(n, 0.012), q, new Vector3(L, L * (0.7 + 0.6 * r()), L))); }
   variants.forEach((g, i) => it[i].length && world.place(world.instances(g, material, it[i], null, 80 + i), where));
 }
 export { rng, noise3, cl, ss, lerp, T, tankMaterial, Matrix4, Vector3, Quaternion };
