@@ -13,7 +13,7 @@
 
 <p align="center"><sub>by <a href="https://www.instagram.com/floflup/">floflup</a></sub></p>
 
-A river bank has given way. An old trunk slid into the water and stayed there, and over the years everything grew over it. That is the scene. It stands in a glass tank 2.4 metres long, half land and half water, with 167 animals in it.
+A river bank has given way. An old trunk slid into the water and stayed there, and over the years everything grew over it. That is the scene. It stands in a glass tank 2.4 metres long, land above and water below, with 167 animals in it.
 
 Put it on full screen, touch it once for the piano, and leave it running. It follows your clock, so it is morning in there when it is morning where you are.
 
