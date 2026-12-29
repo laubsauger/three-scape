@@ -36,6 +36,12 @@ button.i::after,.s::after{content:attr(data-label);position:absolute;z-index:2;t
 .idle:not(.open,.choosing) #quiet{opacity:0;pointer-events:none}
 .bare #quiet,.opening #quiet,.opening #panel,.opening #caption{opacity:0;visibility:hidden;pointer-events:none}
 
+/* A hint: the sign itself glows and breathes for some seconds. */
+.hint svg{animation:glow 1.7s ease-in-out 3}.s.hint .i{opacity:1}.i.hint,#quiet .i.hint{opacity:1}.s.hint::after{opacity:1}#quiet:has(.hint) .i:not(.hint){opacity:.45}
+@keyframes glow{50%{transform:scale(1.18);filter:drop-shadow(0 0 3px var(--glow)) drop-shadow(0 0 10px var(--glow))}}
+#rise{display:none;width:44px;height:44px;place-items:center;color:var(--ink);pointer-events:none}#rise.hint{display:grid;animation:arrive .8s}
+#rise svg{width:34px;height:34px;fill:none;stroke:currentColor;stroke-width:1;stroke-linecap:round;stroke-linejoin:round}#rise text{font:500 7.5px var(--sans);fill:currentColor;stroke:none}
+
 /* Statistics: four lines of small print in the corner of the picture, for whoever asks. */
 #gauge{position:fixed;z-index:1;left:calc(20px + var(--l));top:calc(18px + env(safe-area-inset-top,0px));margin:0;display:grid;grid-template-columns:auto auto;justify-content:start;gap:3px 14px;font:12px/1.4 var(--sans);font-variant-numeric:tabular-nums;color:var(--ink);text-shadow:0 0 8px #000,0 0 3px #000,0 0 1px #000;pointer-events:none}
 #gauge dt{color:var(--dim)}#gauge dd{margin:0}.open #gauge{left:calc(var(--px) + 16px);top:calc(var(--py) + 14px + env(safe-area-inset-top,0px))}.bare #gauge,.opening #gauge{display:none}
@@ -61,7 +67,7 @@ button.i::after,.s::after{content:attr(data-label);position:absolute;z-index:2;t
 #now{position:absolute;top:30px;width:1px;height:6px;background:var(--dim);transition:opacity .6s}.clocked #now{opacity:0}
 #row{display:flex;flex-wrap:wrap;gap:6px clamp(14px,2.2vw,38px);align-items:center;margin:12px 0 0 -10px}
 #row>div{display:flex;align-items:center}
-#panel #reset,#panel #credits{min-height:44px;padding:0 10px}
+#panel :is(#reset,#afresh,#credits){min-height:44px;padding:0 10px}
 .s{position:relative;display:flex;align-items:center}.s .i{width:40px}.s+.s{margin-left:14px}.s:hover .i,.s:focus-within .i{opacity:1}
 .s input{appearance:none;width:clamp(64px,7.2vw,116px);height:44px;margin:0;background:none;cursor:ew-resize;touch-action:none}
 .s input::-webkit-slider-runnable-track{height:1.5px;background:var(--rail,linear-gradient(90deg,var(--ink) var(--v,50%),#4a463f var(--v,50%)))}
@@ -83,11 +89,12 @@ body:not(.bare) #back{display:none}
 #views .gap{display:none}#views .i{height:48px;width:auto;flex:1 1 0}#views .i::after{top:46px}#views .i:first-child::after{left:6px;transform:none}#views .i:last-child::after{left:auto;right:6px;transform:none}
 #foot{left:calc(20px + var(--l));width:auto;right:calc(20px + var(--r));padding-top:10px}#day{position:absolute;left:0;right:0;top:58px;margin:0}#time{gap:0}#hour{margin-right:auto}
 #doing{flex-basis:100%;margin:0}
+#row>*{order:2}#row .pair{order:0}#row #moods{order:1}
 #row{overflow-y:auto;scrollbar-width:none;overscroll-behavior:contain;margin:116px -10px 0;gap:6px 0;justify-content:space-between}#row .pair{width:100%;gap:18px}#row .pair .s{flex:1;margin:0}#row .pair input{flex:1;width:0;min-width:0}
 #quiet{right:calc(10px + var(--r));bottom:calc(10px + var(--b))}#quiet .i::after{top:auto;bottom:48px}#caption{font-size:18px}}
 @media(max-width:350px){#row .pair{gap:6px}#ears b{margin-right:2px}#ears .w{left:38px}}
-@media(max-height:520px) and (min-aspect-ratio:1/1){#views .gap{display:none}#views .i{height:calc(var(--ph)/5)}#foot{left:calc(24px + var(--l));width:auto;right:calc(16px + var(--r));padding-top:2px}#time{height:36px}#row{margin-top:0;gap:0 12px}#hour{font-size:26px;width:78px}#quiet{right:calc(8px + var(--r));bottom:calc(4px + var(--b))}#quiet .i::after{top:auto;bottom:44px}}
-@media(prefers-reduced-motion:reduce){#view,#panel,.open #panel,#quiet,.i::before,#caption{transition-duration:.01s;transition-delay:0s}}
+@media(max-height:520px) and (min-aspect-ratio:1/1){#views .gap{display:none}#views .i{height:calc(var(--ph)/5)}#foot{left:calc(24px + var(--l));width:auto;right:calc(16px + var(--r));padding-top:2px}#time{height:36px}#row{margin-top:0;gap:0 12px;overflow-y:auto;scrollbar-width:none}#doing{position:absolute;left:0;top:100%;width:calc(100% - 270px);margin:0;padding:14px 0 0}#hour{font-size:26px;width:78px}#quiet{right:calc(8px + var(--r));bottom:calc(4px + var(--b))}#quiet .i::after{top:auto;bottom:44px}}
+@media(prefers-reduced-motion:reduce){.hint svg{animation:none;filter:drop-shadow(0 0 7px var(--glow))}#view,#panel,.open #panel,#quiet,.i::before,#caption{transition-duration:.01s;transition-delay:0s}}
 @media(prefers-contrast:more){.i,#quiet .i{opacity:1}:root{--dim:#d5cfc4}}
 
 /* Who made it: a disc of glass with a camera on it, and the name. On the loading screen and in the credits. */

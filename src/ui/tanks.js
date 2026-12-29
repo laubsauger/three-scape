@@ -15,8 +15,8 @@ export function createTanks() {
   };
   const choose = (id) => {
     if (id === TANK) return show(false);
-    let kept = false; try { localStorage.dioTank = id; kept = true; } catch { /* private window: carry it in the address */ }
-    const to = new URL(location.href); to.searchParams.delete('tank'); if (!kept || !TANKS[id].ready) to.searchParams.set('tank', id);
+    let kept = false; if (TANKS[id].ready) try { localStorage.dioTank = id; kept = true; } catch { /* private window: carry it in the address */ }
+    const to = new URL(location.href); to.searchParams.delete('tank'); if (!kept) to.searchParams.set('tank', id);
     show(false); document.querySelector('#veil').classList.add('on'); setTimeout(() => (to.href === location.href ? location.reload() : location.assign(to)), 900); // needs a fresh start: dim first
   };
   for (const [id, t] of list) {

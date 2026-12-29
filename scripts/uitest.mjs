@@ -1,5 +1,5 @@
 // Exercises the real page the way a visitor would and reports what broke.
-// scripts/gpu.sh node scripts/uitest.mjs [query] [desk|names|phone|bare]   exit code 1 when something failed. Each part is one visit and takes about a minute.
+// scripts/gpu.sh node scripts/uitest.mjs [query] [desk|names|hints|moods|phone|bare]   exit code 1 when something failed. Each part is one visit and takes about a minute.
 import { chromium } from 'playwright-core';
 import { mkdirSync } from 'node:fs';
 mkdirSync('shots/ui', { recursive: true });
@@ -128,6 +128,42 @@ ok('and it leaves again at rest', await until(p, () => document.body.classList.c
 await desk.close();
 }
 
+// Hints: nothing for whoever only watches, one at a time for a hand, each once.
+if (part === 'hints') {
+const desk = await b.newContext({ viewport: { width: 1600, height: 900 } });
+p = await visit(desk); await cleared(p); const lit = () => p.evaluate(() => [...document.querySelectorAll('.hint')].map((e) => e.id || e.querySelector('input').id).join()), later = () => p.evaluate(() => { __dio.ui.hints.begun -= 3e5; });
+await later(); await p.waitForTimeout(5000); ok('no hint while somebody only watches', !await lit() && await has(p, 'idle'));
+await nudge(p); ok('a hand finds the settings glowing', await until(p, () => __dio.ui.hints.now === 'light', 3), await lit()); await p.waitForTimeout(800); await p.screenshot({ path: 'shots/ui/hint-light.png' });
+await p.waitForTimeout(6500); await nudge(p); await p.waitForTimeout(400); ok('one is enough for a while, and rest stays rest', !await lit());
+await p.locator('#more').click(); await p.waitForTimeout(3000); await nudge(p); ok('among the settings: warmth', await until(p, () => __dio.ui.hints.now === 'warmth', 3), await lit()); await p.waitForTimeout(800); await p.screenshot({ path: 'shots/ui/hint-warmth.png' });
+await p.locator('#level').focus(); await p.keyboard.press('ArrowRight'); await p.waitForTimeout(12000); await nudge(p); await p.waitForTimeout(500); ok('a slider somebody found alone needs none', !await lit() && await p.evaluate(() => /level/.test(localStorage.dioHints)));
+await p.evaluate(() => { localStorage.dioHints += ' full'; }); await p.reload(); await p.waitForFunction(() => window.__dio?.ready, null, { timeout: 240000 }); await cleared(p); await later();
+for (let i = 0; i < 4; i++) { await p.mouse.move(700, 420); await p.mouse.down(); await p.mouse.move(720 + i * 9, 424, { steps: 3 }); await p.mouse.up(); }
+await nudge(p); ok('next visit: not the old ones, but height for a hand that turns the tank', await until(p, () => __dio.ui.hints.now === 'height', 3), await lit()); await p.waitForTimeout(900); await p.screenshot({ path: 'shots/ui/hint-height.png' });
+const show = async (k) => { await p.evaluate((k) => { localStorage.dioHints = ['light', 'warmth', 'level', 'height', 'full'].filter((x) => x !== k).join(' '); }, k); await p.reload(); await p.waitForFunction(() => window.__dio?.ready, null, { timeout: 240000 }); await cleared(p); await later(); await nudge(p); };
+const y = (await cam(p)).p[1]; await p.keyboard.down('e'); await p.waitForTimeout(700); await p.keyboard.up('e'); ok('and E does rise', (await cam(p)).p[1] > y + 0.2);
+await show('full'); ok('full screen, for whoever has not found it', await until(p, () => __dio.ui.hints.now === 'full', 3)); await p.waitForTimeout(800); await p.screenshot({ path: 'shots/ui/hint-full.png' });
+await show('level'); await p.locator('#more').click(); await p.waitForTimeout(2700); await nudge(p); ok('brightness, among the settings', await until(p, () => __dio.ui.hints.now === 'level', 3)); await p.waitForTimeout(800); await p.screenshot({ path: 'shots/ui/hint-level.png' });
+await desk.close();
+}
+
+// Light moods, the ground between visits, and the tank chooser.
+if (part === 'moods') {
+const desk = await b.newContext({ viewport: { width: 1600, height: 900 } });
+p = await visit(desk); await cleared(p); await nudge(p); await p.locator('#more').click(); await p.waitForTimeout(1200);
+const at = (h, led) => until(p, ([h, led]) => Math.abs(__dio.lights.hour - h) < 0.1 && Math.abs(__dio.lights.plant - led) < 0.01, 14, [h, led]);
+for (const [m, h, led] of [['evening', 18.6, 0], ['day', 13, 0], ['plant', 13, 1], ['moon', 23.5, 0]]) { await p.locator(`[data-mood=${m}]`).click(); ok(`mood ${m}`, await at(h, led) && await p.locator(`[data-mood=${m}]`).getAttribute('aria-pressed') === 'true'); await p.waitForTimeout(1500); await p.screenshot({ path: `shots/ui/mood-${m}.png` }); }
+// The ground: a dug place comes back with the next visit, and goes only after a second touch.
+const dug = () => p.evaluate(() => { const g = __dio.world.sand.save(); return new DataView(g.buffer).getUint32(8); });
+await p.evaluate(() => { const s = __dio.world.sand; for (let x = -6; x <= 8; x += 0.5) for (const z of [2, 2.8, 3.4]) s.dig(x, z, 0.4, 0.12); __dio.ui.history.save(); }); const before = await dug(); await p.waitForTimeout(600);
+await p.reload(); await p.waitForFunction(() => window.__dio?.ready, null, { timeout: 240000 }); const after = await dug(); ok('the ground comes back with the next visit', before > 50 && after > before * 0.7, `${before} > ${after}`); ok('and so does the mood, from the first picture on', await p.evaluate(() => Math.abs(__dio.lights.hour - 23.5) < 0.1));
+await cleared(p); await nudge(p); await p.locator('#more').click(); await p.waitForTimeout(1200); await p.locator('#afresh').click(); await p.waitForTimeout(500); ok('one touch only asks', await dug() > after * 0.7 && /\?/.test(await p.locator('#afresh').textContent())); await p.screenshot({ path: 'shots/ui/afresh.png' });
+await p.locator('#afresh').click(); ok('the second lays it afresh', await until(p, (n) => { const g = __dio.world.sand.save(); return new DataView(g.buffer).getUint32(8) < n; }, 6, after * 0.4), String(await dug())); await p.waitForTimeout(1500);
+await p.locator('[data-link=clock]').click(); ok('the clock ends the mood', (await stored(p)).mood === null);
+await p.goto('http://localhost:5199/?tanks&tier=low'); await p.waitForFunction(() => window.__dio?.ready, null, { timeout: 240000 }); await cleared(p); await nudge(p); await p.locator('#tank').click(); await p.waitForTimeout(1000); await p.locator('#tanks button').nth(1).click(); await p.waitForURL(/tank=\w+/, { timeout: 8000, waitUntil: 'commit' }).catch(() => {});
+ok('an unfinished tank is only in the address', /tank=\w+/.test(p.url()) && await p.evaluate(() => !localStorage.dioTank), p.url()); await desk.close();
+}
+
 // A phone, upright and on its side.
 if (part === 'phone') {
 const phone = await b.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true, deviceScaleFactor: 2 });
@@ -146,6 +182,10 @@ for (const [n, w, h] of [['side', 844, 390], ['small', 320, 568], ['tablet', 820
   return [...document.querySelectorAll('#quiet button:not([hidden]),#panel button:not([hidden]),#row input,#day,#doing')].flatMap((e) => { e.scrollIntoView({ block: 'nearest' }); const r = e.getBoundingClientRect(); if (!r.width) return []; const hit = !e.closest('#quiet') && line.some((q) => r.left < q.right && r.right > q.left && r.top < q.bottom - 2 && r.bottom > q.top + 2); return hit || r.left < 0 || r.right > innerWidth + 0.5 || r.top < 0 || r.bottom > innerHeight + 0.5 ? [`${e.id || e.dataset.label} ${[r.left, r.top, r.right, r.bottom].map(Math.round)}`] : []; }); }); await p.evaluate(() => { document.querySelector('#row').scrollTop = 0; });
   ok(`${n}: everything is on the screen`, !out.length, out.join('; ')); await p.screenshot({ path: `shots/ui/${n}.png` }); }
 await p.setViewportSize({ width: 390, height: 844 }); await p.waitForTimeout(1200); await p.locator('#credits').tap(); await p.waitForTimeout(700); await p.screenshot({ path: 'shots/ui/credits-phone.png' }); await p.locator('#credit button').tap();
+// The sign for two fingers, for a hand that has turned the tank.
+await p.evaluate(() => { localStorage.dioHints = 'light warmth level full'; }); await p.reload(); await p.waitForFunction(() => window.__dio?.ready, null, { timeout: 240000 }); await cleared(p);
+await p.evaluate(() => { __dio.ui.hints.begun -= 3e5; const c = document.querySelector('#view'), e = (t, x) => c.dispatchEvent(new PointerEvent(t, { pointerId: 1, isPrimary: true, pointerType: 'touch', clientX: x, clientY: 400, bubbles: true })); c.setPointerCapture = () => {}; for (let i = 0; i < 4; i++) { e('pointerdown', 150); e('pointermove', 170); e('pointermove', 190); e('pointerup', 190); } });
+ok('phone: the sign for two fingers', await until(p, () => __dio.ui.hints.now === 'height', 3)); await p.waitForTimeout(900); await p.screenshot({ path: 'shots/ui/hint-phone.png' }); await p.waitForTimeout(4500); await p.touchscreen.tap(195, 420); await p.waitForTimeout(700); await p.locator('#more').tap();
 // The lightest level loads, and a choice survives the visit.
 await p.setViewportSize({ width: 390, height: 844 }); await p.waitForTimeout(1200); await p.locator('[data-tier=low]').tap(); await p.waitForTimeout(2000); await p.waitForFunction(() => window.__dio?.ready, null, { timeout: 240000 }); ok('phone: the lightest level loads and is kept', (await cam(p)).s.tier === (new URLSearchParams(process.argv[2]).get('tier') ?? 'low'), JSON.stringify((await cam(p)).s));
 await phone.close();

@@ -1,5 +1,7 @@
 // What a visitor has chosen, kept from visit to visit. The opening needs the sound of it long before the interface is there.
-export const DEFAULTS = { sound: true, heard: false, volume: 0.64, water: 0, warmth: 0, level: 1, table: true, fixture: true, dof: false, stats: false, names: false };
+export const DEFAULTS = { sound: true, heard: false, volume: 0.64, water: 0, warmth: 0, level: 1, table: true, fixture: true, dof: false, stats: false, names: false, mood: null };
+/** The light moods: an hour out of the day each. The plant light also changes the lamps. index.html knows these hours too, for the first picture. */
+export const MOODS = { evening: 18.6, day: 13, plant: 13, moon: 23.5 };
 // Storage may be closed (private windows); then choices last for this visit.
 const load = (k) => { try { return JSON.parse(localStorage.getItem(k)) ?? {}; } catch { return {}; } };
 export const store = (where, k, v) => { try { window[where].setItem(k, v); } catch { /* see above */ } }, recall = (where, k) => { try { return window[where].getItem(k); } catch { return null; } };

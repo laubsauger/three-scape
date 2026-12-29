@@ -1,10 +1,10 @@
 // The frame: simulation, caustics, mirrored paths, main paths, AO, light shafts, water and glass, temporal AA, lens.
 import {
   RenderTarget, HalfFloatType, FloatType, DepthTexture, QuadMesh, NodeMaterial, Vector2, Vector3, Matrix4, NoBlending, LinearFilter, NearestFilter,
-  RenderPipeline, Color, DataUtils, UnsignedByteType, RGFormat,
+  RenderPipeline, Color, Vector4, DataUtils, UnsignedByteType, RGFormat,
 } from 'three/webgpu';
 import {
-  Fn, vec2, vec3, vec4, float, uniform, texture, screenUV, screenCoordinate, uv, mrt, output, normalView, normalize, length, dot, max, min, mix, exp, abs, fract,
+  Fn, vec2, vec3, vec4, float, uniform, texture, screenUV, screenCoordinate, uv, mrt, output, normalView, normalize, length, dot, max, min, mix, exp, abs, fract, uniformArray,
   sin, If, Loop, select, refract, smoothstep, ivec2, saturate, clamp, luminance, bool, int, agxToneMapping, acesFilmicToneMapping, renderOutput, interleavedGradientNoise, rtt, convertToTexture, step, pow, sample,
 } from 'three/tsl';
 import { ao } from 'three/addons/tsl/display/GTAONode.js';
@@ -37,6 +37,7 @@ export function createFrame({ renderer, scene, camera, tier, water, lights, cull
   const hist = [0, 1].map(() => new RenderTarget(1, 1, { ...opts, depthBuffer: false }));
 
   const uInvVP = uniform(new Matrix4()), uVP = uniform(new Matrix4()), uPrevVP = uniform(new Matrix4()), uNorm = uniform(new Matrix4()), uCam = uniform(new Vector3()), uSize = uniform(new Vector2(1, 1)), uCamWet = uniform(0), uSplit = uniform(0);
+  const resting = uniformArray(Array.from({ length: 16 }, () => new Vector4(0, -99, 0, 0)), 'vec4'); // two per animal on the ground: tail end and radius, head end
   const uFrame = uniform(0), uReset = uniform(1);
   const ui = {
     focus: uniform(44), aperture: uniform(4), maxBlur: uniform(12), exposure: uniform(1), vignette: uniform(0.55), grain: uniform(0.012), ao: uniform(1), contact: uniform(0.92), headroom: uniform(0), night: uniform(0), vivid: uniform(0), dof: uniform(0), balance: uniform(new Color(1, 1, 1)), scale: tier.scale,
@@ -163,6 +164,16 @@ export function createFrame({ renderer, scene, camera, tier, water, lights, cull
         hit.assign(max(hit, step(away.mul(0.0008), gap).mul(smoothstep(reach.mul(1.3), reach.mul(0.5), gap)).mul(t.oneMinus()).mul(rests)));
       });
       k.mulAssign(hit.mul(ui.contact).mul(smoothstep(-0.35, 0.25, nw.y)).oneMinus());
+      // Animals that rest on the ground keep the light of the open water off it. It fades with their height, so nothing pops when they lift off.
+      If(P.y.lessThan(2.5), () => {
+        const shut = float(0).toVar();
+        Loop(8, ({ i }) => {
+          const A = resting.element(i.mul(2)).toVar(), ab = resting.element(i.mul(2).add(1)).xyz.sub(A.xyz).toVar();
+          const to = A.xyz.add(ab.mul(dot(P.sub(A.xyz), ab).div(dot(ab, ab).max(1e-5)).clamp(0, 1))).sub(P).toVar(), d = length(to).max(1e-4).toVar();
+          shut.assign(max(shut, dot(nw, to.div(d)).max(0).mul(A.w.div(d).pow(2)).min(1)));
+        });
+        k.mulAssign(shut.mul(0.85).mul(step(0.5, tNrm.sample(screenUV).level(0).w)).oneMinus());
+      });
     });
     const ray = normalize(worldAt(screenUV, 0.5).sub(uCam)), bg = voidAt(uCam, ray).toVar();
     // What shines behind the tank crosses its water too. The back pane already dims it, so here it only takes on the colour.
@@ -343,8 +354,15 @@ export function createFrame({ renderer, scene, camera, tier, water, lights, cull
       return d.sort((a, b) => a - b);
     },
     tune: { slip: uSlip, go: uGo, c: uC, k: uK, s: uS, beam: uBeam, thin: uThin, wide: uWide, hold: uHold, still: uStill, soft: uSoft, low: uLow, high: uHigh }, ui, targets: { main, mirror, vol, comp }, skip, reset() { uReset.value = 1; },
+    /** Animals that spend their day on the ground; each darkens what lies right below it. */
+    ground: [],
     render() {
       resize();
+      for (let i = 0; i < 8; i++) {
+        const a = resting.array[i * 2], b = resting.array[i * 2 + 1], g = this.ground[i]; if (!g) { a.set(0, -99, 0, 0); b.set(0, -99, 0, 0); continue; }
+        const [x, y, z, w] = g.q, hx = (1 - 2 * (y * y + z * z)) * g.len, hy = 2 * (x * y + z * w) * g.len, hz = 2 * (x * z - y * w) * g.len;
+        a.set(g.x - hx * 0.2, g.y - hy * 0.2, g.z - hz * 0.2, g.len * 0.12); b.set(g.x + hx * 0.25, g.y + hy * 0.25, g.z + hz * 0.25, 0);
+      }
       const old = renderer.autoClear;
       camera.updateMatrixWorld();
       // Once per frame is enough: nothing moves between the passes.
