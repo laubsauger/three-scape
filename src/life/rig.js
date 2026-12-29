@@ -73,7 +73,7 @@ export function createRig(world) {
       const material = (part) => {
         const o = surface(T);
         if (part) o.mask = o.mask.and(part === 'solid' ? o.alpha.greaterThan(0.65) : o.alpha.lessThanEqual(0.65));
-        const m = tankMaterial({ name, position, prevWorld: o.tints ? select(o.tints, positionWorld, prevWorld) : prevWorld, ...o });
+        const m = tankMaterial({ name, position, alive: true, prevWorld: o.tints ? select(o.tints, positionWorld, prevWorld) : prevWorld, ...o });
         if (o.plates) addPlatelets(m, ...o.plates);
         if (o.alpha) { m.transparent = true; m.depthWrite = !!o.depthWrite && part !== 'clear'; m.outputNode = vec4(m.outputNode.xyz, o.alpha); }
         // What lies behind something clear keeps its own shade: a normal that leans down and to the viewer takes no contact shadow.

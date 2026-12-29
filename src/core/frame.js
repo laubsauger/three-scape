@@ -36,13 +36,13 @@ export function createFrame({ renderer, scene, camera, tier, water, lights, cull
   const comp = new RenderTarget(1, 1, { ...opts, depthTexture: depthTex() });
   const hist = [0, 1].map(() => new RenderTarget(1, 1, { ...opts, depthBuffer: false }));
 
-  const uInvVP = uniform(new Matrix4()), uVP = uniform(new Matrix4()), uNorm = uniform(new Matrix4()), uCam = uniform(new Vector3()), uSize = uniform(new Vector2(1, 1)), uCamWet = uniform(0), uSplit = uniform(0);
+  const uInvVP = uniform(new Matrix4()), uVP = uniform(new Matrix4()), uPrevVP = uniform(new Matrix4()), uNorm = uniform(new Matrix4()), uCam = uniform(new Vector3()), uSize = uniform(new Vector2(1, 1)), uCamWet = uniform(0), uSplit = uniform(0);
   const uFrame = uniform(0), uReset = uniform(1);
   const ui = {
     focus: uniform(44), aperture: uniform(4), maxBlur: uniform(12), exposure: uniform(1), vignette: uniform(0.55), grain: uniform(0.012), ao: uniform(1), contact: uniform(0.92), headroom: uniform(0), night: uniform(0), dof: uniform(0), balance: uniform(new Color(1, 1, 1)), scale: tier.scale,
   };
 
-  const tOut = texture(main.textures[0]), tNrm = texture(main.textures[1]), tVel = texture(main.textures[2]), tDepth = texture(main.depthTexture);
+  const tOut = texture(main.textures[0]), tNrm = texture(main.textures[1]), tVel = texture(main.textures[2]), tDepth = texture(main.depthTexture), tMirrorDepth = texture(mirror.depthTexture);
   const tVol = texture(vol.texture), tComp = texture(comp.texture), tHist = texture(hist[0].texture), tTaa = texture(hist[1].texture);
 
 
@@ -183,17 +183,22 @@ export function createFrame({ renderer, scene, camera, tier, water, lights, cull
   const fromY = Fn(([c]) => vec3(c.x.add(c.y).sub(c.z), c.x.add(c.z), c.x.sub(c.y).sub(c.z)));
   const squash = (c) => c.div(luminance(c).add(1));
   const unsquash = (c) => c.div(float(1).sub(luminance(c)).max(0.002));
-  const uSlip = uniform(1), uGo = uniform(8), uC = uniform(0.075), uK = uniform(-0.65), uS = uniform(0.35), uBeam = uniform(3.2), uThin = uniform(1); // how much slip between neighbours still counts as one movement, in pixels
+  const uSlip = uniform(2), uGo = uniform(8), uC = uniform(0.05), uK = uniform(-0.65), uS = uniform(0.35), uBeam = uniform(3.2), uThin = uniform(1), uWide = uniform(1), uHold = uniform(1), uStill = uniform(0.95); // how much slip between neighbours still counts as one movement, in pixels
   const taaQuad = quad('taa', Fn(() => {
     const px = vec2(1).div(uIn);
     const eyeZ = (z) => near.mul(far).div(far.sub(far.sub(near).mul(z)));
     const best = vec3(0, 0, 2).toVar(), alive = float(0).toVar(), ds = [];
     for (const [x, y] of [[0, 0], [1, 1], [-1, 1], [1, -1], [-1, -1]]) {
       const o = vec2(x, y).mul(px), d = tDepth.sample(screenUV.add(o)).level(0).x.toVar(); ds.push(eyeZ(d));
-      alive.assign(max(alive, step(tNrm.sample(screenUV.add(o)).level(0).w, 0.5).mul(step(d, 0.99999))));
+      alive.assign(max(alive, step(tNrm.sample(screenUV.add(o)).level(0).w, 0.1).mul(step(d, 0.99999))));
       best.assign(select(d.lessThan(best.z), vec3(o, d), best));
     }
-    const v = tVel.sample(screenUV.add(best.xy)).level(0).xy;
+    const v = tVel.sample(screenUV.add(best.xy)).level(0).xy.toVar();
+    // Nothing was drawn here, so nobody wrote a motion. What shows is the void or a mirror image: that stands still behind its mirror, and only the camera moves.
+    If(best.z.greaterThan(0.99999), () => {
+      const p = vec4(worldAt(screenUV, tMirrorDepth.sample(screenUV).level(0).x), 1).toVar(), a = U.viewProj.mul(p).toVar(), b = uPrevVP.mul(p).toVar();
+      v.assign(select(b.w.greaterThan(0.01), a.xy.div(a.w).sub(b.xy.div(b.w)), vec2(0)));
+    });
     const huv = screenUV.sub(vec2(v.x, v.y.negate()).mul(0.5)).toVar();
     // The small texel whose jittered sample landed closest to this output pixel, and how far away that was.
     const at = screenUV.mul(uIn).toVar(), cell = at.sub(uJit).floor().add(0.5).toVar();
@@ -204,10 +209,19 @@ export function createFrame({ renderer, scene, camera, tier, water, lights, cull
     const cur = load(cuv).toVar();
     // 1 where everything around moves along together, 0 at the rim of something that moves on its own: that rim would stay behind.
     const pace = length(v.mul(uSize)).toVar(), steady = smoothstep(uSlip.mul(24), uSlip.mul(6), pace).toVar();
-    for (const [x, y] of [[4, 0], [-4, 0], [0, 4], [0, -4], [3, 3], [-3, 3], [3, -3], [-3, -3]]) steady.mulAssign(smoothstep(uSlip.mul(1.4), uSlip.mul(0.4), length(tVel.sample(screenUV.add(vec2(x, y).mul(px))).level(0).xy.sub(v).mul(uSize))));
+    const wide = float(0).toVar();
+    for (const [x, y] of [[4, 0], [0, 4], [3, 3], [-3, 3]]) {
+      const far2 = float(0).toVar();
+      for (const s of [1, -1]) {
+        const uvn = screenUV.add(vec2(x, y).mul(s).mul(px)).toVar();
+        steady.mulAssign(smoothstep(uSlip.mul(1.4), uSlip.mul(0.4), length(tVel.sample(uvn).level(0).xy.sub(v).mul(uSize))));
+        far2.addAssign(eyeZ(tDepth.sample(uvn).level(0).x));
+      }
+      wide.assign(max(wide, abs(far2.sub(ds[0].mul(2)))));
+    }
     // Only fine things in front of others, leaves and grass, need their history defended. On open ground it would keep the shadow
     // of whoever has just passed.
-    const thin = smoothstep(0.0015, 0.006, max(abs(ds[1].add(ds[4]).sub(ds[0].mul(2))), abs(ds[2].add(ds[3]).sub(ds[0].mul(2)))).div(ds[0])).mul(alive.oneMinus()).mul(uThin).add(uThin.oneMinus()).toVar();
+    const thin = smoothstep(0.0015, 0.006, max(max(abs(ds[1].add(ds[4]).sub(ds[0].mul(2))), abs(ds[2].add(ds[3]).sub(ds[0].mul(2)))), wide.mul(uWide).mul(0.4)).div(ds[0])).mul(alive.oneMinus()).mul(uThin).add(uThin.oneMinus()).toVar();
     const m1 = vec3(0).toVar(), m2 = vec3(0).toVar();
     // The new picture alone, smoothly drawn between its samples: what shows where there is no history to trust.
     const soft = vec3(0).toVar(), softW = float(0).toVar();
@@ -233,17 +247,17 @@ export function createFrame({ renderer, scene, camera, tier, water, lights, cull
     // A tip of grass thinner than a pixel is hit by few of the jittered samples. Where nothing moves, its history is trusted
     // even when the present samples miss it, or it would flicker.
     // What counts is movement against the surroundings, not that of the camera.
-    const still = steady.mul(thin).mul(0.82).toVar();
+    const still = steady.mul(thin).mul(uStill).toVar();
     h.assign(select(mx.greaterThan(1), mix(mid.add(off.div(mx)), h, still), h));
     // Ground that was hidden a moment ago: the history there still shows whatever stood in front of it.
-      const bare = smoothstep(0.02, 0.05, eyeZ(best.z).sub(tHist.sample(huv).level(0).w.abs()).div(eyeZ(best.z))).toVar();
+      const bare = smoothstep(0.02, 0.05, eyeZ(best.z).sub(tHist.sample(huv).level(0).w.abs()).div(eyeZ(best.z))).mul(thin.mul(steady).mul(uHold).oneMinus()).toVar();
       // An animal leaves nothing behind: what it covered a frame ago (marked by a negative depth) starts afresh, and so does what it covers now.
       const was = step(tHist.load(ivec2(huv.mul(uSize))).w, 0);
       bare.assign(max(bare, abs(was.sub(alive)).mul(uThin)));
       h.assign(mix(h, soft, max(bare, smoothstep(2, 6, mx).mul(thin.oneMinus()).mul(0.12).mul(uThin))));
       const speed = length(v.mul(uSize)).mul(0.5);
     const inb = huv.greaterThan(0).all().and(huv.lessThan(1).all()).and(uReset.lessThan(0.5));
-    const a = select(inb, mix(uC, float(0.24), saturate(speed.div(24))).mul(near1.mul(0.92).add(0.08)), 1);
+    const a = select(inb, mix(uC, float(0.24), saturate(speed.div(24))).mul(near1.mul(0.92).add(0.08)), 1).toVar();
     cur.assign(select(inb, cur, load(screenUV.sub(uJit.mul(px)))));
     // Eye depth travels in alpha for the lens, negative where an animal is.
     const dz = tDepth.sample(screenUV).level(0).x;
@@ -320,6 +334,7 @@ export function createFrame({ renderer, scene, camera, tier, water, lights, cull
     vol.setSize(w >> 1, h >> 1);
     uIn.value.set(w, h);
   }
+  const pace = tier.name === 'ultra' ? 2 : 3;
   const skip = { shadow: false, mirror: false, main: false, vol: false, resolve: false, surface: false, taa: false, lens: false };
   const layerOnly = (...l) => { camera.layers.disableAll(); l.forEach((x) => camera.layers.enable(x)); };
 
@@ -331,7 +346,7 @@ export function createFrame({ renderer, scene, camera, tier, water, lights, cull
       for (let i = 3; i < px.length; i += 4) d.push(DataUtils.fromHalfFloat(px[i]));
       return d.sort((a, b) => a - b);
     },
-    tune: { slip: uSlip, go: uGo, c: uC, k: uK, s: uS, beam: uBeam, thin: uThin, soft: uSoft, low: uLow, high: uHigh }, ui, targets: { main, mirror, vol, comp }, skip, reset() { uReset.value = 1; },
+    tune: { slip: uSlip, go: uGo, c: uC, k: uK, s: uS, beam: uBeam, thin: uThin, wide: uWide, hold: uHold, still: uStill, soft: uSoft, low: uLow, high: uHigh }, ui, targets: { main, mirror, vol, comp }, skip, reset() { uReset.value = 1; },
     render() {
       resize();
       const old = renderer.autoClear;
@@ -341,7 +356,7 @@ export function createFrame({ renderer, scene, camera, tier, water, lights, cull
       proj.copy(camera.projectionMatrix);
       vp.multiplyMatrices(proj, camera.matrixWorldInverse);
       if (frame === 0) { U.prevViewProj.value.copy(vp); U.prevCamera.value.copy(camera.position); }
-      U.viewProj.value.copy(vp);
+      U.viewProj.value.copy(vp); uPrevVP.value.copy(U.prevViewProj.value);
       const j = HALTON[frame % HALTON.length]; uJit.value.set(j[0] - 0.5, j[1] - 0.5);
       camera.projectionMatrix.premultiply(jm.makeTranslation((-2 * (j[0] - 0.5)) / w, (2 * (j[1] - 0.5)) / h, 0));
       camera.projectionMatrixInverse.copy(camera.projectionMatrix).invert();
@@ -350,7 +365,7 @@ export function createFrame({ renderer, scene, camera, tier, water, lights, cull
       uCam.value.copy(camera.position); uFrame.value = frame % 64; near.value = camera.near; far.value = camera.far;
       const paths = opticalPaths(camera.position);
       uCamWet.value = paths.camWet ? 1 : 0; uSplit.value = paths.split ? 1 : 0;
-      lights.lamps.forEach((l, i) => { l.shadow.needsUpdate = !skip.shadow && (frame < 3 || frame % 6 === i * 2); });
+      lights.lamps.forEach((l, i) => { l.shadow.needsUpdate = !skip.shadow && (frame < 3 || (frame + i) % pace === 0); }); // often enough that an animal does not outrun its shadow
       lights.win.shadow.needsUpdate = frame < 3 || frame % 6 === 1;
       renderer.setClearColor(black, 0);
 
