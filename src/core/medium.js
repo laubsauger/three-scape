@@ -64,7 +64,7 @@ export const lampAt = LAMPS.x.map((_, i) => Fn(([p]) => {
   });
   return out.mul(spread).mul(breath).mul(mix(float(LAMPS.power[i]), MOON[i], U.moon));
 }).setLayout({ name: `lampAt${i}`, type: 'vec3', inputs: [{ name: 'p', type: 'vec3' }] }));
-export const windowAt = Fn(([p]) => select(inFootprint(p), transmit(depthBelow(p).mul(1.7).add(select(p.y.lessThan(WATER_Y), float(HALF.x).sub(p.x).max(0).mul(0.5), 0))), vec3(1)));
+export const windowAt = Fn(([p]) => select(inFootprint(p), transmit(depthBelow(p).mul(1.7).add(select(p.y.lessThan(WATER_Y), float(HALF.x).sub(p.x).max(0).mul(0.5), 0))), vec3(smoothstep(-0.41, 0.2, p.y)))); // not on the table: its shadow map ends there in a hard line
 
 /** What the water leaves of light from the open top on its way down to p. */
 export const skyDown = (p) => select(inFootprint(p), transmit(depthBelow(p).mul(1.25)), vec3(1));
