@@ -218,7 +218,7 @@ function materials(renderer, dug) {
       const body = mix(mix(color(0x2f2b26), color(0x3d3931), w2.y), color(0x463c2e), skin).mul(rot.mul(skin.oneMinus()).mul(-0.45).add(1)).mul(t.w.mul(0.35).add(0.75));
       c = mix(body, color(0x3a2618), root.mul(0.8));
     }
-    if (layout0.paneTint) c = c.mul(vec3(...layout0.paneTint)); // the bed behind the glass in the tone of the ground on top of it, where the lamps do not reach the pane
+    if (layout0.paneTint) c = c.mul(mix(vec3(0.75, 0.8, 0.95), vec3(...layout0.paneTint), smoothstep(4, 15, dot(U.keyColor, vec3(0.3, 0.6, 0.1))))); // the bed behind the glass in the tone of the ground on top of it, where the lamps do not reach the pane
     const nn = tm.xy.sub(0.5).mul(2).mul(root.mul(-0.7).add(1));
     // What lies against the glass is lit by the lamps too, only not directly: from the bright sand above it, the water around it and through
     // the pale grains themselves. So it carries their colour, and the neutral light of the room steps back behind it.

@@ -5,8 +5,8 @@ export const TANKS = {
   tea: { name: 'Black Tea', mood: 'golden, still', ready: true, load: () => import('./tea.js') },
   forest: { name: 'The Standing Wood', mood: 'deep, sheltered', ready: true, load: () => import('./forest.js') },
   stones: { name: 'Wind Over Grass', mood: 'open, light', ready: true, load: () => import('./stones.js') },
-  blue: { name: 'The Blue Shore', mood: 'wide, cool', load: () => import('./blue.js') },
-  tide: { name: 'Low Tide', mood: 'warm, drowsy', load: () => import('./tide.js') },
+  blue: { name: 'The Blue Shore', mood: 'wide, cool', ready: true, load: () => import('./blue.js') },
+  tide: { name: 'Low Tide', mood: 'warm, drowsy', ready: true, load: () => import('./tide.js') },
 };
 const asked = new URLSearchParams(globalThis.location?.search ?? '').get('tank');
 let last; try { last = localStorage.dioTank; } catch { /* storage is off */ }
