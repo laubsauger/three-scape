@@ -423,6 +423,7 @@ export function buildRocks(world) {
     }
   }
 
+  if (!all.length) return; // a shore of bare mud has not one stone
   const m = rockMaterial(renderer, world.carry, world.feet);
   placeSplit(world, mergeParts(all), m, 'rocks', { order: -3 });
 }
