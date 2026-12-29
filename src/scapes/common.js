@@ -22,7 +22,7 @@ export const kelvinLook = (warmth, level, f) => (U, lights) => {
   f(U);
   const P = (k) => Object.getOwnPropertyDescriptor(lights, k), w = P('warmth'), l = P('level'), glow = [U.backPool, U.backWash].map((u) => [u.value, u.value.clone()]), setHour = lights.setHour;
   let own = 0, factor = 1;
-  lights.setHour = function (h) { setHour.call(lights, h); const d = Math.max(0.05, lights.daylight) * factor; for (const [c, full] of glow) c.copy(full).multiplyScalar(d); };
+  lights.setHour = function (h) { setHour.call(lights, h); const d = Math.max(0.03, lights.daylight) * factor; for (const [c, full] of glow) c.copy(full).multiplyScalar(d); };
   Object.defineProperty(lights, 'warmth', { get: () => own, set(v) { own = v; w.set.call(lights, Math.max(-1.3, Math.min(1.3, v + warmth))); } });
   Object.defineProperty(lights, 'level', { get: () => factor, set(v) { factor = v; l.set.call(lights, v * level); } });
   lights.warmth = 0; lights.level = 1;

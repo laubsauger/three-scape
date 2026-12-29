@@ -27,11 +27,11 @@ export default base({
   path: [[-900, -900, 1], [-890, -900, 1]], mud: true, // mud from the floor to the top, no sand
   rocks: [], wood, rubble: 0, litter: 30, leaves: 1, floaters: 0, pearls: 0, woodTint: [0.56, 0.5, 0.44], bark: 1, soft: 0.85, flood: 5.3,
   epi: { anub: 0, buce: 0, bolb: 0, wood: 0, stone: 0, tufts: 0, sprigs: 0 }, noEpi: true,
-  chemistry: { absorb: [0.05, 0.014, 0.03], scatter: 0.0036, haze: [0.2, 0.3, 0.2] },
+  chemistry: { absorb: [0.04, 0.011, 0.02], scatter: 0.0028, haze: [0.2, 0.32, 0.26] },
   look: kelvinLook(0.35, 1.3, (U) => { U.halo.value = 0.4; U.mist.value = 0.00008; U.godray.value = 1.5; U.backSky.value = 1; U.backPool.value.setRGB(0.3, 0.235, 0.15); U.backAt.value.set(-3.5, 6.6, 0); U.backReach.value.set(15, 5.5, 0); /* a pale, misty evening */ }),
   rig: { lamps: [
-    { x: -17, z: -7, power: 3.6, aim: [0, 3.6, 1], cone: [17, 34], tint: [1.25, 0.92, 0.55] }, // the low sun, behind the leaves
-    { x: 9, z: 5, power: 1.3, aim: [1, 2.4, 0], cone: [20, 40], tint: [1.0, 0.98, 0.95] },
+    { x: -17, z: -7, power: 3.0, aim: [0, 3.6, 1], cone: [17, 34], tint: [1.25, 0.92, 0.55] }, // the low sun, behind the leaves
+    { x: 9, z: 5, power: 2.3, aim: [1, 1.2, 0], cone: [20, 40], tint: [1.0, 0.98, 0.95] },
     { x: 13, z: -6, power: 0.9, aim: [6, 3, 0], cone: [12, 30], tint: [1.2, 0.9, 0.6] }] },
   plant() {},
   twigs({ twig, r, ground, Vector3 }) { // breathing roots stand in fields, dense near the trees
