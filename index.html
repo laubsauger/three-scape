@@ -1,0 +1,56 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="description" content="A living planted aquarium and river bank, simulated in your browser with WebGPU.">
+<meta name="theme-color" content="#000000">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%23050908'/%3E%3Cpath d='M5 13h22v12H5z' fill='%23306a5e'/%3E%3Cpath d='M5 13h22' stroke='%23d8efe6' stroke-width='1.6'/%3E%3C/svg%3E">
+<title>Dioarama</title>
+<style>
+:root{--ink:#d9e2dc;--dim:#8d9a93;--line:rgba(217,226,220,.18);--serif:"Iowan Old Style","Palatino Nova",Palatino,"Book Antiqua",Georgia,serif;--sans:"Avenir Next",Avenir,"Segoe UI",system-ui,sans-serif}
+*{box-sizing:border-box}
+html,body{margin:0;height:100%;background:#000;overflow:hidden;color:var(--ink);font:13px/1.3 var(--sans);-webkit-font-smoothing:antialiased}
+#view{display:block;width:100vw;height:100dvh;touch-action:none;outline:0;cursor:grab}
+#view:active{cursor:grabbing}.feeding #view{cursor:crosshair}
+#veil{position:fixed;inset:0;background:#000;opacity:0;pointer-events:none;transition:opacity .9s ease}
+#veil.on{opacity:1}
+#caption{position:fixed;left:0;right:0;bottom:max(108px,calc(92px + env(safe-area-inset-bottom)));text-align:center;padding:0 24px;font:italic 19px/1.35 var(--serif);color:var(--ink);text-shadow:0 0 14px #000,0 0 3px #000;opacity:0;transition:opacity 1.6s;pointer-events:none}
+#caption.on{opacity:.92}
+#panel{position:fixed;left:0;right:0;bottom:0;padding:56px max(28px,env(safe-area-inset-left)) max(18px,env(safe-area-inset-bottom));background:linear-gradient(transparent,rgba(0,0,0,.72));transition:opacity .9s}
+.idle #panel,.bare #panel{opacity:0;pointer-events:none}.idle,.idle #view{cursor:none}
+#row{display:flex;flex-wrap:wrap;gap:4px 22px;align-items:center;margin-top:12px}
+#row>div{display:flex;flex-wrap:wrap;gap:2px}#row .end{margin-left:auto}
+button,select{appearance:none;border:0;background:none;color:var(--dim);font:inherit;padding:8px 9px;cursor:pointer;border-radius:3px;transition:color .2s}
+button:hover,select:hover{color:var(--ink)}button[aria-pressed=true]{color:var(--ink);text-decoration:underline;text-decoration-thickness:1px;text-underline-offset:6px}
+select option{background:#0b0f0d;color:var(--ink)}
+:focus-visible{outline:1px solid var(--ink);outline-offset:2px}
+#time{display:flex;align-items:center;gap:16px}
+#hour{font:22px/1 var(--serif);font-variant-numeric:tabular-nums lining-nums;width:62px}
+#day{position:relative;flex:1;height:22px;cursor:ew-resize;touch-action:none;background-clip:content-box!important;padding:9px 0;border-radius:2px}
+#knob{position:absolute;top:2px;width:1px;height:18px;background:#fff;box-shadow:0 0 8px #fff}
+#load{position:fixed;inset:0;background:#000;display:grid;place-content:center;text-align:center;transition:opacity 2.4s ease .2s;z-index:3}
+#load.done{opacity:0;pointer-events:none}
+#load h1{font:400 clamp(38px,6vw,72px)/1 var(--serif);margin:0 0 14px;letter-spacing:-.01em}
+#load p{margin:0;color:var(--dim);font:italic 17px var(--serif);max-width:32em}
+.no-gpu #load p::after{content:"This needs a browser with WebGPU, such as current Chrome, Edge or Safari."}.no-gpu #step{display:none}
+@media(max-width:700px){#row .end{margin-left:0}#panel{padding-left:16px;padding-right:16px}#caption{bottom:190px;font-size:17px}}
+@media(prefers-reduced-motion:reduce){#veil,#panel{transition-duration:.01s}}
+</style>
+</head>
+<body>
+<canvas id="view" tabindex="0" aria-label="A living planted aquarium"></canvas>
+<div id="veil"></div>
+<div id="caption" role="status"></div>
+<div id="panel">
+  <div id="time"><span id="hour">13:00</span><div id="day" role="slider" tabindex="0" aria-label="Time of day" aria-valuemin="0" aria-valuemax="24"><div id="knob"></div></div></div>
+  <div id="row">
+    <div><button data-link="clock" title="Follow the clock (C)">My clock</button><button data-link="lapse" title="A whole day in 24 minutes">Time-lapse</button></div>
+    <div><button id="drift" title="Let the camera wander (Space)">Drift</button><button data-view="hero">Whole tank</button><button data-view="crossing">Waterline</button><button data-view="inside">Under water</button><button data-view="split">Half and half</button><button data-view="high">Above</button><button data-view="macro">Close</button></div>
+    <div class="end"><button id="feed" title="Feed (F)">Feed</button><button id="sound" title="Sound (M)">Sound</button><button id="full" title="Full screen (Enter)">Full screen</button><select id="quality" aria-label="Quality"><option value="ultra">Ultra</option><option value="high">High</option><option value="medium">Medium</option></select></div>
+  </div>
+</div>
+<div id="load"><h1>Dioarama</h1><p id="step">Filling the tank</p><p></p></div>
+<script type="module" src="/src/main.js"></script>
+</body>
+</html>

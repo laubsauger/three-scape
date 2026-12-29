@@ -1,0 +1,151 @@
+// What the animals know about the tank: a baked distance field, bed heights, plant density, open sand, and a graph of
+// points on real surfaces for everything that walks, crawls or clings.
+import { HALF, WATER_Y, TANK } from '../config.js';
+import { VOL } from '../core/medium.js';
+import { rng } from '../core/noise.js';
+
+const C = 0.25, NX = Math.round(TANK.w / C) + 1, NY = Math.ceil(TANK.h / C) + 1, NZ = Math.round(TANK.d / C) + 1;
+const clamp = (x, a, b) => (x < a ? a : x > b ? b : x);
+
+export function createNav(world) {
+  const { ground } = world, r = rng(4711);
+  const sdf = new Float32Array(NX * NY * NZ), dens = new Float32Array(NX * NY * NZ);
+  const B = 4, BX = TANK.w * B + 1, BZ = TANK.d * B + 1, bed = new Float32Array(BX * BZ), sand = new Float32Array(BX * BZ);
+  for (let k = 0; k < BZ; k++) for (let i = 0; i < BX; i++) { const x = i / B - HALF.x, z = k / B - HALF.z; bed[i + BX * k] = ground.bed(x, z); sand[i + BX * k] = ground.pathEdge(x, z); }
+  const plane = (f) => (x, z) => {
+    const u = clamp((x + HALF.x) * B, 0, BX - 1.001), v = clamp((z + HALF.z) * B, 0, BZ - 1.001), i = u | 0, k = v | 0, a = u - i, b = v - k, q = i + BX * k;
+    return (f[q] * (1 - a) + f[q + 1] * a) * (1 - b) + (f[q + BX] * (1 - a) + f[q + BX + 1] * a) * b;
+  };
+  const bedAt = plane(bed), sandAt = plane(sand);
+
+  // Real hardscape surface, sampled; it corrects the coarse solid model wherever the sculpted meshes differ from it.
+  const pts = world.scatterOnHard(9000, 99, (p) => Math.abs(p.x) < HALF.x - 0.05 && Math.abs(p.z) < HALF.z - 0.05 && p.y > 0 && p.y < TANK.h)
+    .map(({ p, n }) => ({ x: p.x, y: p.y, z: p.z, nx: n.x, ny: n.y, nz: n.z, kind: 'hard' }));
+  const G = 0.5, key = (x, y, z) => Math.floor((x + 13) / G) + 64 * (Math.floor((y + 1) / G) + 32 * Math.floor((z + 5) / G));
+  const bucketize = (list) => { const m = new Map(); list.forEach((p, i) => { const k = key(p.x, p.y, p.z); (m.get(k) || m.set(k, []).get(k)).push(i); }); return m; };
+  const near = (m, x, y, z, f, R = 1) => { for (let a = -R; a <= R; a++) for (let b = -R; b <= R; b++) for (let c = -R; c <= R; c++) { const l = m.get(key(x + a * G, y + b * G, z + c * G)); if (l) for (const i of l) f(i); } };
+  const hm = bucketize(pts);
+  for (let k = 0, q = 0; k < NZ; k++) for (let j = 0; j < NY; j++) for (let i = 0; i < NX; i++, q++) {
+    const x = i * C - HALF.x, y = j * C, z = k * C - HALF.z;
+    let d = Math.max(-1.2, Math.min(3, world.solid(x, y, z)));
+    if (d < 1.2) {
+      let best = 0.55, sd = 9;
+      near(hm, x, y, z, (n) => { const p = pts[n], dx = x - p.x, dy = y - p.y, dz = z - p.z, l = Math.hypot(dx, dy, dz); if (l < best) { best = l; const s = dx * p.nx + dy * p.ny + dz * p.nz; sd = Math.sign(s) * Math.max(Math.abs(s), l * 0.6); } });
+      if (sd < 9) d = Math.min(d, sd);
+    }
+    // The land terrace is earth all the way down.
+    if (ground.isLand(x, z)) d = Math.min(d, -Math.min(1.2, ground.landEdge(x, z)) + (y > ground.land(x, z) ? 9 : 0));
+    sdf[q] = d;
+    const a = clamp(((x + HALF.x) / TANK.w) * VOL.x | 0, 0, VOL.x - 1), b = clamp((y / TANK.h) * VOL.y | 0, 0, VOL.y - 1), c = clamp(((z + HALF.z) / TANK.d) * VOL.z | 0, 0, VOL.z - 1);
+    dens[q] = Math.min(2, world.occ.dens[a + VOL.x * (b + VOL.y * c)]);
+  }
+  const vol = (f) => (x, y, z) => {
+    const u = clamp((x + HALF.x) / C, 0, NX - 1.001), v = clamp(y / C, 0, NY - 1.001), w = clamp((z + HALF.z) / C, 0, NZ - 1.001);
+    const i = u | 0, j = v | 0, k = w | 0, a = u - i, b = v - j, c = w - k, q = i + NX * (j + NY * k), s = NX, t = NX * NY;
+    const l = (n) => f[n] * (1 - a) + f[n + 1] * a;
+    return (l(q) * (1 - b) + l(q + s) * b) * (1 - c) + (l(q + t) * (1 - b) + l(q + t + s) * b) * c;
+  };
+  const hard = vol(sdf), leaf = vol(dens);
+
+  // ---- surface graph ----
+  const nodes = [];
+  const taken = new Map();
+  const put = (p, gap) => { // thins the cloud to an even spacing per facing side
+    let ok = true;
+    near(taken, p.x, p.y, p.z, (i) => { const o = nodes[i]; if (o.nx * p.nx + o.ny * p.ny + o.nz * p.nz > 0.3 && Math.hypot(o.x - p.x, o.y - p.y, o.z - p.z) < gap) ok = false; });
+    if (!ok) return;
+    const k = key(p.x, p.y, p.z); (taken.get(k) || taken.set(k, []).get(k)).push(nodes.length);
+    nodes.push({ ...p, id: nodes.length, algae: r(), next: [], wet: p.y < WATER_Y - 0.06 });
+  };
+  const clear = (p) => hard(p.x + p.nx * 0.2, p.y + p.ny * 0.2, p.z + p.nz * 0.2) > 0.03;
+  for (const p of pts) if (p.y > bedAt(p.x, p.z) + 0.05 && clear(p)) put(p, 0.16);
+  for (let x = -HALF.x + 0.15; x < HALF.x; x += 0.27) for (let z = -HALF.z + 0.15; z < HALF.z; z += 0.27) {
+    const a = x + (r() - 0.5) * 0.2, b = z + (r() - 0.5) * 0.2;
+    if (Math.abs(a) > HALF.x - 0.08 || Math.abs(b) > HALF.z - 0.08 || hard(a, bedAt(a, b) + 0.12, b) < 0.08) continue;
+    const e = 0.12, gx = (bedAt(a - e, b) - bedAt(a + e, b)) / (2 * e), gz = (bedAt(a, b - e) - bedAt(a, b + e)) / (2 * e), l = Math.hypot(gx, 1, gz);
+    put({ x: a, y: bedAt(a, b) + (sandAt(a, b) < 0 ? 0.006 : 0.035), z: b, nx: gx / l, ny: 1 / l, nz: gz / l, kind: 'bed', sand: sandAt(a, b) < 0 }, 0.16);
+  }
+  for (let x = -HALF.x + 0.15; x < 0; x += 0.24) for (let z = -HALF.z + 0.15; z < 1; z += 0.24) {
+    const a = x + (r() - 0.5) * 0.15, b = z + (r() - 0.5) * 0.15; if (!ground.isLand(a, b) || ground.landEdge(a, b) < 0.12) continue;
+    const y = ground.land(a, b); if (world.solid(a, y + 0.05, b) < 0.06 || y < WATER_Y + 0.05) continue;
+    const n = ground.normal(ground.land, a, b, 0.12); put({ x: a, y, z: b, nx: n[0], ny: n[1], nz: n[2], kind: 'land' }, 0.16);
+  }
+  const pane = (x, y, z, nx, nz) => { if (y > bedAt(x, z) + 0.1 && hard(x + nx * 0.15, y, z + nz * 0.15) > 0.12) put({ x, y, z, nx, ny: 0, nz, kind: 'glass' }, 0.2); };
+  for (let y = 0.3; y < WATER_Y + 0.5; y += 0.3) {
+    for (let x = -HALF.x + 0.2; x < HALF.x - 0.1; x += 0.3) { pane(x, y, HALF.z - 0.004, 0, -1); pane(x, y, -HALF.z + 0.004, 0, 1); }
+    for (let z = -HALF.z + 0.2; z < HALF.z - 0.1; z += 0.3) { pane(HALF.x - 0.004, y, z, -1, 0); pane(-HALF.x + 0.004, y, z, 1, 0); }
+  }
+  for (const a of nodes) {
+    const c = [];
+    near(taken, a.x, a.y, a.z, (i) => {
+      const b = nodes[i]; if (b === a) return;
+      const dx = b.x - a.x, dy = b.y - a.y, dz = b.z - a.z, l = Math.hypot(dx, dy, dz);
+      const dn = a.nx * b.nx + a.ny * b.ny + a.nz * b.nz;
+      if (l < 0.5 && dn > -0.25 && Math.abs(dx * a.nx + dy * a.ny + dz * a.nz) < l * 0.85) c.push([l + (1 - dn) * 0.15, b]);
+    });
+    c.sort((p, q) => p[0] - q[0]);
+    a.next = c.slice(0, 9).map((q) => q[1]);
+  }
+  for (const a of nodes) for (const b of a.next) if (!b.next.includes(a)) b.next.push(a);
+  // Facet normals are noisy: walkers want the broad lie of the surface.
+  for (let k = 0; k < 2; k++) {
+    const m = nodes.map((a) => { let x = a.nx, y = a.ny, z = a.nz; for (const b of a.next) { const d = a.nx * b.nx + a.ny * b.ny + a.nz * b.nz; if (d > 0.3) { x += b.nx * 0.5; y += b.ny * 0.5; z += b.nz * 0.5; } } const l = Math.hypot(x, y, z) || 1; return [x / l, y / l, z / l]; });
+    nodes.forEach((a, i) => { if (a.kind !== 'glass') [a.nx, a.ny, a.nz] = m[i]; });
+  }
+  // How evenly the surface lies around a point: long animals would bury their noses in creases.
+  for (const a of nodes) { let f = 1; for (const b of a.next) { const dx = b.x - a.x, dy = b.y - a.y, dz = b.z - a.z, l = Math.hypot(dx, dy, dz) || 1; f = Math.min(f, 1 - Math.max(0, (dx * a.nx + dy * a.ny + dz * a.nz) / l), a.nx * b.nx + a.ny * b.ny + a.nz * b.nz); } a.flat = f; }
+  for (const a of nodes) a.open = hard(a.x + a.nx * 0.55, a.y + a.ny * 0.55, a.z + a.nz * 0.55) > 0.3;
+  // Islands smaller than a few dozen points would trap a walker.
+  const comp = new Map(); let ci = 0;
+  for (const a of nodes) if (!comp.has(a)) { const st = [a], all = []; comp.set(a, ci); while (st.length) { const x = st.pop(); all.push(x); for (const b of x.next) if (!comp.has(b)) { comp.set(b, ci); st.push(b); } } for (const x of all) x.island = all.length; ci++; }
+  const good = nodes.filter((n) => n.island > 60 && n.next.length > 2);
+
+  // Steps back to open water from every free cell, so nobody stays trapped behind a rock.
+  const way = new Int16Array(NX * NY * NZ).fill(-1), W = Math.floor(WATER_Y / C), cellOf = (x, y, z) => clamp(Math.round((x + HALF.x) / C), 0, NX - 1) + NX * (clamp(Math.round(y / C), 0, NY - 1) + NY * clamp(Math.round((z + HALF.z) / C), 0, NZ - 1));
+  const freeAt = (i, j, k) => { const x = i * C - HALF.x, z = k * C - HALF.z; return i > 0 && k > 0 && i < NX - 1 && k < NZ - 1 && j < W && sdf[i + NX * (j + NY * k)] > 0.2 && j * C > bedAt(x, z) + 0.2; };
+  { let Q = [[Math.round(15 / C), Math.round(3.2 / C), Math.round(7.2 / C)]]; way[Q[0][0] + NX * (Q[0][1] + NY * Q[0][2])] = 0;
+    for (let d = 1; Q.length; d++) { const R = []; for (const [i, j, k] of Q) for (const [a, b, c] of [[1, 0, 0], [-1, 0, 0], [0, 1, 0], [0, -1, 0], [0, 0, 1], [0, 0, -1]]) { const x = i + a, y = j + b, z = k + c, q = x + NX * (y + NY * z); if (freeAt(x, y, z) && way[q] < 0) { way[q] = d; R.push([x, y, z]); } } Q = R; } }
+
+  // From everywhere else: the cheapest way to such a cell. Squeezing past rock costs more than swimming.
+  const esc = new Int16Array(way.length).fill(-1);
+  { const Q = [[]]; for (let q = 0; q < way.length; q++) if (way[q] >= 0) { esc[q] = 0; Q[0].push(q); }
+    for (let d = 0; d < Q.length; d++) for (const q of Q[d] || []) { if (esc[q] !== d) continue; const i = q % NX, j = ((q / NX) | 0) % NY, k = (q / NX / NY) | 0;
+      for (const [a, b, c] of [[1, 0, 0], [-1, 0, 0], [0, 1, 0], [0, -1, 0], [0, 0, 1], [0, 0, -1]]) { const x = i + a, y = j + b, z = k + c; if (x < 0 || y < 0 || z < 0 || x >= NX || y > W || z >= NZ) continue; const n = x + NX * (y + NY * z), e = d + (sdf[n] > 0.06 && y * C > bedAt(x * C - HALF.x, z * C - HALF.z) ? 1 : 9); if (esc[n] < 0 || e < esc[n]) { esc[n] = e; (Q[e] ||= []).push(n); } } } }
+
+  const nav = {
+    reachable: (x, y, z) => way[cellOf(x, y, z)] >= 0,
+    /** Direction of the shortest free route to open water. */
+    wayOut(x, y, z, out) {
+      const c0 = cellOf(x, y, z);
+      if (way[c0] < 0) { // follow the flood back, one cell at a time
+        const i = c0 % NX, j = ((c0 / NX) | 0) % NY, k = (c0 / NX / NY) | 0; let b = null, e = esc[c0];
+        for (const [a, h, c] of [[1, 0, 0], [-1, 0, 0], [0, 1, 0], [0, -1, 0], [0, 0, 1], [0, 0, -1]]) { const p = i + a, q = j + h, r = k + c; if (p < 0 || q < 0 || r < 0 || p >= NX || q >= NY || r >= NZ) continue; const v = esc[p + NX * (q + NY * r)]; if (v >= 0 && v < e) { e = v; b = [p * C - HALF.x - x, q * C - y, r * C - HALF.z - z]; } }
+        if (b) { const l = Math.hypot(...b) || 1; out[0] = b[0] / l; out[1] = b[1] / l; out[2] = b[2] / l; return true; }
+      }
+      let best = null, bd = 1e9; const i0 = Math.round((x + HALF.x) / C), j0 = Math.round(y / C), k0 = Math.round((z + HALF.z) / C);
+      for (let R = 2; R <= 8 && !best; R += 2) for (let i = i0 - R; i <= i0 + R; i++) for (let j = j0 - R; j <= j0 + R; j++) for (let k = k0 - R; k <= k0 + R; k++) { if (i < 0 || j < 0 || k < 0 || i >= NX || j >= NY || k >= NZ) continue; const d = way[i + NX * (j + NY * k)]; if (d < 0) continue; const px = i * C - HALF.x, py = j * C, pz = k * C - HALF.z; if (R < 5 && hard((x + px) / 2, (y + py) / 2, (z + pz) / 2) < 0.08) continue; const s = d + Math.hypot(px - x, py - y, pz - z) * 2; if (s < bd) { bd = s; best = [px, py, pz]; } }
+      if (!best) return false; const l = Math.hypot(best[0] - x, best[1] - y, best[2] - z) || 1; out[0] = (best[0] - x) / l; out[1] = (best[1] - y) / l; out[2] = (best[2] - z) / l; return true;
+    },
+    bedAt, sandAt, leaf, nodes: good, C,
+    /** Distance to rock, wood, bed, glass and surface; positive in open water. */
+    clear: (x, y, z) => Math.min(hard(x, y, z), y - bedAt(x, z), HALF.x - Math.abs(x), HALF.z - Math.abs(z)),
+    hard,
+    /** The same without the bed, for animals that live on it. */
+    clearLow: (x, y, z) => Math.min(hard(x, y, z), HALF.x - Math.abs(x), HALF.z - Math.abs(z)),
+    grad(x, y, z, out, f = nav.clear) {
+      const e = 0.13;
+      out[0] = f(x + e, y, z) - f(x - e, y, z); out[1] = f(x, y + e, z) - f(x, y - e, z); out[2] = f(x, y, z + e) - f(x, y, z - e);
+      const l = Math.hypot(out[0], out[1], out[2]) || 1; out[0] /= l; out[1] /= l; out[2] /= l; return out;
+    },
+    nearest(x, y, z, ok = () => true, R = 3) { let b = null, d = 1e9; near(taken, x, y, z, (i) => { const n = nodes[i]; if (n.island <= 60 || !ok(n)) return; const l = (n.x - x) ** 2 + (n.y - y) ** 2 + (n.z - z) ** 2; if (l < d) { d = l; b = n; } }, R); return b; },
+    /** Random open-water point with room around it. */
+    open(rand, y0, y1, room = 0.5, maxLeaf = 0.25) {
+      for (let t = 0; t < 60; t++) {
+        const x = (rand() * 2 - 1) * (HALF.x - 0.7), z = (rand() * 2 - 1) * (HALF.z - 0.6), y = y0 + rand() * (y1 - y0);
+        if (nav.clear(x, y, z) > room && nav.reachable(x, y, z) && leaf(x, y, z) < maxLeaf) return [x, y, z];
+      }
+      return [4, Math.min(3, y1), 2.5];
+    },
+  };
+  return nav;
+}

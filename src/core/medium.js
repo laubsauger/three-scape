@@ -1,0 +1,99 @@
+// The water as a participating medium, plus every light term that depends on where a point sits in the tank.
+import { Vector3, Texture, Data3DTexture, RGBAFormat, HalfFloatType, LinearFilter, ClampToEdgeWrapping, DataUtils } from 'three/webgpu';
+import { Fn, If, min, vec2, vec3, float, texture, texture3D, positionWorld, smoothstep, max, mix, exp, select, normalWorld, step, sin, cos } from 'three/tsl';
+import { TANK, HALF, WATER_Y, LAMPS } from '../config.js';
+import { U } from './env.js';
+import { vApparent, waterEntry } from './optics.js';
+
+// ---- Light volume: directional-ish sky visibility and bounce, baked per layout (see lightvolume.js) ----
+export const VOL = { x: 96, y: 44, z: 36 };
+const data = new Uint16Array(VOL.x * VOL.y * VOL.z * 4).fill(DataUtils.toHalfFloat(1));
+export const volumeTex = new Data3DTexture(data, VOL.x, VOL.y, VOL.z);
+Object.assign(volumeTex, { format: RGBAFormat, type: HalfFloatType, minFilter: LinearFilter, magFilter: LinearFilter, wrapS: ClampToEdgeWrapping, wrapT: ClampToEdgeWrapping, wrapR: ClampToEdgeWrapping, unpackAlignment: 1 });
+volumeTex.needsUpdate = true;
+const toVol = (p) => p.add(vec3(HALF.x, 0, HALF.z)).div(vec3(TANK.w, TANK.h, TANK.d));
+/** rgb: bounced, tinted light per unit of sky light. a: plain sky visibility. */
+export const sampleVolume = (p) => texture3D(volumeTex, toVol(p)).level(0);
+
+export const depthBelow = (p) => max(float(WATER_Y).sub(p.y), 0);
+export const extinction = U.absorb.add(U.scatter);
+export const transmit = (len) => exp(extinction.mul(len).negate());
+
+// ---- Caustics: two focus depths packed in one texture, set by caustics.js ----
+export const causticTexture = texture(new Texture());
+export const setCausticTexture = (t) => { causticTexture.value = t; };
+export const causticAt = Fn(([p, l]) => {
+  const d = depthBelow(p);
+  // Slide back up the refracted light direction to the surface point the light came through.
+  const h = l.xz.div(1.333).toVar();
+  const wl = vec3(h.x, 0, h.y).div(float(1).sub(h.dot(h)).sqrt()).toVar();
+  const s = p.xz.sub(wl.xz.mul(d)).div(vec2(TANK.w, TANK.d)).add(0.5).toVar();
+  const rim = s.sub(0.5).abs().toVar();
+  const inMap = smoothstep(0.497, 0.485, rim.x).mul(smoothstep(0.495, 0.465, rim.y));
+  s.assign(s.clamp(0.004, 0.996));
+  const k = d.div(WATER_Y).clamp(0, 1).toVar();
+  const near = causticTexture.sample(vec2(s.x, s.y.mul(0.5))).level(0).rgb;
+  const far = causticTexture.sample(vec2(s.x, s.y.mul(0.5).add(0.5))).level(0).rgb;
+  const c = mix(vec3(1), mix(near, far, smoothstep(0.35, 0.95, k)), smoothstep(0.0, 0.3, k));
+  return mix(vec3(1), c, U.caustic.mul(inMap)).max(0.12);
+});
+
+export const lampPos = LAMPS.x.map((x) => new Vector3(x, LAMPS.y, LAMPS.z));
+const inFootprint = (p) => p.x.abs().lessThan(HALF.x + 0.02).and(p.z.abs().lessThan(HALF.z + 0.02));
+const K = 60; // pendants are wide, so their light falls off more gently than from a point
+/** Share of U.keyColor that lamp i sends to p: spread of the reflector, distance, and the water crossed on the way with its caustics. */
+export const lampAt = LAMPS.x.map((_, i) => Fn(([p]) => {
+  const L = vec3(lampPos[i]), v = p.sub(L).toVar(), dist = v.length().toVar(), l = v.div(dist).toVar();
+  const spread = l.y.negate().max(0).pow(1.6).mul((112 + K) / 1).div(dist.mul(dist).add(K));
+  const breath = sin(U.time.mul(0.031 + i * 0.007).add(i * 2)).mul(0.04).add(1);
+  const out = vec3(1).toVar();
+  If(p.y.lessThan(WATER_Y), () => {
+    If(inFootprint(p), () => {
+      const d = depthBelow(p);
+      out.assign(transmit(d.mul(1.1)).mul(causticAt(p, l)).mul(0.96));
+    }).Else(() => {
+      // Outside the tank: light that came through the water arrives green, dancing and a little weaker.
+      const e = waterEntry(L, l), t0 = max(e.x, max(e.y, e.z)), t1 = min(e.w, dist), len = t1.sub(t0).max(0);
+      out.assign(select(len.greaterThan(0.01), transmit(len.mul(1.3)).mul(mix(vec3(1), causticAt(L.add(l.mul(t1)), l), 0.7)).mul(0.8), vec3(1)));
+    });
+  });
+  return out.mul(spread).mul(breath).mul(LAMPS.power[i]);
+}));
+export const windowAt = Fn(([p]) => select(inFootprint(p), transmit(depthBelow(p).mul(1.7).add(select(p.y.lessThan(WATER_Y), float(HALF.x).sub(p.x).max(0).mul(0.5), 0))), vec3(1)));
+
+/** Diffuse light arriving at a surface point with world normal n. */
+export const ambientAt = Fn(([p, n]) => {
+  const v = sampleVolume(p.add(n.mul(0.22))).toVar();
+  const d = depthBelow(p);
+  const up = n.y.mul(0.5).add(0.5);
+  const sky = U.skyColor.mul(transmit(d.mul(1.25))).mul(v.a.mul(up.mul(0.8).add(0.2)));
+  const bounce = U.skyColor.mul(v.rgb).mul(transmit(d.mul(1.4))).mul(0.55);
+  const inScatter = U.fogColor.mul(U.skyColor).mul(step(0.001, d)).mul(v.a.mul(0.5).add(0.12)).mul(0.35);
+  return sky.add(bounce).add(inScatter).add(U.roomColor.mul(float(1).sub(up.mul(0.4))));
+});
+
+/** Light scattered towards the eye along a stretch of water, without the shafts (those come from the volumetric pass). */
+export const inscatter = Fn(([p, len]) => {
+  const d = depthBelow(p);
+  const src = U.fogColor.mul(U.skyColor.add(U.keyColor.mul(0.1))).mul(transmit(d.mul(0.8)));
+  return src.mul(float(1).sub(exp(len.mul(U.scatter).mul(2.2).negate())));
+});
+/** Applies the water between the eye and this fragment. */
+export const throughWater = Fn(([rgb]) => {
+  const len = select(positionWorld.y.lessThan(WATER_Y + 0.004), vApparent.w, 0);
+  return rgb.mul(transmit(len)).add(inscatter(positionWorld, len));
+});
+
+// ---- Current ----
+/** Slow, wandering water velocity at p; roughly -1..1 before U.flow. The same field moves plants, motes and fish. */
+export const currentAt = Fn(([p, t]) => {
+  const a = p.x.mul(0.33).sub(t.mul(0.55)).add(p.z.mul(0.21));
+  const b = p.z.mul(0.47).add(t.mul(0.37)).add(p.y.mul(0.31));
+  const c = p.x.mul(0.81).add(p.y.mul(0.4)).sub(t.mul(1.13));
+  const gust = sin(t.mul(0.11).add(p.x.mul(0.12))).mul(0.35).add(0.8);
+  return vec3(
+    sin(a).mul(0.6).add(sin(c).mul(0.25)).add(0.3),
+    cos(b.add(a)).mul(0.12),
+    cos(b).mul(0.5).add(sin(c.mul(1.3).add(1)).mul(0.22)),
+  ).mul(gust).mul(U.flow);
+});

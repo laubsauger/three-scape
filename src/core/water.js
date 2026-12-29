@@ -1,0 +1,215 @@
+// Water surface: a height-field simulation on the GPU, the caustics it focuses, and the two sides of the visible surface.
+import {
+  Texture, Vector4, StorageTexture, HalfFloatType, RGBAFormat, LinearFilter, RenderTarget, PlaneGeometry, InstancedMesh, NodeMaterial, Scene,
+  OrthographicCamera, CustomBlending, AddEquation, OneFactor, DoubleSide, Mesh, Matrix4, Group, NoBlending, LinearMipmapLinearFilter,
+} from 'three/webgpu';
+import {
+  Fn, vec2, vec3, vec4, float, uniform, uniformArray, instancedArray, instanceIndex, ivec2, uvec2, int, textureStore, texture, uv, varying, varyingProperty,
+  Loop, max, min, abs, exp, sin, cos, normalize, length, dot, mix, select, smoothstep, step, refract, reflect, dFdx, dFdy, cross,
+  positionWorld, positionLocal, cameraPosition, screenUV, If, bool, pmremTexture, clamp, positionGeometry, fract, floor, hash,
+} from 'three/tsl';
+import { TANK, HALF, WATER_Y, IOR, LAYER } from '../config.js';
+import { U } from './env.js';
+import { setCausticTexture, transmit, inscatter, sampleVolume } from './medium.js';
+import { path, vApparent, refractedClip, waterEntry, portLine } from './optics.js';
+
+const MAX_DROPS = 12;
+
+export function createWater(renderer, tier) {
+  const [NX, NZ] = tier.sim;
+  const state = instancedArray(NX * NZ, 'vec2');
+  const next = instancedArray(NX * NZ, 'vec2');
+  const drops = Array.from({ length: MAX_DROPS }, () => new Vector4());
+  const uDrops = uniformArray(drops, 'vec4');
+  const uT = uniform(0);
+  const uAmp = uniform(2.3);
+  const uDamp = uniform(0.9965);
+  const cx = TANK.w / NX;
+
+  const tex = new StorageTexture(NX, NZ);
+  Object.assign(tex, { type: HalfFloatType, format: RGBAFormat, minFilter: LinearFilter, magFilter: LinearFilter, name: 'water' });
+
+  const at = (buf, x, y) => buf.element(clamp(y, 0, NZ - 1).mul(NX).add(clamp(x, 0, NX - 1)));
+  const step1 = (src, dst, inject) => Fn(() => {
+    const i = int(instanceIndex);
+    const x = i.mod(NX).toVar(), y = i.div(NX).toVar();
+    const s = src.element(i).toVar();
+    const sum = at(src, x.sub(1), y).x.add(at(src, x.add(1), y).x).add(at(src, x, y.sub(1)).x).add(at(src, x, y.add(1)).x);
+    const diag = at(src, x.sub(1), y.sub(1)).x.add(at(src, x.add(1), y.add(1)).x).add(at(src, x.add(1), y.sub(1)).x).add(at(src, x.sub(1), y.add(1)).x);
+    const avg = sum.mul(0.2).add(diag.mul(0.05));
+    const calm = at(src, x.sub(1), y).y.add(at(src, x.add(1), y).y).add(at(src, x, y.sub(1)).y).add(at(src, x, y.add(1)).y).mul(0.25);
+    const v = mix(s.y, calm, 0.06).add(avg.sub(s.x).mul(0.9)).mul(uDamp).toVar();
+    const h = s.x.add(v).toVar();
+    if (inject) {
+      const p = vec2(float(x).add(0.5).mul(cx).sub(HALF.x), float(y).add(0.5).mul(cx).sub(HALF.z));
+      Loop(MAX_DROPS, ({ i: k }) => {
+        const d = uDrops.element(k);
+        const q = length(p.sub(d.xy)).div(max(d.z, 0.01));
+        h.addAssign(d.w.mul(exp(q.mul(q).negate())).mul(float(1).sub(q.mul(q))));
+      });
+    }
+    dst.element(i).assign(vec2(h.mul(0.9995), v));
+  })().compute(NX * NZ);
+  const stepA = step1(state, next, true);
+  const stepB = step1(next, state, false);
+
+  // Small wind and pump shimmer on top of the simulation. Amplitude falls with k^2, so every wavelength bends
+  // light about equally and the caustic net gets cells of many sizes. Real speeds, slowed down to stay calm.
+  const WAVES = Array.from({ length: 14 }, (_, i) => {
+    const k = 3.6 * 1.13 ** i, a = i * 2.39996 + 0.4;
+    return [Math.cos(a) * k, Math.sin(a) * k, Math.sqrt(98 * k + 0.73 * k ** 3) * 0.16, 0.075 / (k * k)];
+  });
+  const writeOut = Fn(() => {
+    const i = int(instanceIndex);
+    const x = i.mod(NX).toVar(), y = i.div(NX).toVar();
+    const dx = at(state, x.add(1), y).x.sub(at(state, x.sub(1), y).x).div(2 * cx);
+    const dz = at(state, x, y.add(1)).x.sub(at(state, x, y.sub(1)).x).div(2 * cx);
+    const p = vec2(float(x).add(0.5).mul(cx).sub(HALF.x), float(y).add(0.5).mul(cx).sub(HALF.z)).toVar();
+    const h = state.element(i).x.toVar(), g = vec2(dx, dz).toVar();
+    for (const [kx, kz, w, a] of WAVES) {
+      const warp = sin(p.y.mul(0.9).add(uT.mul(0.3)).add(w)).mul(1.1).add(sin(p.x.mul(0.63).sub(uT.mul(0.21)).add(w * 2)).mul(1.3));
+      const ph = p.x.mul(kx).add(p.y.mul(kz)).add(uT.mul(w)).add(warp);
+      h.addAssign(sin(ph).mul(a).mul(uAmp));
+      g.addAssign(vec2(kx, kz).mul(cos(ph)).mul(a).mul(uAmp));
+    }
+    textureStore(tex, uvec2(x, y), vec4(h, g, 1)).toWriteOnly();
+  })().compute(NX * NZ);
+
+  const surf = texture(tex);
+  const surfAt = (xz) => surf.sample(xz.div(vec2(TANK.w, TANK.d)).add(0.5)).level(0);
+
+  // ---- Caustics: push a grid of light rays through the surface and measure how much each patch shrinks ----
+  const CW = 1536, CH = 576;
+  const crt = new RenderTarget(CW, CH * 2, { type: HalfFloatType, depthBuffer: false, minFilter: LinearFilter, magFilter: LinearFilter });
+  crt.texture.name = 'caustics';
+  setCausticTexture(crt.texture);
+  const cmat = new NodeMaterial();
+  Object.assign(cmat, { side: DoubleSide, depthTest: false, depthWrite: false, transparent: true, blending: CustomBlending, blendEquation: AddEquation, blendSrc: OneFactor, blendDst: OneFactor });
+  const oldP = varyingProperty('vec2', 'cOld'), newP = varyingProperty('vec2', 'cNew'), chan = varyingProperty('vec3', 'cChan'), row = varyingProperty('float', 'cRow');
+  cmat.vertexNode = Fn(() => {
+    const id = int(instanceIndex);
+    const c = id.mod(3), r = id.div(3);
+    const p = positionGeometry.xy.mul(vec2(TANK.w, TANK.d)).toVar();
+    const s = surfAt(p);
+    const n = normalize(vec3(s.y.negate(), 1, s.z.negate()));
+    const eta = select(c.equal(0), 1 / 1.3305, select(c.equal(1), 1 / 1.333, 1 / 1.3365));
+    const l = refract(U.keyDir, n, eta).toVar();
+    const flat = refract(U.keyDir, vec3(0, 1, 0), 1 / 1.333).toVar();
+    const depth = select(r.equal(0), WATER_Y * 0.35, WATER_Y * 0.95);
+    const q = p.add(l.xz.div(l.y.negate()).mul(depth)).sub(flat.xz.div(flat.y.negate()).mul(depth)).toVar();
+    oldP.assign(p); newP.assign(q); row.assign(float(r));
+    chan.assign(vec3(select(c.equal(0), 1, 0), select(c.equal(1), 1, 0), select(c.equal(2), 1, 0)));
+    const ndc = q.div(vec2(TANK.w, TANK.d)).mul(2);
+    return vec4(ndc.x, float(0.5).sub(float(r)).sub(ndc.y.mul(0.5)), 0, 1);
+  })();
+  cmat.fragmentNode = Fn(() => {
+    const a = dFdx(oldP), b = dFdy(oldP), c = dFdx(newP), d = dFdy(newP);
+    const A0 = abs(a.x.mul(b.y).sub(a.y.mul(b.x))), A1 = abs(c.x.mul(d.y).sub(c.y.mul(d.x)));
+    const inRow = abs(newP.y.div(TANK.d)).lessThan(0.5);
+    inRow.not().discard();
+    return vec4(chan.mul(min(A0.div(max(A1, 1e-7)), 9)), 1);
+  })();
+  const grid = new InstancedMesh(new PlaneGeometry(1, 1, NX >> 1, NZ >> 1), cmat, 6);
+  for (let i = 0; i < 6; i++) grid.setMatrixAt(i, new Matrix4());
+  grid.frustumCulled = false;
+  const cscene = new Scene(); cscene.add(grid);
+  const ccam = new OrthographicCamera(-1, 1, 1, -1, 0, 1);
+
+  // ---- Visible surface ----
+  const uni = { opaque: texture(new Texture()), mirror: texture(new Texture()), env: null, lampGlow: uniform(1) };
+  const sampleN = () => {
+    const s = surfAt(positionWorld.xz);
+    return normalize(vec3(s.y.negate(), 1, s.z.negate()));
+  };
+  const fresnel = Fn(([cosI, n1, n2]) => {
+    const s2 = n1.div(n2).pow2().mul(float(1).sub(cosI.mul(cosI)));
+    const cosT = float(1).sub(s2).max(0).sqrt();
+    const rs = n1.mul(cosI).sub(n2.mul(cosT)).div(n1.mul(cosI).add(n2.mul(cosT)));
+    const rp = n1.mul(cosT).sub(n2.mul(cosI)).div(n1.mul(cosT).add(n2.mul(cosI)));
+    return select(s2.greaterThanEqual(1), 1, rs.mul(rs).add(rp.mul(rp)).mul(0.5));
+  });
+
+  function surfaceMaterial(envNode) {
+    const m = new NodeMaterial();
+    Object.assign(m, { side: DoubleSide, transparent: true, depthWrite: true, blending: NoBlending, name: 'water surface' });
+    const s = surfAt(positionLocal.xz);
+    const edge = min(float(HALF.x).sub(abs(positionLocal.x)), float(HALF.z).sub(abs(positionLocal.z))).max(0);
+    const meniscus = exp(edge.div(0.03).negate()).mul(0.035);
+    m.positionNode = vec3(positionLocal.x, positionLocal.y.add(s.x).add(meniscus), positionLocal.z);
+    m.vertexNode = refractedClip;
+    m.fragmentNode = Fn(() => {
+      const C = cameraPosition;
+      const A = vApparent.xyz;
+      const dist = length(A.sub(C)).toVar();
+      const dir = A.sub(C).div(dist).toVar();
+      const e = waterEntry(C, dir);
+      const tEnter = max(e.x, max(e.y, e.z));
+      const through = path.mode.greaterThan(0.5);
+      const nAxis = abs(path.plane.xyz);
+      const ok = select(path.camWet.greaterThan(0.5), bool(true),
+        select(through, tEnter.lessThan(e.w).and(dot(e.xyz, nAxis).greaterThanEqual(tEnter.sub(1e-3))),
+          tEnter.greaterThan(dist.sub(0.12)).or(tEnter.greaterThan(e.w))));
+      ok.not().discard();
+      const N = sampleN().toVar();
+      // True direction inside the medium the eye ray arrives in.
+      const X = C.add(dir.mul(dist.sub(vApparent.w))).toVar();
+      const V = normalize(positionWorld.sub(select(through, X, C))).toVar();
+      const below = V.y.greaterThan(0);
+      path.split.greaterThan(0.5).and(portLine(C, dir).lessThan(0).notEqual(below)).discard();
+      const Nf = select(below, N.negate(), N).toVar();
+      const cosI = dot(V, Nf).negate().max(0.001).toVar();
+      const F = fresnel(cosI, select(below, float(IOR), float(1)), select(below, float(1), float(IOR))).toVar();
+      // Waves shift what is seen through and in the surface; nearer patches shift more.
+      const k = float(1.1).div(dist.max(2));
+      const off = vec2(N.x, N.z.negate().mul(select(below, -1, 1))).mul(k).toVar();
+      const seen = uni.opaque.sample(screenUV.add(off.mul(select(below, 1, 0.55))).clamp(0.001, 0.999)).level(0).rgb;
+      const mirrored = uni.mirror.sample(screenUV.add(off.mul(select(path.split.greaterThan(0.5), 0.22, 1)).mul(vec2(1, 1.6))).clamp(0.001, 0.999)).level(0);
+      const R = reflect(V, Nf).toVar();
+      const envR = envNode(R, float(0.04));
+      // Edge-on through a pane, the thin strip of surface repeats what lies just under it, broken by glints of the lamps.
+      const under1 = uni.opaque.sample(screenUV.add(vec2(off.x, abs(off.y).add(0.014))).clamp(0.001, 0.999)).level(0).rgb;
+      const glint = smoothstep(0.035, 0.11, N.x.add(N.z.mul(0.6))).mul(U.keyColor).mul(0.11);
+      const fill = select(through, under1.mul(0.75).add(glint), U.fogColor.mul(U.skyColor).mul(0.35)).toVar();
+      const under = mix(select(through, envNode(refract(V, Nf, IOR), float(0.1)).mul(0.5), seen), mix(fill, mirrored.rgb, mirrored.a), F);
+      const isSplit = path.split.greaterThan(0.5);
+      const aboveR = mix(envR.mul(select(isSplit, 0.3, 1)), mirrored.rgb, mirrored.a);
+      const over = seen.mul(float(1).sub(F)).add(aboveR.mul(F));
+      const c = select(below, under.mul(transmit(vApparent.w.mul(select(through, 1, 0)))).add(inscatter(positionWorld, vApparent.w.mul(select(through, 1, 0)))), over);
+      return vec4(c, 1);
+    })();
+    return m;
+  }
+
+  let t = 0, cursor = 0, acc = 0, src = 0;
+  return {
+    texture: tex, surfAt, fresnel, uni, surfaceMaterial, causticRT: crt, amplitude: uAmp,
+    /** Disturb the surface: x, z in world units, radius, signed height. */
+    ripple(x, z, r = 0.18, a = 0.03) { drops[cursor++ % MAX_DROPS].set(x, z, r, a); },
+    mesh(envNode) {
+      const geo = new PlaneGeometry(TANK.w - 0.002, TANK.d - 0.002, 320, 120).rotateX(-Math.PI / 2);
+      const m = new Mesh(geo, surfaceMaterial(envNode));
+      m.position.y = WATER_Y; m.frustumCulled = false; m.updateMatrixWorld();
+      m.layers.set(LAYER.SURFACE); m.renderOrder = 2;
+      return m;
+    },
+    rewind() { t = 0; },
+    update(dt) {
+      t += dt; uT.value = t;
+      // The filter return keeps the back right corner gently alive.
+      src += dt;
+      if (src > 0.16) { src = 0; this.ripple(HALF.x - 1.1 + Math.random() * 0.5, -HALF.z + 0.9 + Math.random() * 0.4, 0.34, 0.009 * (Math.random() < 0.5 ? -1 : 1)); }
+      acc = Math.min(acc + dt, 1 / 30);
+      let first = true;
+      while (acc >= 1 / 120) {
+        renderer.compute(stepA); renderer.compute(stepB);
+        if (first) { for (const d of drops) d.w = 0; first = false; }
+        acc -= 1 / 60;
+      }
+      renderer.compute(writeOut);
+      const prev = renderer.getRenderTarget();
+      renderer.setRenderTarget(crt);
+      renderer.render(cscene, ccam);
+      renderer.setRenderTarget(prev);
+    },
+  };
+}

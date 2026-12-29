@@ -1,0 +1,346 @@
+// The frame: simulation, caustics, mirrored paths, main paths, AO, light shafts, water and glass, temporal AA, lens.
+import {
+  RenderTarget, HalfFloatType, FloatType, DepthTexture, QuadMesh, NodeMaterial, Vector2, Vector3, Matrix4, NoBlending, LinearFilter, NearestFilter,
+  RenderPipeline, Color, DataUtils,
+} from 'three/webgpu';
+import {
+  Fn, vec2, vec3, vec4, float, uniform, texture, screenUV, screenCoordinate, uv, mrt, output, normalView, normalize, length, dot, max, min, mix, exp, abs, fract,
+  sin, If, Loop, select, refract, smoothstep, ivec2, saturate, clamp, luminance, bool, int, agxToneMapping, acesFilmicToneMapping, renderOutput, interleavedGradientNoise, rtt, convertToTexture, step, pow, sample,
+} from 'three/tsl';
+import { ao } from 'three/addons/tsl/display/GTAONode.js';
+import { bloom } from 'three/addons/tsl/display/BloomNode.js';
+import { haltonSequence } from 'three/addons/math/Halton.js';
+import { HALF, IOR, WATER_Y, LAYER, LAMPS, TABLE_Y } from '../config.js';
+import { lensBlur } from './lens.js';
+import { U } from './env.js';
+import { opticalPaths, setPath, waterEntry, velocityNode, portLine, path } from './optics.js';
+import { transmit, lampAt, lampPos } from './medium.js';
+
+const HALTON = haltonSequence(2, 3, 32);
+const quad = (name, node, extra) => {
+  const m = new NodeMaterial();
+  Object.assign(m, { name, depthTest: false, depthWrite: false, blending: NoBlending }, extra);
+  m.fragmentNode = node;
+  const q = new QuadMesh(m); q.name = name;
+  return q;
+};
+
+export function createFrame({ renderer, scene, camera, tier, water, lights, culler }) {
+  const opts = { type: HalfFloatType, minFilter: LinearFilter, magFilter: LinearFilter };
+  const depthTex = () => { const d = new DepthTexture(1, 1); d.type = FloatType; return d; };
+  const main = new RenderTarget(1, 1, { ...opts, count: 3, depthTexture: depthTex() });
+  main.textures[0].name = 'output'; main.textures[1].name = 'normal'; main.textures[2].name = 'velocity';
+  const mirror = new RenderTarget(1, 1, { ...opts, depthTexture: depthTex() });
+  const vol = new RenderTarget(1, 1, { ...opts, depthBuffer: false });
+  const comp = new RenderTarget(1, 1, { ...opts, depthTexture: depthTex() });
+  const hist = [0, 1].map(() => new RenderTarget(1, 1, { ...opts, depthBuffer: false }));
+
+  const uInvVP = uniform(new Matrix4()), uCam = uniform(new Vector3()), uSize = uniform(new Vector2(1, 1)), uCamWet = uniform(0), uSplit = uniform(0);
+  const uFrame = uniform(0), uReset = uniform(1);
+  const ui = {
+    focus: uniform(44), aperture: uniform(4), maxBlur: uniform(12), exposure: uniform(1), vignette: uniform(0.35), grain: uniform(0.012), ao: uniform(0.75), headroom: uniform(0), night: uniform(0), dof: uniform(0), scale: tier.scale,
+  };
+
+  const tOut = texture(main.textures[0]), tNrm = texture(main.textures[1]), tVel = texture(main.textures[2]), tDepth = texture(main.depthTexture);
+  const tVol = texture(vol.texture), tComp = texture(comp.texture), tHist = texture(hist[0].texture), tTaa = texture(hist[1].texture);
+
+
+  const near = uniform(camera.near), far = uniform(camera.far);
+  const worldAt = Fn(([suv, d]) => {
+    const p = uInvVP.mul(vec4(suv.x.mul(2).sub(1), suv.y.oneMinus().mul(2).sub(1), d, 1));
+    return p.xyz.div(p.w);
+  });
+
+  // ---- light shafts: march the real refracted ray through the water, and the humid air above it, gathering lamp light that is not in shadow ----
+  let volQuad = null;
+  const uShadowM = LAMPS.x.map(() => uniform(new Matrix4()));
+  const buildVol = () => {
+    const shadowTex = lights.lamps.map((l) => texture(l.shadow.map.depthTexture));
+    const lampLight = (i, p) => {
+      const c = uShadowM[i].mul(vec4(p, 1)).toVar(), s = c.xyz.div(c.w).toVar(), r = s.xy.sub(0.5).length();
+      const lit = shadowTex[i].sample(vec2(s.x, s.y.oneMinus())).compare(s.z.sub(0.0004));
+      return lampAt[i](p).mul(lit).mul(smoothstep(0.5, 0.36, r)).mul(step(0, c.w));
+    };
+    // Mostly forward scattering: beams glow when you look towards a lamp.
+    const phase = (i, p, rd) => { const c = dot(rd, normalize(vec3(lampPos[i]).sub(p))); return float(0.55).add(c.mul(c).mul(0.35)).add(pow(c.max(0), 6).mul(0.8)); };
+    volQuad = quad('shafts', Fn(() => {
+      const d = tDepth.sample(screenUV).level(0).x;
+      const W = worldAt(screenUV, d).toVar();
+      const C = uCam;
+      const dist = length(W.sub(C)).toVar();
+      const dir = W.sub(C).div(dist).toVar();
+      const e = waterEntry(C, dir).toVar();
+      const tE = max(e.x, max(e.y, e.z)).toVar();
+      const inside = uCamWet.greaterThan(0.5);
+      const n = select(e.z.greaterThanEqual(tE), vec3(0, 0, dir.z.sign().negate()), select(e.x.greaterThanEqual(tE), vec3(dir.x.sign().negate(), 0, 0), vec3(0, dir.y.sign().negate(), 0)));
+      const start = select(inside, C, C.add(dir.mul(tE))).toVar();
+      const rd = select(inside, dir, refract(dir, n, 1 / IOR)).toVar();
+      const e2 = waterEntry(start.add(rd.mul(0.001)), rd);
+      const len = min(select(inside, dist, dist.sub(tE)), e2.w).max(0).toVar();
+      const above = uSplit.greaterThan(0.5).and(portLine(C, dir).greaterThan(0)).toVar();
+      const block = inside.not().and(tE.greaterThan(0)).and(tE.lessThan(e.w)).toVar();
+      const hit = inside.and(above.not()).or(block);
+      const sum = vec3(0).toVar(), airSum = vec3(0).toVar();
+      const j = fract(interleavedGradientNoise(screenCoordinate.xy).add(uFrame.mul(0.61803))).toVar();
+      If(hit.and(len.greaterThan(0.01)), () => {
+        const N = tier.volumetricSteps, ds = len.div(N).toVar();
+        Loop(N, ({ i }) => {
+          const s = float(i).add(j).mul(ds).toVar(), p = start.add(rd.mul(s)).toVar();
+          for (let q = 0; q < LAMPS.x.length; q++) {
+            // Focused light carries the visible shafts; the even part of it would only be haze.
+            const k = lampLight(q, p).toVar(); k.mulAssign(luminance(k).pow(1.4).mul(0.9).add(0.12)); k.divAssign(luminance(k).mul(0.45).add(1));
+            sum.addAssign(k.mul(transmit(s)).mul(phase(q, p, rd)));
+          }
+        });
+        sum.mulAssign(ds.mul(U.scatter).mul(U.godray).mul(0.42));
+      });
+      If(inside.not().or(above), () => {
+        // Air: from the lamps down to the table, denser where the tank breathes out.
+        const inv = vec3(1).div(select(abs(dir).lessThan(1e-6), vec3(1e-6), dir));
+        const lo = vec3(-17, TABLE_Y, -8), hi = vec3(17, LAMPS.y - 0.05, 8);
+        const p0 = lo.sub(C).mul(inv), p1 = hi.sub(C).mul(inv), n0 = min(p0, p1), n1 = max(p0, p1);
+        const t0 = max(n0.x, max(n0.y, n0.z)).max(0).toVar();
+        const t1 = min(min(n1.x, min(n1.y, n1.z)), min(dist, select(block, tE, 1e5))).toVar();
+        If(t1.greaterThan(t0), () => {
+          const M = tier.airSteps, ds = t1.sub(t0).div(M).toVar();
+          Loop(M, ({ i }) => {
+            const p = C.add(dir.mul(t0.add(float(i).add(j).mul(ds)))).toVar(), T = U.time;
+            const drift = sin(p.x.mul(0.7).add(T.mul(0.09)).add(sin(p.z.mul(0.8).sub(T.mul(0.05))).mul(1.4))).mul(sin(p.y.mul(0.9).sub(T.mul(0.12)).add(p.x.mul(0.35)))).mul(0.3).add(0.75);
+            const damp = smoothstep(HALF.x + 1.5, HALF.x - 1, p.x.abs()).mul(smoothstep(HALF.z + 1.5, HALF.z - 0.5, p.z.abs())).mul(smoothstep(13, 8, p.y)).mul(1.3).add(1);
+            for (let q = 0; q < LAMPS.x.length; q++) airSum.addAssign(lampLight(q, p).mul(phase(q, p, dir)).mul(drift.mul(damp)));
+          });
+          airSum.mulAssign(ds.mul(U.mist));
+        });
+      });
+      return vec4(sum.mul(U.keyColor).mul(U.fogColor.mul(2.2).add(0.12)).add(airSum.mul(U.keyColor)), 1);
+    })());
+  };
+
+  // ---- resolve: ambient occlusion + shafts, and depth handed on so water and glass can test against it ----
+  const aoPass = ao(tDepth, sample((s) => normalize(tNrm.sample(s).xyz.mul(2).sub(1))), camera);
+  aoPass.resolutionScale = 0.5; aoPass.radius.value = 0.55; aoPass.thickness.value = 0.6; aoPass.distanceExponent.value = 1.4; aoPass.scale.value = 1.1;
+  const blurVol = Fn(() => {
+    const t = vec2(1).div(vec2(tVol.size(0))).toVar(), s = vec3(0).toVar();
+    // Beams stop at the leaf in front of them: samples from another depth count less.
+    const eye = (o) => { const z = tDepth.sample(o).level(0).x; return near.mul(far).div(far.sub(far.sub(near).mul(z))); };
+    const z0 = eye(screenUV).toVar(), w = float(0).toVar();
+    for (const [x, y] of [[-1, -1], [1, -1], [-1, 1], [1, 1], [0, 0], [2, 0], [-2, 0], [0, 2], [0, -2]]) {
+      const o = screenUV.add(t.mul(vec2(x, y))), k = float(1).div(abs(eye(o).sub(z0)).mul(1.5).add(0.05)).toVar();
+      s.addAssign(tVol.sample(o).rgb.mul(k)); w.addAssign(k);
+    }
+    return s.div(w);
+  });
+  const resolveQuad = quad('resolve', Fn(() => {
+    const c = tOut.sample(screenUV).level(0);
+    const a = mix(float(1), aoPass.getTextureNode().sample(screenUV).r, ui.ao);
+    // Bright, directly lit texels keep most of their light: AO is meant for the ambient part.
+    const l = luminance(c.rgb);
+    const k = mix(a, 1, smoothstep(0.4, 2.2, l).mul(0.7));
+    // The void is not quite empty: a dim halo stays behind the tank from every side, so dark leaves keep an outline.
+    const ray = normalize(worldAt(screenUV, 0.5).sub(uCam));
+    const axis = normalize(vec3(2.8, 4, -6).sub(uCam));
+    const away = smoothstep(4, 20, length(uCam));
+    const off = float(1).sub(dot(ray, axis)).mul(length(uCam).pow(2)).mul(0.0085);
+    const halo = exp(off.mul(-1.15)).mul(away).add(float(1).sub(away).mul(0.35)).mul(U.halo);
+    const glowTint = U.keyColor.mul(0.35).add(U.skyColor.mul(1.5)).add(U.winColor.mul(0.2)).toVar();
+    const bg = mix(vec3(luminance(glowTint)), glowTint, 0.35).mul(vec3(0.0022, 0.0034, 0.0036)).mul(halo.mul(0.55).add(exp(off.mul(-4.2)).mul(away).mul(1.3)));
+    return vec4(c.rgb.mul(k).add(blurVol()).add(bg.mul(step(0.99999, tDepth.sample(screenUV).level(0).x))), 1);
+  })(), { depthWrite: true, depthTest: true });
+  resolveQuad.material.depthNode = tDepth.sample(screenUV).level(0).x;
+  resolveQuad.material.depthFunc = 1; // always
+
+  // ---- temporal anti-aliasing and upscaling: the scene is drawn small and jittered, and full detail builds up in the history ----
+  const uIn = uniform(new Vector2(1, 1)), uJit = uniform(new Vector2());
+  const toY = Fn(([c]) => vec3(dot(c, vec3(0.25, 0.5, 0.25)), dot(c, vec3(0.5, 0, -0.5)), dot(c, vec3(-0.25, 0.5, -0.25))));
+  const fromY = Fn(([c]) => vec3(c.x.add(c.y).sub(c.z), c.x.add(c.z), c.x.sub(c.y).sub(c.z)));
+  const squash = (c) => c.div(luminance(c).add(1));
+  const unsquash = (c) => c.div(float(1).sub(luminance(c)).max(0.002));
+  const taaQuad = quad('taa', Fn(() => {
+    const px = vec2(1).div(uIn);
+    const best = vec3(0, 0, 2).toVar();
+    for (const [x, y] of [[0, 0], [1, 1], [-1, 1], [1, -1], [-1, -1]]) {
+      const o = vec2(x, y).mul(px), d = tDepth.sample(screenUV.add(o)).level(0).x.toVar();
+      best.assign(select(d.lessThan(best.z), vec3(o, d), best));
+    }
+    const v = tVel.sample(screenUV.add(best.xy)).level(0).xy;
+    const huv = screenUV.sub(vec2(v.x, v.y.negate()).mul(0.5)).toVar();
+    // The small texel whose jittered sample landed closest to this output pixel, and how far away that was.
+    const at = screenUV.mul(uIn).toVar(), cell = at.sub(uJit).floor().add(0.5).toVar();
+    const miss = cell.add(uJit).sub(at).mul(uSize.div(uIn)).toVar();
+    const near1 = exp(dot(miss, miss).mul(-2.0)).toVar();
+    const cuv = cell.mul(px).toVar();
+    const load = (uvn) => toY(squash(tComp.sample(uvn).level(0).rgb.clamp(0, 500)));
+    const cur = load(cuv).toVar();
+    const m1 = vec3(0).toVar(), m2 = vec3(0).toVar();
+    for (let y = -1; y <= 1; y++) for (let x = -1; x <= 1; x++) {
+      const s = load(cuv.add(vec2(x, y).mul(px))).toVar();
+      m1.addAssign(s); m2.addAssign(s.mul(s));
+    }
+    m1.divAssign(9);
+    const sd = m2.div(9).sub(m1.mul(m1)).max(0).sqrt().mul(mix(float(2.6), 1.2, saturate(length(v.mul(uSize))))).toVar();
+    // Catmull-Rom history keeps leaf edges crisp.
+    const hpx = vec2(1).div(uSize);
+    const sp = huv.mul(uSize), tc = sp.sub(0.5).floor().add(0.5).toVar(), f = sp.sub(tc).toVar();
+    const w0 = f.mul(f.mul(f.mul(-0.5).add(1)).sub(0.5)), w1 = f.mul(f).mul(f.mul(1.5).sub(2.5)).add(1), w3 = f.mul(f).mul(f.mul(0.5).sub(0.5));
+    const w2 = vec2(1).sub(w0).sub(w1).sub(w3), w12 = w1.add(w2).toVar();
+    const p0 = tc.sub(1).mul(hpx), p3 = tc.add(2).mul(hpx), p12 = tc.add(w2.div(w12)).mul(hpx);
+    const H = (x, y) => tHist.sample(vec2(x, y)).level(0).rgb;
+    const wa = w12.x.mul(w0.y), wb = w0.x.mul(w12.y), wc = w12.x.mul(w12.y), wd = w3.x.mul(w12.y), we = w12.x.mul(w3.y);
+    const hsum = H(p12.x, p0.y).mul(wa).add(H(p0.x, p12.y).mul(wb)).add(H(p12.x, p12.y).mul(wc)).add(H(p3.x, p12.y).mul(wd)).add(H(p12.x, p3.y).mul(we)).div(wa.add(wb).add(wc).add(wd).add(we)).max(0);
+    const h = toY(squash(hsum)).toVar();
+    const off = h.sub(m1), u = off.div(sd.max(1e-5)).abs(), mx = max(u.x, max(u.y, u.z));
+    h.assign(select(mx.greaterThan(1), m1.add(off.div(mx)), h));
+    const speed = length(v.mul(uSize)).mul(0.5);
+    const inb = huv.greaterThan(0).all().and(huv.lessThan(1).all()).and(uReset.lessThan(0.5));
+    const a = select(inb, mix(float(0.10), float(0.24), saturate(speed.div(24))).mul(near1.mul(0.92).add(0.08)), 1);
+    cur.assign(select(inb, cur, load(screenUV.sub(uJit.mul(px)))));
+    // Eye depth travels in alpha for the lens.
+    const dz = tDepth.sample(screenUV).level(0).x;
+    return vec4(unsquash(fromY(mix(h, cur, a))).max(0), near.mul(far).div(far.sub(far.sub(near).mul(dz))));
+  })());
+
+  // ---- lens and film ----
+  const pipe = new RenderPipeline(renderer);
+  pipe.outputColorTransform = false;
+  {
+    const lensTex = convertToTexture(lensBlur(tTaa, uSize, ui.focus, ui.aperture.mul(ui.dof), ui.maxBlur));
+    const glow = bloom(lensTex, 0.16, 0.65, 1.6);
+    pipe.outputNode = Fn(() => {
+      const q = screenUV.sub(0.5).toVar();
+      const r2 = dot(q, q).toVar();
+      const ca = q.mul(r2).mul(0.0035);
+      // Mild sharpening puts back what the temporal filter took.
+      const px = vec2(1).div(uSize);
+      const c0 = lensTex.sample(screenUV).rgb.toVar();
+      const nb = lensTex.sample(screenUV.add(vec2(px.x, 0))).rgb.add(lensTex.sample(screenUV.sub(vec2(px.x, 0))).rgb).add(lensTex.sample(screenUV.add(vec2(0, px.y))).rgb).add(lensTex.sample(screenUV.sub(vec2(0, px.y))).rgb).mul(0.25);
+      const c = c0.add(c0.sub(nb).mul(0.35)).max(min(c0, nb).mul(0.6)).toVar();
+      c.r.assign(mix(c.r, lensTex.sample(screenUV.add(ca)).r, 0.6)); c.b.assign(mix(c.b, lensTex.sample(screenUV.sub(ca)).b, 0.6));
+      If(uSplit.greaterThan(0.5), () => {
+        const line = portLine(uCam, normalize(worldAt(screenUV, 0.5).sub(uCam))).toVar();
+        const band = exp(line.mul(line).mul(-300000)).toVar();
+        const edge = exp(line.sub(0.0025).mul(line.sub(0.0025)).mul(-1800000));
+        // The lip of water on the lens bends what lies behind it and catches a thin line of light.
+        const lip = lensTex.sample(screenUV.add(vec2(line.mul(6), line.sign().mul(-0.045)).mul(band))).rgb;
+        c.assign(mix(c, lip.mul(0.8), band).add(U.skyColor.add(U.keyColor.mul(0.05)).mul(edge).mul(0.06)));
+      });
+      c.addAssign(glow.rgb);
+      c.mulAssign(float(1).sub(r2.mul(ui.vignette).mul(1.6)));
+      const t = agxToneMapping(c, ui.exposure).toVar();
+      // Gentle contrast and saturation: AgX alone is flat.
+      const l = luminance(t);
+      t.assign(mix(vec3(l).mul(mix(vec3(1), vec3(0.8, 0.98, 1.22), ui.night)), t, mix(float(1.22), 0.68, ui.night)));
+      t.assign(mix(t, t.mul(t).mul(float(3).sub(t.mul(2))), 0.42).max(0));
+      // On an HDR screen the brightest light leaves paper white behind, up to about twice as bright.
+      t.mulAssign(mix(float(1), luminance(c).mul(ui.exposure).mul(0.55).clamp(1, 2.4), ui.headroom.mul(smoothstep(0.6, 0.95, l))));
+      const s = select(t.lessThanEqual(vec3(0.0031308)), t.mul(12.92), pow(t, vec3(1 / 2.4)).mul(1.055).sub(0.055));
+      const g = fract(sin(dot(screenCoordinate.xy.add(uFrame.mul(7.13)), vec2(12.9898, 78.233))).mul(43758.5453)).sub(0.5);
+      return vec4(s.add(g.mul(ui.grain)), 1);
+    })();
+  }
+
+  const sceneMRT = mrt({ output, normal: vec4(normalView.mul(0.5).add(0.5), 1), velocity: vec4(velocityNode, 0, 1) });
+  const size = new Vector2(), vp = new Matrix4(), jm = new Matrix4(), proj = new Matrix4();
+  let frame = 0, w = 0, h = 0, W = 0, H = 0, flip = 0, scale = 0;
+  const flipY = new Matrix4();
+  const black = new Color(0, 0, 0);
+
+  function resize() {
+    renderer.getDrawingBufferSize(size);
+    if (size.x === W && size.y === H && scale === ui.scale) return;
+    if (size.x !== W || size.y !== H) { W = size.x; H = size.y; hist.forEach((r) => r.setSize(W, H)); uSize.value.set(W, H); uReset.value = 1; }
+    scale = ui.scale; w = Math.round(W * scale); h = Math.round(H * scale);
+    main.setSize(w, h); comp.setSize(w, h);
+    mirror.setSize(Math.round(w * tier.mirror), Math.round(h * tier.mirror));
+    vol.setSize(w >> 1, h >> 1);
+    uIn.value.set(w, h);
+  }
+  const skip = { shadow: false, mirror: false, main: false, vol: false, resolve: false, surface: false, taa: false, lens: false };
+  const layerOnly = (...l) => { camera.layers.disableAll(); l.forEach((x) => camera.layers.enable(x)); };
+
+  return {
+    /** Eye depths in a small square around a screen point (0..1), nearest first. Lets the camera focus on what it really sees. */
+    async probe(u = 0.5, v = 0.5) {
+      const n = 32, x = Math.round(Math.min(W - n, Math.max(0, u * W - n / 2))), y = Math.round(Math.min(H - n, Math.max(0, v * H - n / 2)));
+      const px = await renderer.readRenderTargetPixelsAsync(hist[flip], x, y, n, n), d = [];
+      for (let i = 3; i < px.length; i += 4) d.push(DataUtils.fromHalfFloat(px[i]));
+      return d.sort((a, b) => a - b);
+    },
+    ui, targets: { main, mirror, vol, comp }, skip, reset() { uReset.value = 1; },
+    render() {
+      resize();
+      const old = renderer.autoClear;
+      camera.updateMatrixWorld();
+      // Once per frame is enough: nothing moves between the passes.
+      scene.matrixWorldAutoUpdate = false; scene.updateMatrixWorld();
+      proj.copy(camera.projectionMatrix);
+      vp.multiplyMatrices(proj, camera.matrixWorldInverse);
+      if (frame === 0) { U.prevViewProj.value.copy(vp); U.prevCamera.value.copy(camera.position); }
+      U.viewProj.value.copy(vp);
+      const j = HALTON[frame % HALTON.length]; uJit.value.set(j[0] - 0.5, j[1] - 0.5);
+      camera.projectionMatrix.premultiply(jm.makeTranslation((-2 * (j[0] - 0.5)) / w, (2 * (j[1] - 0.5)) / h, 0));
+      camera.projectionMatrixInverse.copy(camera.projectionMatrix).invert();
+      uInvVP.value.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse).invert();
+      uCam.value.copy(camera.position); uFrame.value = frame % 64; near.value = camera.near; far.value = camera.far;
+      const paths = opticalPaths(camera.position);
+      uCamWet.value = paths.camWet ? 1 : 0; uSplit.value = paths.split ? 1 : 0;
+      lights.lamps.forEach((l, i) => { l.shadow.needsUpdate = !skip.shadow && (frame < 3 || frame % 6 === i * 2); });
+      lights.win.shadow.needsUpdate = frame < 3 || frame % 6 === 1;
+      renderer.setClearColor(black, 0);
+
+      // Mirrored contents for total internal reflection.
+      renderer.setMRT(null);
+      renderer.setRenderTarget(mirror);
+      renderer.autoClear = true;
+      let mirrors = paths.mirror;
+      if (paths.camWet) mirrors = mirrors.filter((m) => m.dist !== undefined);
+      if (skip.mirror) mirrors = [];
+      if (!mirrors.length) renderer.clear();
+      mirrors.forEach((p, i) => { culler.prepare(5 + i, p, camera, vp, mirror.height); layerOnly(p.wet ? LAYER.MIRROR : LAYER.DRY); setPath(p, paths.camWet, paths.split); renderer.render(scene, camera); renderer.autoClear = false; });
+
+      renderer.setRenderTarget(main);
+      renderer.setMRT(sceneMRT);
+      renderer.autoClear = true;
+      (skip.main ? [] : paths.main).forEach((p, i) => {
+        culler.prepare(i, p, camera, vp, H);
+        setPath(p, paths.camWet, paths.split);
+        layerOnly(...(p.wet ? [LAYER.WET] : [LAYER.DRY, LAYER.DEFAULT]));
+        renderer.render(scene, camera);
+        renderer.autoClear = false;
+      });
+      renderer.setMRT(null);
+
+      if (!volQuad && lights.lamps.every((l) => l.shadow.map)) buildVol();
+      if (volQuad && !skip.vol) { lights.lamps.forEach((l, i) => uShadowM[i].value.copy(l.shadow.matrix)); renderer.setRenderTarget(vol); renderer.autoClear = false; volQuad.render(renderer); }
+
+      renderer.setRenderTarget(comp);
+      renderer.autoClear = true;
+      if (!skip.resolve) resolveQuad.render(renderer);
+      renderer.autoClear = false;
+      // Water and glass read what is already on screen, so they work from the resolved copy in `main`-sized history.
+      renderer.copyTextureToTexture(comp.texture, opaqueCopy(w, h));
+      layerOnly(LAYER.SURFACE);
+      const shown = paths.main.filter((p) => p.wet && p.mode === 1);
+      const direct = { wet: 0, mode: 0 };
+      for (const p of skip.surface ? [] : paths.camWet ? [direct] : [...shown, direct]) { setPath(p, paths.camWet, paths.split); renderer.render(scene, camera); }
+
+      tHist.value = hist[flip].texture; tTaa.value = hist[1 - flip].texture;
+      renderer.setRenderTarget(hist[1 - flip]);
+      if (!skip.taa) taaQuad.render(renderer);
+      flip = 1 - flip;
+      renderer.setRenderTarget(null);
+      renderer.autoClear = old;
+      camera.layers.enableAll();
+      if (!skip.lens) pipe.render();
+      camera.projectionMatrix.copy(proj);
+      camera.projectionMatrixInverse.copy(proj).invert();
+      U.prevViewProj.value.copy(vp); U.prevCamera.value.copy(camera.position);
+      uReset.value = 0; frame++;
+    },
+  };
+  function opaqueCopy(w, h) {
+    if (!opaqueCopy.rt) { opaqueCopy.rt = new RenderTarget(w, h, { ...opts, depthBuffer: false }); renderer.initRenderTarget?.(opaqueCopy.rt); }
+    if (opaqueCopy.rt.width !== w || opaqueCopy.rt.height !== h) { opaqueCopy.rt.setSize(w, h); renderer.initRenderTarget?.(opaqueCopy.rt); }
+    water.uni.opaque.value = opaqueCopy.rt.texture;
+    return opaqueCopy.rt.texture;
+  }
+}

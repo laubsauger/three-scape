@@ -1,0 +1,20 @@
+// Where does the main thread spend a frame? node scripts/cpuprof.mjs [view] [query]
+import { chromium } from 'playwright-core';
+const b = await chromium.launch({ channel: 'chrome', headless: true, args: ['--enable-unsafe-webgpu', '--use-angle=metal', '--ignore-gpu-blocklist'] });
+const p = await b.newPage({ viewport: { width: 1600, height: 900 } });
+await p.goto(`http://localhost:5199/?shot=1&${process.argv[3] || ''}`);
+await p.waitForFunction(() => window.__dio?.ready, null, { timeout: 60000 });
+await p.evaluate((v) => window.__dio.setView(v), process.argv[2] || 'hero');
+await p.waitForTimeout(2500);
+const c = await p.context().newCDPSession(p);
+await c.send('Profiler.enable'); await c.send('Profiler.start');
+const f0 = await p.evaluate(() => window.__dio.renderer.info.frame);
+await p.waitForTimeout(3000);
+const f1 = await p.evaluate(() => window.__dio.renderer.info.frame);
+const { profile } = await c.send('Profiler.stop');
+const self = new Map(), dt = profile.timeDeltas, ix = new Map(profile.nodes.map((n) => [n.id, n]));
+profile.samples.forEach((s, i) => { const f = ix.get(s).callFrame, k = `${f.functionName || '(anon)'} ${f.url.split('/').pop().split('?')[0]}:${f.lineNumber + 1}`; self.set(k, (self.get(k) || 0) + dt[i]); });
+const frames = await p.evaluate(() => window.__dio.stats());
+console.log(JSON.stringify(frames), 'info frames', f1 - f0);
+for (const [k, t] of [...self].sort((a, b) => b[1] - a[1]).slice(0, 22)) console.log((t / 1000).toFixed(0).padStart(6), 'ms', k);
+await b.close();

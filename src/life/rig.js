@@ -1,0 +1,147 @@
+// GPU rig shared by all animals. The CPU writes a few vec4s per animal into one storage buffer (this frame and last
+// frame); every species has its own vertex pose function that reads them, so an animal costs no matrices or bones.
+import { InstancedBufferGeometry, InstancedBufferAttribute, Mesh, StorageBufferAttribute, BufferAttribute } from 'three/webgpu';
+import { Fn, vec3, vec4, float, storage, uint, normalLocal, varyingProperty, cross, attribute, struct } from 'three/tsl';
+import { MeshoptSimplifier } from 'meshoptimizer';
+import { tankMaterial } from '../core/material.js';
+import { LAYER } from '../config.js';
+import { addPlatelets } from './guanine.js';
+
+export const STRIDE = 6, MAX = 640; // vec4s per animal, animals (food and tiny life included)
+/** A coarse index over the same vertices, for schools far away and for reflections. */
+function shortIndex(g, ratio) {
+  const p = g.attributes.position, b = g.attributes.fbase || g.attributes.base, pos = new Float32Array(p.count * 3), body = g.attributes.aux && b;
+  for (let i = 0; i < p.count; i++) for (let k = 0; k < 3; k++) pos[i * 3 + k] = p.array[i * 3 + k] + (b && (g.attributes.fbase || (body && g.userData.limbs)) ? b.array[i * b.itemSize + k] : 0);
+  const idx = new Uint32Array(g.index.array), want = Math.floor((idx.length * ratio) / 3) * 3;
+  const [out] = MeshoptSimplifier.simplify(idx, pos, 3, want, 0.03, ['Permissive']);
+  return new BufferAttribute(p.count > 65535 ? out : new Uint16Array(out), 1);
+}
+
+await MeshoptSimplifier.ready;
+export function createRig(world) {
+  const data = new Float32Array(MAX * STRIDE * 4 * 2);
+  const attr = new StorageBufferAttribute(data, 4);
+  const buf = storage(attr, 'vec4', MAX * STRIDE * 2).toReadOnly();
+  const half = MAX * STRIDE * 4;
+  let used = 0; const lods = [];
+  const rig = {
+    data, tris: () => lods.reduce((n, l) => n + l.near.instanceCount * l.full + l.far.instanceCount * l.short, 0),
+    fullTris: () => lods.reduce((n, l) => n + l.count * l.full, 0),
+    alloc(n) { const b = used; used += n; if (used > MAX) throw new Error('life rig is full'); return b; },
+    /** Copies this frame's state to "previous" before the brains write the new one. */
+    begin() { data.copyWithin(half, 0, half); },
+    end(camera) {
+      attr.needsUpdate = true; 
+      const c = camera.position, zoom = 1 / Math.tan((camera.fov * Math.PI) / 360);
+      for (const l of lods) { // whoever is large on screen gets the full mesh
+        let n = 0, f = 0; const N = l.near.attributes.who.array, F = l.far.attributes.who.array;
+        for (let i = 0; i < l.count; i++) { const o = (l.base + i) * STRIDE * 4, s = data[o + 3]; if (!s) continue; const d = Math.hypot(data[o] - c.x, data[o + 1] - c.y, data[o + 2] - c.z); if ((s * zoom) / d > 0.24) N[n++] = i; else F[f++] = i; }
+        l.near.instanceCount = n; l.far.instanceCount = f; l.near.attributes.who.needsUpdate = l.far.attributes.who.needsUpdate = true;
+        l.nearMesh.visible = n > 0 && !l.hidden; l.farMesh.visible = f > 0 && !l.hidden; l.allMesh.visible = !l.hidden;
+      }
+    },
+    settle() { data.copyWithin(half, 0, half); attr.needsUpdate = true;  },
+    state: (base, prev = false) => (k) => buf.element(uint(attribute('who', 'float').add(0.5)).add(uint(base)).mul(STRIDE).add(k + (prev ? MAX * STRIDE : 0))),
+    /**
+     * One instanced draw. pose(state) returns { p, n, t } in world space (nodes); surface() returns tankMaterial options,
+     * plus `alpha` (float node) for real blending.
+     */
+    draw({ name, geometry, base, count, pose, surface, where = 'wet', mirror = true, shadow = true, order = 0 }) {
+      const short = geometry.index.count > 900 ? shortIndex(geometry, 0.3) : geometry.index;
+      const make = (index) => {
+        const g = new InstancedBufferGeometry(); g.index = index;
+        for (const k in geometry.attributes) g.setAttribute(k, geometry.attributes[k]);
+        g.setAttribute('who', new InstancedBufferAttribute(Float32Array.from({ length: count }, (_, i) => i), 1)); g.instanceCount = count; return g;
+      };
+      const T = varyingProperty('vec3', 'lifeT');
+      const position = Fn(() => {
+        const r = pose(rig.state(base));
+        normalLocal.assign(r.n);
+        T.assign(r.t || vec3(1, 0, 0));
+        return r.p;
+      })();
+      const prevWorld = Fn(() => pose(rig.state(base, true)).p)();
+      const o = surface(T);
+      const m = tankMaterial({ name, position, prevWorld, ...o });
+      if (o.plates) addPlatelets(m, ...o.plates);
+      if (o.alpha) { m.transparent = true; m.depthWrite = !!o.depthWrite; m.outputNode = vec4(m.outputNode.xyz, o.alpha); }
+      const put = (index, tag, opts, mat = m) => { const mesh = new Mesh(make(index), mat); mesh.name = name + tag; mesh.renderOrder = order; world.place(mesh, where, opts); return mesh; };
+      const nearMesh = put(geometry.index, '', { mirror: false, shadow: false }), farMesh = put(short, ' far', { mirror: false, shadow: false }), allMesh = put(short, ' reflected', { mirror, shadow });
+      allMesh.layers.disable(LAYER.WET); allMesh.layers.disable(LAYER.DRY);
+      const l = { near: nearMesh.geometry, far: farMesh.geometry, nearMesh, farMesh, allMesh, base, count, full: geometry.index.count / 3, short: short.count / 3, hidden: false };
+      lods.push(l); return l;
+    },
+  };
+  return rig;
+}
+
+export const rot = (q, v) => v.add(cross(q.xyz, cross(q.xyz, v).add(v.mul(q.w))).mul(2));
+
+/** Collects vertices and triangles; every attribute is given per vertex as an array. */
+export class Geo {
+  constructor(spec) { this.spec = spec; this.d = Object.fromEntries(Object.keys(spec).map((k) => [k, []])); this.idx = []; this.n = 0; }
+  v(o) { for (const k in this.spec) { const a = o[k]; for (let i = 0; i < this.spec[k]; i++) this.d[k].push(a ? a[i] || 0 : 0); } return this.n++; }
+  tri(a, b, c) { this.idx.push(a, b, c); }
+  /** Grid of (nu+1) x (nv+1) vertices. */
+  grid(nu, nv, f) {
+    const s = this.n;
+    for (let i = 0; i <= nu; i++) for (let j = 0; j <= nv; j++) this.v(f(i / nu, j / nv, i, j));
+    for (let i = 0; i < nu; i++) for (let j = 0; j < nv; j++) {
+      const a = s + i * (nv + 1) + j, b = a + nv + 1;
+      this.idx.push(a, b, a + 1, b, b + 1, a + 1);
+    }
+  }
+  /** Tube along points with radii; extra(v, k) adds attributes, v runs 0..1 along it. */
+  tube(pts, radii, sides, extra, flat = 1) {
+    const s = this.n, m = pts.length;
+    let ref = [0.13, 0.31, 0.94];
+    for (let i = 0; i < m; i++) {
+      const a = pts[Math.max(0, i - 1)], b = pts[Math.min(m - 1, i + 1)];
+      const t = norm(sub(b, a)); let x = norm(cr(t, ref)); const y = cr(t, x); ref = cr(x, t).map((q) => q); // carries the frame along
+      for (let j = 0; j <= sides; j++) {
+        const w = (j / sides) * Math.PI * 2, c = Math.cos(w), q = Math.sin(w) * flat;
+        const n = [0, 1, 2].map((k) => x[k] * c + y[k] * q);
+        this.v({ position: [0, 1, 2].map((k) => pts[i][k] + n[k] * radii[i]), normal: norm(n), ...extra(i / (m - 1), i) });
+      }
+    }
+    for (let i = 0; i < m - 1; i++) for (let j = 0; j < sides; j++) { const a = s + i * (sides + 1) + j, b = a + sides + 1; this.idx.push(a, b, a + 1, b, b + 1, a + 1); }
+  }
+  ball(c, r, nu, nv, extra) { // r: number or [x,y,z]
+    const R = Array.isArray(r) ? r : [r, r, r];
+    this.grid(nu, nv, (u, v) => {
+      const a = u * Math.PI * 2, b = v * Math.PI, n = [Math.cos(a) * Math.sin(b), Math.cos(b), Math.sin(a) * Math.sin(b)];
+      return { position: [0, 1, 2].map((k) => c[k] + n[k] * R[k]), normal: norm([0, 1, 2].map((k) => n[k] / R[k])), ...extra(n) };
+    });
+  }
+  build() {
+    const g = new InstancedBufferGeometry();
+    for (const k in this.spec) g.setAttribute(k, new BufferAttribute(new Float32Array(this.d[k]), this.spec[k]));
+    g.setIndex(new BufferAttribute(this.n > 65535 ? new Uint32Array(this.idx) : new Uint16Array(this.idx), 1));
+    return g;
+  }
+}
+export const sub = (a, b) => [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
+export const add = (a, b) => [a[0] + b[0], a[1] + b[1], a[2] + b[2]];
+export const cr = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+export const norm = (a) => { const l = Math.hypot(...a) || 1; return [a[0] / l, a[1] / l, a[2] / l]; };
+export const mixp = (a, b, t) => a.map((x, i) => x + (b[i] - x) * t);
+export const sstep = (a, b, x) => { const t = Math.max(0, Math.min(1, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
+/** Monotone cubic through (xs, ys). */
+export function curve(xs, ys) {
+  const n = xs.length, d = [], m = [];
+  for (let i = 0; i < n - 1; i++) d.push((ys[i + 1] - ys[i]) / (xs[i + 1] - xs[i]));
+  for (let i = 0; i < n; i++) m.push(i === 0 ? d[0] : i === n - 1 ? d[n - 2] : d[i - 1] * d[i] <= 0 ? 0 : (2 * d[i - 1] * d[i]) / (d[i - 1] + d[i]));
+  return (x) => {
+    if (x <= xs[0]) return ys[0]; if (x >= xs[n - 1]) return ys[n - 1];
+    let i = 0; while (x > xs[i + 1]) i++;
+    const h = xs[i + 1] - xs[i], t = (x - xs[i]) / h, t2 = t * t, t3 = t2 * t;
+    return (2 * t3 - 3 * t2 + 1) * ys[i] + (t3 - 2 * t2 + t) * h * m[i] + (3 * t2 - 2 * t3) * ys[i + 1] + (t3 - t2) * h * m[i + 1];
+  };
+}
+
+/** Runs a shading function once and hands back several values: multi({ c: 'vec3', r: 'float' }, () => ({ c, r })). */
+export function multi(types, f) {
+  const S = struct(types), keys = Object.keys(types);
+  const v = Fn(() => { const o = f(); return S(...keys.map((k) => o[k])); })().toVar();
+  return Object.fromEntries(keys.map((k) => [k, v.get(k)]));
+}

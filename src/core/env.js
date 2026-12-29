@@ -1,0 +1,32 @@
+// Shared uniforms: the single source of truth for time, light and flow. Everything animated or lit reads from here.
+import { uniform as uni, renderGroup } from 'three/tsl';
+import { Vector3, Color, Matrix4 } from 'three/webgpu';
+
+const uniform = (v) => uni(v).setGroup(renderGroup);
+
+export const U = {
+  time: uniform(0), // simulation seconds
+  dt: uniform(0.016),
+  frame: uniform(0),
+  // Key light: the LED array above the tank. Direction points from the light towards the scene.
+  keyDir: uniform(new Vector3(0.1, -1, -0.12).normalize()),
+  keyColor: uniform(new Color(1, 1, 1)),
+  // Soft window light, low and from the left.
+  winDir: uniform(new Vector3(0.75, -0.45, -0.35).normalize()),
+  winColor: uniform(new Color(0, 0, 0)),
+  // Diffuse light coming down from the open top, and the faint light from the room.
+  skyColor: uniform(new Color(0.3, 0.33, 0.36)),
+  roomColor: uniform(new Color(0.02, 0.022, 0.026)),
+  // Water medium, per unit (10 cm).
+  absorb: uniform(new Vector3(0.0165, 0.0075, 0.0125)),
+  scatter: uniform(0.0013),
+  fogColor: uniform(new Color(0.16, 0.36, 0.34)),
+  godray: uniform(2.2),
+  mist: uniform(0.0002), // light caught by the humid air under the lamps
+  caustic: uniform(1.8),
+  halo: uniform(1), // soft glow in the void behind the tank
+  flow: uniform(1), // global current strength
+  viewProj: uniform(new Matrix4()),
+  prevViewProj: uniform(new Matrix4()),
+  prevCamera: uniform(new Vector3()),
+};

@@ -1,0 +1,221 @@
+// Camera rig: hands-on orbit and flight, plus a director that keeps finding something worth watching.
+import { Vector3 } from 'three/webgpu';
+import { HALF, WATER_Y, TANK } from '../config.js';
+
+const ease = (t) => t * t * t * (t * (t * 6 - 15) + 10);
+const fovOf = (mm) => (2 * Math.atan(10.125 / mm) * 180) / Math.PI;
+
+export function createRig({ camera, canvas, world, layout, frame, veil }) {
+  const pos = new Vector3(), tgt = new Vector3(), wantP = new Vector3(), wantT = new Vector3();
+  let mm = 50, wantMm = 50, focus = 40, wantFocus = 40, mode = 'still', smooth = 6, t = 0, shot = null, lastShot = '', fading = 0, idle = 0;
+  const keys = new Set();
+  const v = new Vector3(), right = new Vector3(), up = new Vector3(), fwd = new Vector3();
+  const inTank = (p) => Math.abs(p.x) < HALF.x && Math.abs(p.z) < HALF.z && p.y < TANK.h && p.y > 0;
+
+  const load = (n) => { const s = layout.views[n] || layout.views.hero; return { p: new Vector3(...s.p).divideScalar(10), t: new Vector3(...s.t).divideScalar(10), mm: s.mm, f: s.f / 10 }; };
+  const jump = (s) => { pos.copy(s.p); wantP.copy(s.p); tgt.copy(s.t); wantT.copy(s.t); mm = wantMm = s.mm; focus = wantFocus = s.f ?? s.p.distanceTo(s.t); frame.reset(); api.onCut?.(); };
+  // One curtain for every cut: a newer cut or a hand on the camera cancels the older one.
+  let timer = 0;
+  const curtain = (wait, fn) => { clearTimeout(timer); veil(true); fading = 1; timer = setTimeout(() => { fading = 0; fn(); veil(false); }, wait); };
+  const cancel = () => { if (fading) { clearTimeout(timer); veil(false); fading = 0; } };
+
+  // Walk along the line of sight until something solid is met.
+  function pickFocus() {
+    fwd.copy(wantT).sub(wantP).normalize();
+    let d = 0.4;
+    for (let i = 0; i < 90; i++) {
+      v.copy(wantP).addScaledVector(fwd, d);
+      if (inTank(v)) {
+        const s = Math.min(world.solid(v.x, v.y, v.z), v.y - world.ground.bed(v.x, v.z));
+        if (s < 0.06) return d;
+        d += Math.max(0.08, s * 0.8);
+      } else d += 0.4;
+      if (d > 90) break;
+    }
+    return wantP.distanceTo(wantT);
+  }
+  function aperture() {
+    // Thin lens at about f/22 on a 24 mm high sensor, in pixels. World units are 10 cm.
+    const hpx = canvas.height;
+    frame.ui.aperture.value = ((mm * mm) / (22 * Math.max(20, focus * 100 - mm))) / 24 * hpx * 0.5;
+    frame.ui.maxBlur.value = Math.min(frame.ui.aperture.value, hpx / 75);
+  }
+  // Read the picture itself: this sees leaves and animals, and distances as the water bends them.
+  // Under water a photographer focuses on the animal that fills most of the middle of the frame.
+  let star = null;
+  function subject() {
+    if (!inTank(pos) || pos.y > WATER_Y) return null;
+    let best = 0.035, pick = null;
+    for (const a of world.life?.agents ?? []) {
+      v.set(a.x, a.y, a.z); const d = v.distanceTo(pos); v.project(camera);
+      if (v.z > 1 || Math.abs(v.x) > 0.6 || Math.abs(v.y) > 0.8 || d < 0.5) continue;
+      const size = (a.len / d) * (1 - 0.6 * Math.hypot(v.x, v.y)) * (a === star?.a ? 1.6 : 1);
+      if (size > best) { best = size; pick = { a, d, u: v.x * 0.5 + 0.5, v: 0.5 - v.y * 0.5 }; }
+    }
+    return (star = pick);
+  }
+  let probing = false;
+  function autofocus(dt) {
+    if ((idle += dt) < 0.15 || probing) return;
+    idle = 0; probing = true;
+    const s = subject();
+    (s ? frame.probe(s.u, s.v) : frame.probe()).then((d) => {
+      const aim = s?.d ?? (shot?.follow && pos.distanceTo(tgt) * 0.88), near = d[Math.floor(d.length * 0.3)];
+      const f = aim ? d.reduce((a, b) => (Math.abs(b - aim) < Math.abs(a - aim) ? b : a), near) : near;
+      // Nothing but the void in the middle: keep what we had.
+      if (f < 90) wantFocus = f;
+    }).catch(() => {}).finally(() => { probing = false; });
+  }
+  function keepClear(p) {
+    p.y = Math.max(p.y, Math.abs(p.x) < HALF.x + 3 && Math.abs(p.z) < HALF.z + 3 ? 0.15 : -0.25);
+    if (!inTank(p)) return;
+    const g = world.ground, floor = () => { p.y = Math.max(p.y, 0.28 + (g.isLand(p.x, p.z) ? Math.max(g.bed(p.x, p.z), g.land(p.x, p.z)) : g.bed(p.x, p.z))); };
+    floor();
+    for (let i = 0; i < 4; i++) {
+      const d = world.solid(p.x, p.y, p.z);
+      if (d > 0.3) break;
+      const e = 0.05;
+      v.set(world.solid(p.x + e, p.y, p.z) - world.solid(p.x - e, p.y, p.z), world.solid(p.x, p.y + e, p.z) - world.solid(p.x, p.y - e, p.z), world.solid(p.x, p.y, p.z + e) - world.solid(p.x, p.y, p.z - e)).normalize();
+      p.addScaledVector(v, 0.31 - d);
+      floor();
+    }
+  }
+
+  // ---- director ----
+  const orbit = (s, deg, dolly) => {
+    const a = (deg * Math.PI) / 180, o = s.p.clone().sub(s.t);
+    return s.t.clone().add(new Vector3(o.x * Math.cos(a) + o.z * Math.sin(a), o.y, -o.x * Math.sin(a) + o.z * Math.cos(a)).multiplyScalar(dolly));
+  };
+  function nextShot() {
+    const hot = world.life?.interesting?.();
+    const roll = Math.random();
+    let s;
+    if (hot && roll < 0.42 && lastShot !== 'animal') {
+      const h = new Vector3().copy(hot.position), side = Math.random() < 0.5 ? -1 : 1;
+      const p = new Vector3(h.x + side * (1.5 + Math.random() * 4), Math.min(10, Math.max(1.4, h.y + 0.6 + Math.random())), HALF.z + 7 + Math.random() * 5);
+      s = { name: 'animal', a: p, b: p.clone().add(new Vector3(-side * 1.6, 0.2, -0.8)), ta: h, tb: h.clone(), follow: hot, mm: 95, dur: 26 + Math.random() * 12 };
+    } else {
+      const names = ['hero', 'hero', 'crossing', 'high', 'left', 'macro', 'inside', 'split', 'arch'].filter((n) => n !== lastShot);
+      const n = names[Math.floor(Math.random() * names.length)];
+      if (n === 'arch') s = { name: n, a: new Vector3(6.4, 2.1, 3.4), b: new Vector3(2.6, 1.9, 1.6), ta: new Vector3(1.6, 2.1, -1.5), tb: new Vector3(2, 2.6, -4.2), mm: 24, dur: 44 };
+      else {
+        const k = load(n), sgn = Math.random() < 0.5 ? -1 : 1;
+        const close = n === 'inside' || n === 'split';
+        const w = n === 'hero' ? 17 : n === 'high' ? 14 : close ? 5 : 7;
+        s = { name: n, a: orbit(k, -w * sgn, 1.03), b: orbit(k, w * sgn, 0.95), ta: k.t, tb: k.t, mm: k.mm, dur: n === 'hero' ? 80 : close ? 40 : 52 };
+      }
+    }
+    lastShot = s.name; shot = s; t = 0;
+    keepClear(s.a); keepClear(s.b);
+    jump({ p: s.a.clone(), t: s.ta.clone(), mm: s.mm });
+    wantFocus = focus = s.follow ? pos.distanceTo(tgt) : pickFocus();
+  }
+  function direct(dt) {
+    if (!shot) nextShot();
+    t += dt;
+    const u = Math.min(1, t / shot.dur), e = u * 0.6 + ease(u) * 0.4;
+    wantP.lerpVectors(shot.a, shot.b, e);
+    if (shot.follow?.position) wantT.lerp(v.copy(shot.follow.position), 1 - Math.exp(-dt * 1.2)); else wantT.lerpVectors(shot.ta, shot.tb, e);
+    wantMm = shot.mm;
+    if (u >= 1 && !fading) curtain(1100, nextShot);
+  }
+
+  // ---- input ----
+  let drag = null;
+  const pointers = new Map();
+  let pinch = 0;
+  const takeOver = () => { if (mode === 'drift') { api.setMode('still'); } cancel(); idle = 0; };
+  const turn = (dx, dy) => {
+    v.copy(wantP).sub(wantT);
+    const r = v.length();
+    let th = Math.atan2(v.x, v.z) - dx * 0.0045, ph = Math.acos(Math.min(1, Math.max(-1, v.y / r))) - dy * 0.0045;
+    ph = Math.min(Math.PI - 0.25, Math.max(0.12, ph));
+    if (inTank(wantP)) { // inside the tank the eye turns instead of the world
+      const f = wantT.clone().sub(wantP), l = f.length();
+      let a = Math.atan2(f.x, f.z) + dx * 0.003, b = Math.asin(f.y / l) + dy * 0.003;
+      b = Math.min(1.4, Math.max(-1.4, b));
+      wantT.set(wantP.x + Math.sin(a) * Math.cos(b) * l, wantP.y + Math.sin(b) * l, wantP.z + Math.cos(a) * Math.cos(b) * l);
+    } else wantP.set(wantT.x + r * Math.sin(ph) * Math.sin(th), wantT.y + r * Math.cos(ph), wantT.z + r * Math.sin(ph) * Math.cos(th));
+  };
+  const basis = () => { fwd.copy(wantT).sub(wantP).normalize(); right.crossVectors(fwd, v.set(0, 1, 0)).normalize(); up.crossVectors(right, fwd); };
+  const pan = (dx, dy) => { basis(); const k = (wantP.distanceTo(wantT) * 0.9) / innerHeight / (wantMm / 27); v.copy(right).multiplyScalar(-dx * k).addScaledVector(up, dy * k); wantP.add(v); wantT.add(v); };
+  const dolly = (k) => {
+    const d = wantP.distanceTo(wantT);
+    basis();
+    // Close to the target the camera carries the target along, so you can dive in and keep going.
+    const step = d * (1 - k);
+    wantP.addScaledVector(fwd, step);
+    if (d - step < 2) wantT.copy(wantP).addScaledVector(fwd, 2);
+    if (wantP.length() > 95) wantP.setLength(95);
+  };
+  canvas.addEventListener('pointerdown', (e) => { canvas.setPointerCapture(e.pointerId); pointers.set(e.pointerId, [e.clientX, e.clientY]); drag = { pan: e.button === 2 || e.shiftKey, moved: 0 }; pinch = 0; });
+  canvas.addEventListener('pointermove', (e) => {
+    const p = pointers.get(e.pointerId);
+    if (!p) return;
+    const dx = e.clientX - p[0], dy = e.clientY - p[1];
+    pointers.set(e.pointerId, [e.clientX, e.clientY]);
+    drag.moved += Math.abs(dx) + Math.abs(dy);
+    if (drag.moved < 4) return;
+    takeOver(); smooth = 9;
+    if (pointers.size === 2) {
+      const [a, b] = [...pointers.values()], d = Math.hypot(a[0] - b[0], a[1] - b[1]);
+      if (pinch) dolly(pinch / d); pinch = d; pan(dx / 2, dy / 2);
+    } else if (drag.pan) pan(dx, dy); else turn(dx, dy);
+  });
+  const endPointer = (e) => { pointers.delete(e.pointerId); if (drag && drag.moved < 4 && e.type === 'pointerup') api.onTap?.(e); };
+  canvas.addEventListener('pointerup', endPointer); canvas.addEventListener('pointercancel', endPointer);
+  canvas.addEventListener('contextmenu', (e) => e.preventDefault());
+  canvas.addEventListener('wheel', (e) => { e.preventDefault(); takeOver(); smooth = 6; dolly(Math.exp(Math.max(-80, Math.min(80, e.deltaY)) * 0.0022)); }, { passive: false });
+  addEventListener('keydown', (e) => { if (!e.metaKey && !e.ctrlKey && !e.target.closest?.('input')) keys.add(e.code); });
+  addEventListener('keyup', (e) => keys.delete(e.code)); addEventListener('blur', () => keys.clear());
+
+  const api = {
+    onTap: null, onMode: null, onCut: null,
+    blink(fn) { if (!fading) curtain(700, fn); },
+    get mode() { return mode; }, target: tgt,
+    setMode(m) { if (m === mode) return; mode = m; shot = null; cancel(); if (m === 'drift') curtain(700, nextShot); api.onMode?.(m); },
+    /** Glide to a named view; cut when asked or when the way would lead through things. */
+    view(name, cut = false) {
+      const s = load(name);
+      if (mode === 'drift') api.setMode('still');
+      cancel();
+      if (cut) { jump(s); return; }
+      let far = inTank(s.p) !== inTank(pos);
+      for (let i = 1; i < 24 && !far; i++) { v.lerpVectors(pos, s.p, i / 24); far = inTank(v) !== inTank(pos) || (inTank(v) && world.solid(v.x, v.y, v.z) < 0.15); }
+      if (far) { curtain(450, () => jump(s)); return; }
+      wantP.copy(s.p); wantT.copy(s.t); wantMm = s.mm; wantFocus = s.f; smooth = 1.6;
+    },
+    lens(x) { wantMm = x; },
+    /** For stills: focus without moving. */
+    settle(dt) { autofocus(dt); focus = wantFocus; frame.ui.focus.value = focus; aperture(); },
+    update(dt) {
+      if (mode === 'drift' && (keys.has('KeyW') || keys.has('KeyA') || keys.has('KeyS') || keys.has('KeyD') || keys.has('KeyQ') || keys.has('KeyE'))) takeOver();
+      if (mode === 'drift') { if (!fading || shot) direct(dt); } else {
+        const f = (keys.has('KeyW') ? 1 : 0) - (keys.has('KeyS') ? 1 : 0), s = (keys.has('KeyD') ? 1 : 0) - (keys.has('KeyA') ? 1 : 0), h = (keys.has('KeyE') ? 1 : 0) - (keys.has('KeyQ') ? 1 : 0);
+        if (f || s || h) {
+          cancel();
+          basis(); smooth = 5;
+          const sp = (inTank(wantP) ? 2.2 : 9) * dt;
+          v.copy(fwd).multiplyScalar(f * sp).addScaledVector(right, s * sp); v.y += h * sp;
+          wantP.add(v); wantT.add(v);
+        }
+        right.copy(wantP); keepClear(wantP); wantT.add(right.subVectors(wantP, right));
+      }
+      const k = 1 - Math.exp(-dt * (mode === 'drift' ? 4 : smooth));
+      pos.lerp(wantP, k); tgt.lerp(wantT, k); mm += (wantMm - mm) * k;
+      autofocus(dt);
+      focus += (wantFocus - focus) * (1 - Math.exp(-dt * 2.5));
+      camera.position.copy(pos);
+      // Idle breath: a hand-held millimetre, not a wobble.
+      camera.fov = fovOf(mm) * (camera.aspect < 1.5 ? Math.min(2.2, 1.5 / camera.aspect) : 1);
+      // Tall screens: past a point a wider lens only distorts, so step back instead.
+      const back = 1.5 / camera.aspect / 2.2;
+      if (back > 1 && !inTank(pos)) camera.position.sub(tgt).multiplyScalar(back).add(tgt);
+      camera.lookAt(tgt); camera.updateProjectionMatrix();
+      frame.ui.focus.value = focus;
+      aperture();
+    },
+  };
+  api.view('hero', true);
+  return api;
+}
