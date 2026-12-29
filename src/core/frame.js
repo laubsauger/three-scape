@@ -10,11 +10,11 @@ import {
 import { ao } from 'three/addons/tsl/display/GTAONode.js';
 import { bloom } from 'three/addons/tsl/display/BloomNode.js';
 import { haltonSequence } from 'three/addons/math/Halton.js';
-import { HALF, IOR, WATER_Y, LAYER, LAMPS, TABLE_Y } from '../config.js';
+import { TANK, HALF, IOR, WATER_Y, LAYER, LAMPS, TABLE_Y } from '../config.js';
 import { lensBlur } from './lens.js';
 import { U } from './env.js';
 import { opticalPaths, setPath, waterEntry, velocityNode, portLine, path } from './optics.js';
-import { transmit, lampAt, lampPos } from './medium.js';
+import { causticTexture, transmit, lampAt, lampPos } from './medium.js';
 
 const HALTON = haltonSequence(2, 3, 32);
 const quad = (name, node, extra) => {
@@ -54,6 +54,7 @@ export function createFrame({ renderer, scene, camera, tier, water, lights, cull
 
   // ---- light shafts: march the real refracted ray through the water, and the humid air above it, gathering lamp light that is not in shadow ----
   let volQuad = null;
+  const uSoft = uniform(4.5), uLow = uniform(1.03), uHigh = uniform(1.45);
   const uShadowM = LAMPS.x.map(() => uniform(new Matrix4()));
   const buildVol = () => {
     const shadowTex = lights.lamps.map((l) => texture(l.shadow.map.depthTexture));
@@ -62,13 +63,13 @@ export function createFrame({ renderer, scene, camera, tier, water, lights, cull
       const lit = shadowTex[i].sample(vec2(s.x, s.y.oneMinus())).compare(s.z.sub(0.0003));
       return lampAt[i](p).mul(lit).mul(smoothstep(0.5, 0.36, r)).mul(step(0, c.w));
     };
-    // The slow swell of the surface gathers the light into a few broad beams that wander and fade. They are laid out where the
-    // light enters the water, so they fan out from the lamp, and between them the water stays clear.
+    // Beams stand where the surface gathers the light: the same caustics that lie on the ground, seen from so far that only the
+    // broad patches remain. They are looked up where the light enters the water, so they fan out from the lamp.
     const swell = (i, p) => {
-      const l = normalize(p.sub(vec3(lampPos[i]))).xz.div(1.333), T = U.time;
+      const l = normalize(p.sub(vec3(lampPos[i]))).xz.div(1.333);
       const s = p.xz.sub(l.div(l.dot(l).oneMinus().sqrt()).mul(float(WATER_Y).sub(p.y).max(0))).toVar();
-      const g = sin(s.x.mul(2.3).add(T.mul(0.13)).add(sin(s.y.mul(1.1).sub(T.mul(0.08))).mul(1.5))).mul(0.6).add(sin(s.x.mul(1.13).sub(T.mul(0.07)).add(s.y.mul(0.9)).add(i * 2)).mul(0.4));
-      return smoothstep(0.05, 0.95, g).mul(uBeam).add(0.35);
+      const uv = s.div(vec2(TANK.w, TANK.d)).add(0.5).clamp(0.01, 0.99), g = causticTexture.sample(vec2(uv.x, uv.y.mul(0.5).add(0.5))).level(uSoft).g;
+      return smoothstep(uLow, uHigh, g).mul(uBeam).add(0.26);
     };
     // Mostly forward scattering: beams glow when you look towards a lamp.
     const phase = (i, p, rd) => { const c = dot(rd, normalize(vec3(lampPos[i]).sub(p))); return float(0.55).add(c.mul(c).mul(0.35)).add(pow(c.max(0), 6).mul(0.8)); };
@@ -182,7 +183,7 @@ export function createFrame({ renderer, scene, camera, tier, water, lights, cull
   const fromY = Fn(([c]) => vec3(c.x.add(c.y).sub(c.z), c.x.add(c.z), c.x.sub(c.y).sub(c.z)));
   const squash = (c) => c.div(luminance(c).add(1));
   const unsquash = (c) => c.div(float(1).sub(luminance(c)).max(0.002));
-  const uSlip = uniform(1), uGo = uniform(8), uC = uniform(0.075), uK = uniform(-0.65), uS = uniform(0.35), uBeam = uniform(6), uThin = uniform(1); // how much slip between neighbours still counts as one movement, in pixels
+  const uSlip = uniform(1), uGo = uniform(8), uC = uniform(0.075), uK = uniform(-0.65), uS = uniform(0.35), uBeam = uniform(3.2), uThin = uniform(1); // how much slip between neighbours still counts as one movement, in pixels
   const taaQuad = quad('taa', Fn(() => {
     const px = vec2(1).div(uIn);
     const eyeZ = (z) => near.mul(far).div(far.sub(far.sub(near).mul(z)));
@@ -330,7 +331,7 @@ export function createFrame({ renderer, scene, camera, tier, water, lights, cull
       for (let i = 3; i < px.length; i += 4) d.push(DataUtils.fromHalfFloat(px[i]));
       return d.sort((a, b) => a - b);
     },
-    tune: { slip: uSlip, go: uGo, c: uC, k: uK, s: uS, beam: uBeam, thin: uThin }, ui, targets: { main, mirror, vol, comp }, skip, reset() { uReset.value = 1; },
+    tune: { slip: uSlip, go: uGo, c: uC, k: uK, s: uS, beam: uBeam, thin: uThin, soft: uSoft, low: uLow, high: uHigh }, ui, targets: { main, mirror, vol, comp }, skip, reset() { uReset.value = 1; },
     render() {
       resize();
       const old = renderer.autoClear;

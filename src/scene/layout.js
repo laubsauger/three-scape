@@ -15,9 +15,9 @@ export default {
   // x, z, half width
   path: [[42, 45, 34], [36, 25, 24], [22, 8, 15], [16, -6, 10], [20, -20, 6.5], [25, -32, 4], [28, -43, 2.5]],
   // A second bay of the same sand behind the root, with a narrow neck to the path.
-  clearing: [[17, 28, 6], [4, 24, 5], [-8, 21, 7.5], [-15, 13, 10], [-20, 3, 10], [-21, -9, 9]],
+  clearing: [[17, 28, 6], [4, 24, 6.5], [-8, 19, 9.5], [-17, 14, 11], [-24, 6, 8.5], [-26, 0, 6]],
   // A leaning slab on two stones above that bay, open towards the front: x, z of its middle and where it looks (degrees), and how far the bay lifts towards it.
-  cave: { p: [-21, -5], yaw: 14, rise: 3.4 },
+  cave: { p: [-26, 1.8], yaw: 20, rise: 2.2 },
   // centre, size, yaw/pitch/roll in degrees
   rocks: [
     { id: 'R1', p: [-62, 42, -16], s: [46, 62, 30], r: [20, -6, -12] },
@@ -37,11 +37,11 @@ export default {
     { id: 'R15', p: [44, 11, -39], s: [8, 8, 6], r: [-20, 0, -12] },
     { id: 'R16', p: [0, 7, 4], s: [13, 9, 11], r: [35, 0, -10] },
     // The cave: roof, high side, low side, back, and the flat stone in its mouth.
-    { id: 'C1', p: [-20.5, 22.4, -7.5], s: [30, 6, 18], r: [20, -13, -15] },
-    { id: 'C2', p: [-32.5, 15.4, -1.5], s: [9, 17, 13], r: [30, 0, -8] },
-    { id: 'C3', p: [-8.8, 13, -5.5], s: [11, 14, 13], r: [-10, 0, -12] },
-    { id: 'C4', p: [-23.5, 15, -18.5], s: [29, 20, 9], r: [14, 0, -12] },
-    { id: 'C5', p: [-17.8, 9.4, 2.6], s: [8, 2.6, 6], r: [35, 3, -2] },
+    { id: 'C1', p: [-25.4, 14.7, 2.9], s: [18.5, 3.6, 14.5], r: [26, 3, -12] },
+    { id: 'C2', p: [-32.3, 10.8, 4.9], s: [6, 8.6, 12], r: [50, 0, -8] },
+    { id: 'C3', p: [-18.5, 10.3, -0.5], s: [7.5, 9.6, 12], r: [-12, 0, -12] },
+    { id: 'C4', p: [-27.9, 11.8, -4.7], s: [17.5, 10.6, 5.5], r: [16, 0, -12] },
+    { id: 'C5', p: [-18.2, 6.7, 11.1], s: [6.4, 2.2, 4.8], r: [35, 3, -6] },
     // The rear of the bank, seen from behind: two long ledges, a stacked edge towards the water, a corner stone, the short side.
     { id: 'B1', p: [-97, 55, -37], s: [44, 15, 14], r: [3, 0, -12] },
     { id: 'B2', p: [-61, 44, -37], s: [52, 20, 14], r: [-4, 0, -12] },

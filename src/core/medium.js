@@ -1,6 +1,6 @@
 // The water as a participating medium, plus every light term that depends on where a point sits in the tank.
 import { Vector3, Texture, Data3DTexture, RGBAFormat, HalfFloatType, LinearFilter, ClampToEdgeWrapping, DataUtils } from 'three/webgpu';
-import { Fn, If, min, vec2, vec3, float, texture, texture3D, positionWorld, smoothstep, max, mix, exp, select, normalWorld, step, sin, cos, luminance } from 'three/tsl';
+import { Fn, If, min, vec2, vec3, vec4, float, texture, texture3D, positionWorld, smoothstep, max, mix, exp, select, normalWorld, step, sin, cos } from 'three/tsl';
 import { TANK, HALF, WATER_Y, LAMPS, FILTER } from '../config.js';
 import { U } from './env.js';
 import { vApparent, waterEntry } from './optics.js';
@@ -71,17 +71,23 @@ export const ambientAt = Fn(([p, n]) => {
   const inScatter = U.fogColor.mul(U.skyColor).mul(step(0.001, d)).mul(v.a.mul(0.5).add(0.12)).mul(0.35);
   // Taken a little way out along the normal, so a face picks up the colour of what it looks at.
   const lamp = U.keyColor.mul(sampleLampBounce(p.add(n.mul(0.4)))).mul(U.gi).mul(0.6 / Math.PI);
-  return sky.add(bounce).add(lamp).add(inScatter).add(U.roomColor.mul(float(1).sub(up.mul(0.4))));
+  // The room lights what stands close behind a pane and faces it, so the tank can be looked at from every side.
+  const pane = n.x.abs().mul(exp(p.x.mul(n.x.sign()).sub(HALF.x).div(2.5))).add(n.z.abs().mul(exp(p.z.mul(n.z.sign()).sub(HALF.z).div(2.5))));
+  return sky.add(bounce).add(lamp).add(inScatter).add(U.roomColor.mul(float(1).sub(up.mul(0.4)).add(pane.mul(24))));
 }).setLayout({ name: 'ambientAt', type: 'vec3', inputs: [{ name: 'p', type: 'vec3' }, { name: 'n', type: 'vec3' }] });
 
-/** What an empty mirror shows: open water, of the same quiet tone in the glass and under the surface, so that no coloured wedges stand behind the plants. */
-export const openWater = () => { const c = U.fogColor.mul(U.skyColor.add(U.keyColor.mul(0.05))); return mix(vec3(luminance(c)), c, 0.8).mul(0.15); };
-/** Light scattered towards the eye along a stretch of water, without the shafts (those come from the volumetric pass). */
+/** Light scattered towards the eye along a stretch of water that ends at p, without the shafts (those come from the volumetric pass).
+ *  It gathers with the way, green and blue sooner than red, so far things turn paler and cooler. */
 export const inscatter = Fn(([p, len]) => {
   const d = depthBelow(p);
-  const src = U.fogColor.mul(U.skyColor.add(U.keyColor.mul(0.1))).mul(transmit(d.mul(0.8)));
-  return src.mul(float(1).sub(exp(len.mul(U.scatter).negate())));
+  const src = mix(U.fogColor, vec3(0.28), 0.25).mul(U.skyColor.add(U.keyColor.mul(0.1))).mul(transmit(d.mul(0.8)));
+  return src.mul(vec3(1).sub(exp(vec3(0.0022, 0.0032, 0.0036).mul(len).negate())));
 }).setLayout({ name: 'inscatter', type: 'vec3', inputs: [{ name: 'p', type: 'vec3' }, { name: 'len', type: 'float' }] });
+/** What a mirror shows where nothing stands in it: the water up to the next wall, along R from the point p that lies `len` from the eye. w: that way. */
+export const openWater = Fn(([p, R, len]) => {
+  const s = min(p, vec3(HALF.x, WATER_Y, HALF.z).sub(0.001)).add(R.mul(0.002)), on = waterEntry(s, R).w.max(0);
+  return vec4(inscatter(s.add(R.mul(on)), len.add(on)), on);
+});
 /** Applies the water between the eye and this fragment. */
 export const throughWater = Fn(([rgb]) => {
   const len = select(positionWorld.y.lessThan(WATER_Y + 0.004), vApparent.w, 0);

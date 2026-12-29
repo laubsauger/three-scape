@@ -20,6 +20,7 @@ export const path = {
   mirror: g(new Vector4(0, 1, 0, WATER_Y)),
   wet: g(1), // 1 draws the part below the waterline, 0 the part above it
   camWet: g(0),
+  air: g(1), // 1 when the path leaves the lens in air, 0 when it leaves it in water
   split: g(0), // 1 while the lens itself straddles the waterline
 };
 
@@ -84,13 +85,19 @@ export const waterEntry = Fn(([C, dir]) => {
   return vec4(t0, min(t1.x, min(t1.y, t1.z)));
 }).setLayout({ name: 'waterEntry', type: 'vec4', inputs: [{ name: 'C', type: 'vec3' }, { name: 'dir', type: 'vec3' }] });
 
-/** With the lens half under water: is this line of sight below the waterline drawn across the port glass? */
+/** Near the surface the eye sits behind a small glass dome of this radius. A line of sight starts in air or in water by where it leaves
+ *  the dome, so the waterline runs over the lens and slides out of the picture before the eye is a dome's radius away from the surface. */
 export const PORT = 0.34;
+/** The surface where it touches the dome, seen from an eye h above it: flat for an eye right on the line. The drawn surface takes the same shape there (water.js). */
+export const portWave = (p, h) => p.x.mul(5).add(p.y.mul(3)).add(U.time.mul(1.9)).sin().mul(0.012).add(p.x.mul(11).sub(p.y.mul(7)).add(U.time.mul(2.7)).sin().mul(0.005)).mul(h.abs().mul(10).min(1));
+/** Height of a line of sight above the water where it leaves the dome. */
 export const portLine = Fn(([C, dir]) => {
   const p = C.add(dir.mul(PORT)).toVar();
-  const wave = p.x.mul(5).add(p.z.mul(3)).add(U.time.mul(1.9)).sin().mul(0.012).add(p.x.mul(11).sub(p.z.mul(7)).add(U.time.mul(2.7)).sin().mul(0.005));
-  return p.y.sub(WATER_Y).sub(wave);
+  return p.y.sub(WATER_Y).sub(portWave(p.xz, C.y.sub(WATER_Y)));
 }).setLayout({ name: 'portLine', type: 'float', inputs: [{ name: 'C', type: 'vec3' }, { name: 'dir', type: 'vec3' }] });
+
+/** From under water: does this line of sight leave through the open surface, not beside it through a pane? */
+const throughTop = (C, dir) => { const X = C.add(dir.mul(length(vApparent.xyz.sub(C)).sub(vApparent.w))); return abs(X.x).lessThan(HALF.x).and(abs(X.z).lessThan(HALF.z)); };
 
 // Keeps a fragment only on the pixels whose line of sight really takes the optical path being rendered.
 export const pathMask = Fn(() => {
@@ -101,9 +108,9 @@ export const pathMask = Fn(() => {
   const C = cameraPosition;
   const A = vApparent.xyz;
   const dir = normalize(A.sub(C)).toVar();
-  const split = path.split.greaterThan(0.5);
-  If(split, () => { keep.assign(keep.and(portLine(C, dir).lessThan(0).equal(wet))); });
-  If(path.camWet.lessThan(0.5).and(split.not()), () => {
+  const air = path.air.greaterThan(0.5);
+  If(path.split.greaterThan(0.5), () => { keep.assign(keep.and(portLine(C, dir).greaterThan(0).equal(air))); });
+  If(air, () => {
     const e = waterEntry(C, dir).toVar();
     const tEnter = max(e.x, max(e.y, e.z)).toVar();
     const hits = tEnter.lessThan(e.w).and(tEnter.greaterThan(0));
@@ -117,7 +124,7 @@ export const pathMask = Fn(() => {
       const top = hits.and(e.y.greaterThanEqual(tEnter.sub(1e-3))).and(C.y.greaterThan(WATER_Y));
       keep.assign(keep.and(select(path.mirrorOn.greaterThan(0.5), top, hits.and(tEnter.lessThan(length(A.sub(C)))).not())));
     });
-  });
+  }).ElseIf(wet.not(), () => { keep.assign(keep.and(throughTop(C, dir))); });
   If(path.mirrorOn.greaterThan(0.5).and(wet), () => {
     // The unfolded ray must cross the mirroring wall inside that wall, not beside it.
     const m = path.mirror;
@@ -135,11 +142,12 @@ export const pathMask = Fn(() => {
   return keep;
 });
 
-/** For things outside the tank: never show through the water block, whose own passes own those pixels. */
+/** For things outside the tank (draw them with `refractedClip`): never through the water block, whose own passes own those pixels, and from under water only through the surface. */
 export const outsideMask = Fn(() => {
-  const d = positionWorld.sub(cameraPosition), l = length(d), e = waterEntry(cameraPosition, d.div(l));
-  const t = max(e.x, max(e.y, e.z));
-  return path.camWet.lessThan(0.5).and(t.greaterThan(0).and(t.lessThan(e.w)).and(t.lessThan(l)).not());
+  const C = cameraPosition, d = vApparent.xyz.sub(C), l = length(d), dir = d.div(l).toVar(), e = waterEntry(C, dir);
+  const t = max(e.x, max(e.y, e.z)), air = path.air.greaterThan(0.5);
+  const side = path.split.lessThan(0.5).or(portLine(C, dir).greaterThan(0).equal(air));
+  return side.and(select(air, t.greaterThan(0).and(t.lessThan(e.w)).and(t.lessThan(l)).not(), positionWorld.y.greaterThan(WATER_Y).and(throughTop(C, dir))));
 });
 
 // ---- JS side: which optical paths does this camera need? ----
@@ -151,16 +159,17 @@ const FACES = [
 export const inWater = (c) => Math.abs(c.x) < HALF.x && Math.abs(c.z) < HALF.z && c.y < WATER_Y && c.y > 0;
 
 export function opticalPaths(c) {
-  const split = Math.abs(c.x) < HALF.x && Math.abs(c.z) < HALF.z && Math.abs(c.y - WATER_Y) < 0.36;
+  // Close to the surface both worlds are drawn, each with all it can see, and every pixel picks its side of the waterline.
+  const split = Math.abs(c.x) < HALF.x && Math.abs(c.z) < HALF.z && Math.abs(c.y - WATER_Y) < 0.36, up = c.y > WATER_Y;
   const list = { main: [], mirror: [], camWet: inWater(c) || split, split };
   const side = (f) => c.dot(f.n) - f.d;
   const v4 = (f) => new Vector4(f.n.x, f.n.y, f.n.z, f.d);
   if (list.camWet) {
     list.main.push({ wet: 1, mode: 0 });
-    list.main.push(split ? { wet: 0, mode: 0 } : { wet: 0, mode: 1, plane: new Vector4(0, -1, 0, -WATER_Y), nCam: IOR, nObj: 1 });
-    for (const f of FACES) if (!split || f.n.y === 0) list.mirror.push({ wet: 1, mode: 0, mirror: v4(f), dist: -side(f) });
-    // The dry half of a split view looks along the surface, which mirrors the land.
-    if (split && c.y > WATER_Y) list.mirror.push({ wet: 0, mode: 0, mirror: v4(FACES[4]), dist: -1 });
+    if (split) list.main.push({ wet: 0, mode: 0 });
+    // The surface as seen from the eye's own side: what lies beyond it, and what it mirrors.
+    list.main.push(split && up ? { wet: 1, mode: 1, plane: v4(FACES[4]), nCam: 1, nObj: IOR } : { wet: 0, mode: 1, plane: new Vector4(0, -1, 0, -WATER_Y), nCam: IOR, nObj: 1 });
+    for (const f of FACES) list.mirror.push({ wet: split && up && f.n.y ? 0 : 1, mode: 0, mirror: v4(f), dist: -side(f) });
   } else {
     const entry = FACES.filter((f) => side(f) >= 0);
     for (const f of entry) list.main.push({ wet: 1, mode: 1, plane: v4(f), nCam: 1, nObj: IOR });
@@ -189,4 +198,5 @@ export function setPath(p, camWet, split = false) {
   if (p.mirror) path.mirror.value.copy(p.mirror);
   path.wet.value = p.wet;
   path.camWet.value = camWet ? 1 : 0;
+  path.air.value = (p.mode ? p.nCam === 1 : !p.wet) ? 1 : 0;
 }

@@ -1,12 +1,12 @@
 // Rimless tank: reflections on the outer panes, total internal reflection on the inner ones, polished green edges.
 import { Mesh, PlaneGeometry, BoxGeometry, NodeMaterial, MeshPhysicalNodeMaterial, Group, DoubleSide, CustomBlending, AddEquation, OneFactor, SrcAlphaFactor, NoBlending } from 'three/webgpu';
-import { Fn, vec2, vec3, vec4, float, positionWorld, cameraPosition, normalize, dot, reflect, screenUV, max, abs, length, select, mix, bool, smoothstep, texture } from 'three/tsl';
+import { Fn, vec2, vec3, vec4, float, positionWorld, cameraPosition, normalize, dot, reflect, screenUV, max, abs, length, select, mix, smoothstep } from 'three/tsl';
 import { TANK, HALF, WATER_Y, IOR, LAYER, LAMPS } from '../config.js';
-import { path, vApparent, refractedClip, waterEntry, portLine } from './optics.js';
-import { openWater } from './medium.js';
+import { path, vApparent, refractedClip, waterEntry, portLine, outsideMask } from './optics.js';
+import { openWater, inscatter, transmit } from './medium.js';
 import { U } from './env.js';
 
-export function createGlass({ env, fresnel, mirrorTex }) {
+export function createGlass({ env, fresnel, mirrorTex, beams }) {
   const group = new Group();
   const g = TANK.glass;
   const panes = [
@@ -20,12 +20,14 @@ export function createGlass({ env, fresnel, mirrorTex }) {
     const m = new NodeMaterial();
     Object.assign(m, { name: 'glass outer', side: DoubleSide, transparent: true, depthWrite: false, blending: CustomBlending, blendEquation: AddEquation, blendSrc: OneFactor, blendDst: SrcAlphaFactor });
     m.fragmentNode = Fn(() => {
-      path.mode.greaterThan(0.5).or(path.camWet.greaterThan(0.5).and(path.split.lessThan(0.5))).or(path.split.greaterThan(0.5).and(positionWorld.y.lessThan(WATER_Y))).discard();
-      const V = normalize(positionWorld.sub(cameraPosition));
+      path.mode.greaterThan(0.5).or(path.camWet.greaterThan(0.5).and(path.split.lessThan(0.5))).discard();
+      const V = normalize(positionWorld.sub(cameraPosition)).toVar();
+      path.split.greaterThan(0.5).and(portLine(cameraPosition, V).lessThan(0)).discard();
       const Nf = select(dot(V, q.n).greaterThan(0), q.n.negate(), q.n);
       const c = dot(V, Nf).negate().max(0.001);
-      const F = fresnel(c, float(1), float(1.52)).mul(1.7).min(1);
-      // From inside the tank the near panes mirror the scape, not the room, so the room's window fades there.
+      // Two surfaces mirror about 8 of 100 in air, less in front of water. At flat angles it stops short of a full mirror, so that the scape always shows.
+      const F0 = fresnel(c, float(1), float(1.52)).mul(1.4), F = F0.div(F0.add(1));
+      // From inside the tank the near panes mirror the scape, not the room.
       const inside = abs(cameraPosition.x).lessThan(HALF.x).and(abs(cameraPosition.z).lessThan(HALF.z)).and(cameraPosition.y.lessThan(TANK.h));
       const refl = env(reflect(V, Nf), float(0.02)).mul(select(inside, 0.02, 1));
       return vec4(refl.mul(F), float(1).sub(F).mul(mix(0.93, 0.985, c)));
@@ -48,17 +50,18 @@ export function createGlass({ env, fresnel, mirrorTex }) {
       const e = waterEntry(C, dir).toVar();
       const tEnter = max(e.x, max(e.y, e.z)).toVar();
       const nAxis = abs(path.plane.xyz);
-      const facing = dot(q.n, path.plane.xyz).abs().lessThan(0.5);
+      const facing = dot(q.n, path.plane.xyz).lessThan(0.5);
       select(wetCam, path.split.lessThan(0.5).or(portLine(C, dir).lessThan(0)), through.and(facing).and(dot(e.xyz, nAxis).greaterThanEqual(tEnter.sub(1e-3))).and(tEnter.lessThan(e.w))).not().discard();
       const X = C.add(dir.mul(dist.sub(vApparent.w)));
       const V = normalize(positionWorld.sub(select(through, X, C)));
       const c = dot(V, q.n).toVar();
       c.lessThan(0.001).discard();
-      const F = fresnel(c, float(IOR), float(1));
-      const mir = mirrorTex.sample(screenUV).level(0);
-      const len = select(through, vApparent.w, dist);
-      const fill = openWater();
-      return vec4(mix(fill, mir.rgb, mir.a).mul(F).mul(0.96), float(1).sub(F));
+      const F = fresnel(c, float(IOR), float(1)).toVar();
+      const mir = mirrorTex.sample(screenUV).level(0), len = select(through, vApparent.w, dist).toVar();
+      // The mirrored contents bring the water of their whole way with them. What shows through the pane still needs the water up to it.
+      const empty = openWater(positionWorld, reflect(V, q.n), len).toVar();
+      const image = empty.xyz.mul(float(1).sub(mir.a)).add(mir.rgb).add(beams(dir, dist, mir.a, empty.w));
+      return vec4(image.mul(F).add(inscatter(positionWorld, len).mul(float(1).sub(F))), float(1).sub(F).mul(dot(transmit(len), vec3(0.3, 0.55, 0.15))));
     })();
     const inner = new Mesh(new PlaneGeometry(q.w, WATER_Y, 24, 12), im);
     inner.position.set(q.p[0], WATER_Y / 2, q.p[2]); inner.rotation.set(...q.r);
@@ -67,12 +70,12 @@ export function createGlass({ env, fresnel, mirrorTex }) {
   }
   // Polished rim and the bonded corners.
   const edge = new MeshPhysicalNodeMaterial({ roughness: 0.12, metalness: 0 });
-  edge.name = 'glass edge';
-  edge.colorNode = vec3(0.02, 0.07, 0.055);
+  edge.name = 'glass edge'; edge.vertexNode = refractedClip; edge.maskNode = outsideMask();
+  edge.colorNode = vec3(0.022, 0.045, 0.038);
   // The rim pipes lamp light: bright under each lamp, fading down the corners.
   const lampBand = positionWorld.x.mul(Math.PI * 2 / LAMPS.x[2]).cos().mul(0.5).add(0.5);
   const edgeLight = lampBand.mul(lampBand).mul(0.17).add(0.05).mul(smoothstep(-2, TANK.h, positionWorld.y).mul(0.8).add(0.2));
-  edge.emissiveNode = vec3(0.09, 0.22, 0.19).mul(U.skyColor.add(U.keyColor.mul(0.12))).mul(edgeLight);
+  edge.emissiveNode = vec3(0.05, 0.085, 0.075).mul(U.skyColor.add(U.keyColor.mul(0.12))).mul(edgeLight);
   const bar = (w, h, d, x, y, z) => { const b = new Mesh(new BoxGeometry(w, h, d), edge); b.position.set(x, y, z); group.add(b); };
   const X = HALF.x + g / 2, Z = HALF.z + g / 2, T = 0.032;
   bar(TANK.w + 2 * g, T, g, 0, TANK.h, Z); bar(TANK.w + 2 * g, T, g, 0, TANK.h, -Z);

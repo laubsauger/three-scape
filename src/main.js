@@ -76,8 +76,8 @@ function stage(name, share = 0) {
 const world = await buildWorld({ renderer, scene, layout, tier, lights, water, env }, (n) => stage(n));
 world.touch = createTouch(renderer);
 const frame = createFrame({ renderer, scene, camera, tier, water, lights, culler: world.culler });
-water.uni.mirror.value = frame.targets.mirror.texture;
-scene.add(createGlass({ env, fresnel: water.fresnel, mirrorTex: water.uni.mirror }));
+water.uni.mirror.value = frame.targets.mirror.texture; water.uni.depth.value = frame.targets.main.depthTexture; water.uni.shafts.value = frame.targets.vol.texture; water.uni.mirrorDepth.value = frame.targets.mirror.depthTexture;
+scene.add(createGlass({ env, fresnel: water.fresnel, mirrorTex: water.uni.mirror, beams: water.beams }));
 
 frame.ui.headroom.value = hdr ? 1 : 0;
 const rig = createRig({ camera, canvas, world, layout, frame, veil: (on) => veil.classList.toggle('on', on) });

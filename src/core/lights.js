@@ -3,7 +3,7 @@ import {
   DirectionalLight, SpotLight, Group, Mesh, BoxGeometry, SphereGeometry, PlaneGeometry, CylinderGeometry, MeshStandardNodeMaterial, MeshBasicNodeMaterial,
   Scene, PMREMGenerator, BackSide, Color, Vector3,
 } from 'three/webgpu';
-import { vec3, float, positionWorld, positionLocal, uniform, mix, smoothstep, abs, uv, fract, length, vec2, color } from 'three/tsl';
+import { Fn, vec3, float, positionWorld, positionLocal, uniform, mix, smoothstep, uv, fract, floor, length, min, dot, sin, step, select, hash } from 'three/tsl';
 import { LAMPS, LAYER } from '../config.js';
 import { U } from './env.js';
 import { lampAt, lampPos, windowAt } from './medium.js';
@@ -61,21 +61,36 @@ export function createLights(renderer, tier) {
   // Every light must see all layers, or passes that draw a single layer would lose it.
   for (const l of [...lamps, win, group]) l.layers.enableAll();
 
-  // Room for reflections: black studio, lamp strips, one tall soft window.
+  // Room for reflections: a dim living room worked out per direction, seen from the middle of the tank. Everything in it is broad and
+  // soft, because it only ever shows as a faint picture on the glass: two shaded lamps, shelves, and daylight behind curtains.
+  const uGlow = uniform(new Color()), uDay = uniform(new Color());
+  const roomAt = Fn(([d]) => {
+    const H = vec3(46, 15, 40), c = vec3(0, -6, 0), s = select(d.greaterThanEqual(0), vec3(1), vec3(-1)), t = H.mul(s).sub(c).div(s.mul(d.abs().max(1e-4))).toVar();
+    const k = min(t.x, min(t.y, t.z)).toVar(), q = c.add(d.mul(k)).toVar(), onX = step(t.x, k), onY = step(t.y, k), onZ = float(1).sub(onX).sub(onY).max(0);
+    const near = (x, y, z, r2) => { const v = q.sub(vec3(x, y, z)); return float(1).div(dot(v, v).div(r2).add(1)); };
+    // Shelves along two walls: boards, and backs of books of many widths in quiet colours.
+    const u = mix(q.x, q.z, onX), row = q.y.div(4.6), cell = floor(u.div(1.7)).add(floor(row).mul(37)), tone = hash(cell.add(500)), tall = hash(cell.add(900)).mul(0.35).add(0.55), up = fract(row);
+    const books = smoothstep(tall, tall.sub(0.12), up).mul(smoothstep(0.02, 0.14, up)).mul(tone.mul(0.7).add(0.3));
+    const shelf = onX.mul(step(d.x, 0)).mul(smoothstep(20, 10, q.z.add(8).abs())).add(onZ.mul(step(0, d.z)).mul(smoothstep(17, 9, q.x.add(14).abs()))).mul(smoothstep(8, 5, q.y));
+    const wall = mix(vec3(0.46, 0.42, 0.37), vec3(0.2, 0.15, 0.11), onY.mul(step(d.y, 0))).mul(sin(q.x.mul(0.13).add(q.y.mul(0.09))).mul(sin(q.z.mul(0.11).add(1))).mul(0.18).add(0.9));
+    const skin = mix(wall, mix(vec3(0.34, 0.2, 0.12), vec3(0.2, 0.24, 0.2), hash(cell.add(77))).mul(books).add(0.02), shelf);
+    const lamp = near(-35, -5, 30, 90).add(near(32, -6, -33, 70).mul(0.6)).add(near(26, -5, 37, 50).mul(0.35));
+    const day = near(46, 2, 13, 330).mul(0.5).add(near(12, 2, 40, 260).mul(0.3)).add(0.05);
+    // The curtains let the light through in soft folds.
+    const pane = (along, m, w) => smoothstep(w, w * 0.25, along.sub(m).abs()).mul(smoothstep(11, 2, q.y.sub(1.5).abs())).mul(sin(along.mul(1.9).add(sin(along.mul(0.7)))).mul(0.16).add(0.84));
+    const curtain = pane(q.z, 13, 10).mul(onX).mul(step(0, d.x)).add(pane(q.x, 12, 9).mul(0.7).mul(onZ).mul(step(0, d.z)));
+    const shade = near(-35, -4, 30, 5).pow(2).add(near(32, -5, -33, 4).pow(2).mul(0.7));
+    return skin.mul(uGlow.mul(lamp).add(uDay.mul(day))).add(uGlow.mul(shade).mul(0.8)).add(uDay.mul(curtain).mul(0.22)).add(U.roomColor.mul(0.35));
+  });
   const room = new Scene();
   const rm = new MeshBasicNodeMaterial({ side: BackSide });
-  const up = positionLocal.normalize().y;
-  rm.colorNode = U.roomColor.mul(smoothstep(-1, 1, up).mul(1.2).add(0.25));
+  rm.colorNode = roomAt(positionLocal.normalize());
   room.add(new Mesh(new SphereGeometry(60, 32, 16), rm));
   const lm = new MeshBasicNodeMaterial(); lm.colorNode = U.keyColor.mul(3.2);
   // Behind each lamp its light washes over the dark ceiling, so reflections fade out instead of ending at an edge.
   const wash = new MeshBasicNodeMaterial({ side: BackSide, transparent: true, depthWrite: false }); wash.colorNode = U.keyColor; wash.opacityNode = smoothstep(0.5, 0, length(uv().sub(0.5))).pow(2).mul(0.16);
   { const m = new Mesh(new PlaneGeometry(58, 34).rotateX(-Math.PI / 2), wash); m.position.set(0, LAMPS.y + 1, LAMPS.z); room.add(m); }
   for (const x of LAMPS.x) { const m = new Mesh(new BoxGeometry(6, 0.1, 0.7), lm); m.position.set(x, LAMPS.y - 5, LAMPS.z); room.add(m); }
-  const wm = new MeshBasicNodeMaterial(); wm.colorNode = U.winColor.mul(0.9).add(U.skyColor.mul(0.05));
-  for (const [dx, dy] of [[-1, 0.5], [1, 0.5], [-1, -0.5], [1, -0.5]]) {
-    const m = new Mesh(new BoxGeometry(0.2, 8.4, 6.4), wm); m.position.set(33, 9 + dy * 9, 6 + dx * 3.5); room.add(m);
-  }
   const pmrem = new PMREMGenerator(renderer);
   const envRT = pmrem.fromScene(room, 0.01, 0.1, 200);
   let lastEnv = -99, exposure = 1, hour = 13, warmth = 0, level = 1;
@@ -113,6 +128,9 @@ export function createLights(renderer, tier) {
       balance.multiplyScalar(1 / (0.2126 * balance.r * k.r + 0.7152 * balance.g * k.g + 0.0722 * balance.b * k.b));
       // The eye has adapted to the lamps, so the dark room is judged by the same balance and stays neutral, never blue.
       U.roomColor.value.setRGB(0.017 / balance.r, 0.021 / balance.g, 0.02 / balance.b).multiplyScalar(0.12 + 0.88 * r[5]);
+      // The lamps of the room burn brighter towards evening. Both are set against the exposure, so the room stays equally dim at any hour.
+      uGlow.value.copy(kelvin(2600, c)).multiplyScalar((1.1 - 0.6 * Math.min(1, r[1] + r[3])) * 0.8 / exposure);
+      uDay.value.copy(kelvin(r[4], c)).multiplyScalar(r[3] * 3 / exposure);
       U.keyDir.value.set(-0.05, -1, -0.12).normalize();
       const e = Math.sin(Math.PI * Math.min(1, Math.max(0, (hour - 5.5) / 14.5)));
       // Morning sun rakes along the tank, evening sun comes round to the front.
