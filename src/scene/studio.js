@@ -9,7 +9,7 @@ import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.j
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { HALF, TANK, WATER_Y, LAYER, LAMPS, TABLE_Y } from '../config.js';
 import { U } from '../core/env.js';
-import { outsideMask } from '../core/optics.js';
+import { outsideMask, refractedClip } from '../core/optics.js';
 import { bake } from '../core/bake.js';
 import { tfbm, tworley } from '../core/noise.js';
 
@@ -29,18 +29,18 @@ const voidGlow = Fn(() => {
 });
 
 function solidMaterial(renderer) {
-  // Honed basalt: fine crystals, soft clouds, a few open pores. rg slope, b tone, a depth of the pore.
+  // Honed basalt: soft clouds, a breath of crystal, hardly a pore. rg slope, b tone, a depth of the pore.
   const height = Fn(([q]) => {
-    const w = tworley(q.mul(44), 44).toVar(), pore = smoothstep(0.34, 0.1, w.x).mul(step(0.965, w.z));
-    return vec2(tfbm(q.mul(20), 20).mul(0.5).add(tfbm(q.mul(90), 90).mul(0.5)).sub(pore.mul(0.4)), pore);
+    const w = tworley(q.mul(74), 74).toVar(), pore = smoothstep(0.26, 0.06, w.x).mul(step(0.988, w.z));
+    return vec2(tfbm(q.mul(14), 14).mul(0.62).add(tfbm(q.mul(110), 110).mul(0.3)).sub(pore.mul(0.3)), pore);
   });
-  const stone = bake(renderer, 1024, Fn(() => {
-    const q = uv(), e = 1 / 1024, h = height(q).toVar();
-    return vec4(height(q.add(vec2(e, 0))).x.sub(h.x).mul(-1.6).add(0.5), height(q.add(vec2(0, e))).x.sub(h.x).mul(-1.6).add(0.5), tfbm(q.mul(5), 5).mul(0.55).add(tfbm(q.mul(120), 120).mul(0.45)), h.y);
+  const stone = bake(renderer, 2048, Fn(() => {
+    const q = uv(), e = 1 / 2048, h = height(q).toVar();
+    return vec4(height(q.add(vec2(e, 0))).x.sub(h.x).mul(-1.6).add(0.5), height(q.add(vec2(0, e))).x.sub(h.x).mul(-1.6).add(0.5), tfbm(q.mul(4), 4).mul(0.6).add(tfbm(q.mul(19), 19).mul(0.3)).add(tfbm(q.mul(170), 170).mul(0.1)), h.y);
   })(), { name: 'basalt' });
 
   const m = new MeshPhysicalNodeMaterial(); m.name = 'studio solid';
-  m.maskNode = outsideMask(); m.maskShadowNode = bool(true);
+  m.vertexNode = refractedClip; m.maskNode = outsideMask(); m.maskShadowNode = bool(true);
   const look = attribute('look', 'vec4'), kind = look.w, is = (k) => step(abs(kind.sub(k)), 0.5), p = positionWorld;
   // Wires keep about a pixel of width and lose light instead.
   const axis = attribute('axis', 'vec3'), away = length(cameraPosition.sub(vec3(axis.x, positionLocal.y, axis.y)));
@@ -50,8 +50,11 @@ function solidMaterial(renderer) {
 
   const N = normalize(normalWorldGeometry).toVar(), V = normalize(p.sub(cameraPosition)).toVar(), a = abs(N);
   const T = select(a.x.greaterThan(max(a.y, a.z)), vec3(0, 0, 1), vec3(1, 0, 0)), B = select(a.y.greaterThan(max(a.x, a.z)), vec3(0, 0, 1), vec3(0, 1, 0));
-  const s = texture(stone, uv().div(4.3)).toVar(), broad = texture(stone, uv().div(23).add(0.31)).z;
-  const n = normalize(N.add(T.mul(s.x.sub(0.5)).add(B.mul(s.y.sub(0.5))).mul(look.z.mul(2)))).toVar();
+  // Two cuts of the stone at odd angles and sizes, laid into each other along broad clouds: nothing comes back at a regular step.
+  const cut = (deg, size, o) => { const c = Math.cos((deg * Math.PI) / 180), k = Math.sin((deg * Math.PI) / 180); return texture(stone, vec2(uv().x.mul(c).sub(uv().y.mul(k)), uv().x.mul(k).add(uv().y.mul(c))).div(size).add(o)).toVar(); };
+  const broad = cut(-23, 31, 0.31).z.mul(0.6).add(cut(61, 13.7, 0.12).z.mul(0.4)).toVar(), s1 = cut(17, 6.1, 0), s2 = cut(-52, 4.3, 0.57), near = cut(8, 1.3, 0.2), pick = smoothstep(0.42, 0.58, broad).toVar();
+  const s = vec4(mix(s1, s2, pick).mul(0.7).add(near.mul(0.3)).xyz, mix(s1.w, s2.w, pick)).toVar();
+  const n = normalize(N.add(T.mul(s.x.sub(0.5)).add(B.mul(s.y.sub(0.5))).mul(look.z.mul(0.8)))).toVar();
   m.normalNode = normalize(cameraViewMatrix.transformDirection(n));
   // Where the light cannot reach: around the glass, and where the stone meets the floor.
   const gap = (x, z) => length(max(abs(p.xz).sub(vec2(x, z)), 0));
@@ -60,7 +63,7 @@ function solidMaterial(renderer) {
     .mul(float(1).sub(exp(gap(BOARD.x, BOARD.z).mul(-3)).mul(0.8).mul(floor)))
     .mul(mix(1, smoothstep(FLOOR_Y - 0.1, FLOOR_Y + 1.6, p.y).mul(0.75).add(0.25), look.z.mul(floor.oneMinus()))).toVar();
   const far = smoothstep(33, 13, length(p.xz.div(vec2(1.3, 1)))), fade = mix(float(1), far, floor).toVar();
-  const tone = mix(float(1), s.z.sub(0.5).mul(1.5).add(broad.sub(0.5).mul(2.4)).add(1).max(0.25).mul(s.w.mul(-0.6).add(1)), look.z);
+  const tone = mix(float(1), s.z.sub(0.5).mul(1.1).add(broad.sub(0.5).mul(1.7)).add(1).max(0.25).mul(s.w.mul(-0.6).add(1)), look.z);
   const albedo = vec3(1, 0.985, 0.96).mul(look.x).mul(tone).toVar();
   m.colorNode = albedo.mul(mix(contact.mul(0.8).add(0.2), contact, floor)).mul(fade).mul(thin);
   m.roughnessNode = look.y.add(s.z.sub(0.5).mul(0.3).add(s.w.mul(0.3)).mul(look.z)).clamp(0.08, 1); m.metalnessNode = float(0);
@@ -119,7 +122,7 @@ function buildFixture(solid) {
     const f = new PlaneGeometry(l, w).rotateX(Math.PI / 2).translate(x, y, z), k = new Float32Array(f.attributes.position.count).fill(LAMPS.power[i]);
     f.setAttribute('power', new BufferAttribute(k, 1)); faces.push(f);
   });
-  const shine = new MeshBasicNodeMaterial(); shine.name = 'studio light'; shine.side = DoubleSide; shine.maskNode = outsideMask();
+  const shine = new MeshBasicNodeMaterial(); shine.name = 'studio light'; shine.side = DoubleSide; shine.vertexNode = refractedClip; shine.maskNode = outsideMask();
   // An opal cover over a row of emitters: even along the bar, a little warmer and weaker towards the edges and at a flat angle.
   const q = uv().sub(0.5).abs().mul(vec2(l, w)), rimD = vec2(l / 2, w / 2).sub(q), soft = smoothstep(0, 0.16, rimD.x.min(rimD.y)), c = positionWorld.sub(cameraPosition).normalize().y.abs();
   shine.colorNode = U.keyColor.mul(attribute('power', 'float')).mul(mix(vec3(1, 0.94, 0.84), vec3(1), soft)).mul(soft.mul(0.6).add(0.4)).mul(c.mul(0.55).add(0.45)).mul(1.5);
@@ -134,7 +137,7 @@ function buildStand(solid) {
   const y0 = TABLE_Y - 0.02, y1 = -0.2, stand = new Group();
   // Always there: a black board, a foam mat and the bottom pane, whose polished edge carries green light sideways.
   const foot = mesh([
-    box(BOARD.x * 2, y1 - y0, BOARD.z * 2, 0, (y0 + y1) / 2, 0, 0.03, [0.009, 0.5, 0, KIND.plain]), box(TANK.w + 0.34, 0.05, TANK.d + 0.34, 0, y1 + 0.02, 0, 0.02, [0.006, 1, 0, KIND.plain]),
+    box(BOARD.x * 2, y1 - y0, BOARD.z * 2, 0, (y0 + y1) / 2, 0, 0.03, [0.009, 0.45, 0.14, KIND.plain]), box(TANK.w + 0.34, 0.05, TANK.d + 0.34, 0, y1 + 0.02, 0, 0.02, [0.006, 1, 0, KIND.plain]),
     box(TANK.w + 0.3, 0.15, TANK.d + 0.3, 0, -0.083, 0, 0.015, [0.010, 0.14, 0, KIND.pane]),
   ]);
   stand.add(mesh([piece(new PlaneGeometry(92, 76).rotateX(-Math.PI / 2).translate(0, FLOOR_Y, 0), [0.007, 0.3, 0.45, KIND.floor])]));

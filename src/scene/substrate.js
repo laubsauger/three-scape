@@ -1,7 +1,7 @@
 // Bed, land terrace and the layered cross-section behind the glass. Grains are a baked tile marched with parallax
 // occlusion; real instanced stones sit on the path, along its edge and behind the front pane.
 import { BufferGeometry, BufferAttribute, DataTexture, DataUtils, RGFormat, RGBAFormat, InstancedBufferAttribute, HalfFloatType, LinearFilter, Matrix4, Mesh, Quaternion, Vector3, Euler } from 'three/webgpu';
-import { Fn, If, vec2, vec3, vec4, float, uv, attribute, positionWorld, positionLocal, positionGeometry, normalWorldGeometry, mix, smoothstep, abs, normalize, color, texture, max, min, dot, dFdx, dFdy, fract, floor, length, select, sin, cos, step, varying, mat4 } from 'three/tsl';
+import { Fn, If, vec2, vec3, vec4, float, uv, attribute, positionWorld, positionLocal, positionGeometry, normalWorldGeometry, mix, smoothstep, abs, normalize, color, texture, max, min, dot, dFdx, dFdy, exp, fract, floor, length, select, sin, cos, step, varying, mat4 } from 'three/tsl';
 import { rng, noise3, hash1, hash2 } from '../core/noise.js';
 import { bake } from '../core/bake.js';
 import { tankMaterial, path } from '../core/material.js';
@@ -16,10 +16,13 @@ const DEPTH = 0.044; // relief of the soil tile
 const soilColor = (id) => mix(mix(color(0x231a13), color(0x41352a), smoothstep(0.0, 0.5, id)), color(0x534535), smoothstep(0.6, 1.0, id).mul(0.8));
 /** One stone: mostly buff quartz of slightly different tones, some ochre and grey, few pale or dark ones. */
 const sandColor = (id) => {
-  const c = mix(color(0xa38a68), color(0xcbbb9c), smoothstep(0.24, 0.8, id));
-  const d = mix(mix(c, color(0xddd4c2), smoothstep(0.9, 0.91, id)), color(0x9c7a52), smoothstep(0.24, 0.23, id));
-  return mix(mix(d, color(0x8f8a80), smoothstep(0.14, 0.13, id)), color(0x4d463e), smoothstep(0.035, 0.03, id));
+  const c = mix(color(0xa98f6d), color(0xc6b595), smoothstep(0.24, 0.8, id));
+  const d = mix(mix(c, color(0xd2c6af), smoothstep(0.9, 0.91, id)), color(0xa08059), smoothstep(0.24, 0.23, id));
+  return mix(mix(d, color(0x8f8a80), smoothstep(0.14, 0.13, id)), color(0x685d50), smoothstep(0.035, 0.03, id));
 };
+const sandMean = vec3(0.47, 0.355, 0.225); // what the stones above come to, seen from too far to tell them apart
+/** 0 close up, 1 where a grain is about as wide as a pixel px: there it would only sparkle. */
+const blurred = (px) => smoothstep(0.0028, 0.0105, px);
 
 /**
  * A wrapped pile of stones, baked once: `c` holds the square root of the albedo and the height, `m` the normal, the
@@ -39,7 +42,7 @@ function pileTile(renderer, size, n, tile, { round, name, tint }) {
         const j = hash2(k).toVar(), h = hash2(k.add(131.7)).toVar(), id = hash1(k.add(71.3)).toVar();
         // Mostly fine, now and then a stone twice as wide; seen from above each is an uneven oval.
         const rad = h.x.pow(3).mul(0.46).add(0.44).toVar(), a = h.y.mul(6.283);
-        const d0 = pl.add(warp).sub(c.add(0.5).add(j.sub(0.5).mul(0.6))).div(rad).toVar();
+        const d0 = pl.add(warp).sub(c.add(0.5).add(j.sub(0.5).mul(0.92))).div(rad).toVar();
         const d = vec2(d0.x.mul(cos(a)).add(d0.y.mul(sin(a))), d0.y.mul(cos(a)).sub(d0.x.mul(sin(a))).mul(id.mul(round ? 0.5 : 0.3).add(1))).abs().toVar();
         const q = d.x.pow(2.3).add(d.y.pow(2.3)).toVar();
         const z = q.oneMinus().max(0).pow(0.55).mul(rad).mul(0.8).add(skin.mul(round ? 0.05 : 0.17)).add(0.62 - layer * 0.24).add(j.x.sub(0.5).mul(0.2)).div(TOP).toVar();
@@ -89,20 +92,24 @@ function materials(renderer, dug) {
     const steep = N.y.lessThan(0.6), xz = select(steep, select(abs(N.z).greaterThan(abs(N.x)), P.xy, P.zy), P.xz).toVar();
     const dx = dFdx(xz).toVar(), dy = dFdy(xz).toVar(), px = max(length(dx), length(dy)).toVar();
     const fade = smoothstep(0.015, 0.006, px).mul(select(steep, 0, 1)).mul(path.mirrorOn.oneMinus()).toVar();
-    const tile = reader(dx, dy), soil = tile(soilT, SOIL), sand = tile(sandT, SAND);
+    const tile = reader(dx, dy), soil = tile(soilT, SOIL);
+    // The current sorts the stones: drifts of fine sand, coarser patches, and all sizes along the foot of the soil. A border runs from grain to grain.
+    const sorted = cloud.sample(xz.mul(0.37).add(0.7)).toVar(), sort = sorted.x.add(sorted.z.sub(0.5).mul(0.16)).add(cloud.sample(xz.mul(1.9)).z.sub(0.5).mul(0.08)).add(smoothstep(-0.6, -0.1, g.x).mul(0.06)).toVar();
+    const sand = tile(sandT, select(sort.lessThan(0.46), 0.6, select(sort.greaterThan(0.585), 1.5, 1)).mul(SAND).toVar()), blur = blurred(px).toVar();
     const wob = cloud.sample(xz.mul(0.31)).y.sub(0.5).mul(0.5).add(cloud.sample(xz.mul(0.9)).z.sub(0.5).mul(0.22)), e = g.x.add(wob).toVar();
     // Whatever stands higher shows: single pellets and stones interlock along the border.
     const soilThere = (hs, hn) => smoothstep(-0.07, 0.07, e.add(hs.sub(hn).mul(0.45)));
     const heightAt = (p) => {
       const h = float(0).toVar();
-      If(e.greaterThan(0.3), () => { h.assign(soil.c(p).w); }).ElseIf(e.lessThan(-0.3), () => { h.assign(sand.c(p).w.mul(0.36).add(0.64)); })
-        .Else(() => { const hs = soil.c(p).w.toVar(), hn = sand.c(p).w.toVar(); h.assign(mix(hn.mul(0.36).add(0.64), hs, soilThere(hs, hn))); });
+      If(e.greaterThan(0.3), () => { h.assign(soil.c(p).w); }).ElseIf(e.lessThan(-0.3), () => { h.assign(sand.c(p).w.mul(0.2).add(0.8)); })
+        .Else(() => { const hs = soil.c(p).w.toVar(), hn = sand.c(p).w.toVar(); h.assign(mix(hn.mul(0.2).add(0.8), hs, soilThere(hs, hn))); });
       return h;
     };
     // Turned ground is clean: its mulm went off with the current. Sand comes up pale, soil dark.
-    const land = g.z, bed = land.oneMinus(), own = dug(P.xz).toVar(), fresh = own.y.mul(bed).toVar(), tx = 0.09, east = dug(P.xz.add(vec2(tx, 0))).x.toVar(), west = dug(P.xz.sub(vec2(tx, 0))).x.toVar(), south = dug(P.xz.add(vec2(0, tx))).x.toVar(), north = dug(P.xz.sub(vec2(0, tx))).x.toVar();
-    const lean = vec3(west.sub(east), 0, north.sub(south)).mul(bed).mul(mix(float(3), 1, smoothstep(0.02, 0.1, abs(own.x))).div(2 * tx)).toVar(); // shallow marks are drawn bolder than they are
-    const nook = east.add(west).add(south).add(north).mul(0.25).sub(own.x).mul(bed).mul(9).clamp(0, 0.6).oneMinus().toVar(); // what lies lower than all around it
+    const land = g.z, bed = land.oneMinus(), own = dug(P.xz).toVar(), tx = 0.09, [e4, w4, s4, n4] = [[tx, 0], [-tx, 0], [0, tx], [0, -tx]].map(([a, b]) => dug(P.xz.add(vec2(a, b))).toVar()), east = e4.x, west = w4.x, south = s4.x, north = n4.x;
+    const stirred = own.y.mul(2).add(e4.y).add(w4.y).add(s4.y).add(n4.y).div(6).mul(bed).toVar(); // over the neighbours, or the cells of the map would show
+    const lean = vec3(west.sub(east), 0, north.sub(south)).mul(bed).mul(mix(float(1.5), 1, smoothstep(0.02, 0.1, abs(own.x))).div(2 * tx)).toVar(); // shallow marks are drawn a little bolder than they are
+    const nook = east.add(west).add(south).add(north).mul(0.25).sub(own.x).mul(bed).mul(6).clamp(0, 0.45).oneMinus().toVar(); // what lies lower than all around it
     // The grain stands on the slope, not on the level: how fast the ray sinks is measured against the ground it runs over.
     const drop = toEye.y.add(dot(toEye.xz, N.xz.div(N.y.max(0.4)))).add(dot(toEye.xz, vec2(west.sub(east), north.sub(south))).mul(bed).div(2 * tx)).max(0);
     const hit = march(xz, vec3(toEye.x, toEye.z, drop), DEPTH, 12, fade.mul(smoothstep(0.34, 0.12, abs(e)).mul(-0.8).add(1)), heightAt, 0.34).toVar();
@@ -114,6 +121,8 @@ function materials(renderer, dug) {
     })().toVar(), [s, n, sm, nm] = [0, 1, 2, 3].map((i) => both.element(i).toVar());
     const isSoil = soilThere(s.w, n.w).toVar();
     const big = cloud.sample(xz.mul(0.17)).toVar(), mid = cloud.sample(xz.mul(0.61).add(0.3)).toVar();
+    // Clean stones come up one by one, so turned ground has no outline: it thins out grain by grain.
+    const fresh = smoothstep(0.3, 0.95, stirred.mul(1.15).add(nm.w.sub(0.5).mul(0.45)).add(mid.z.sub(0.5).mul(0.5)).add(0.02)).mul(smoothstep(0, 0.12, stirred)).toVar();
     let cs = tone(s).mul(mix(0.6, 0.38, under)).mul(big.x.sub(0.5).mul(1.1).add(1)).mul(land.mul(-0.4).add(1)).mul(cavity(sm, 0.25));
     // Crumbled leaf and root matter fills the gaps between the pellets, most of it on land and in corners.
     cs = mix(cs, mix(color(0x231a12), color(0x4c3b28).mul(land.mul(-0.35).add(1)), mid.z), smoothstep(0.45, 0.7, mid.y.add(s.w.sub(0.5).mul(-0.35))).mul(mix(0.35, 0.75, land)));
@@ -121,10 +130,10 @@ function materials(renderer, dug) {
     // Mulm: brown flock between the stones, in the lee of rocks, in ripple troughs and along the soil line.
     const flock = smoothstep(0.42, 0.7, mid.z.mul(0.5).add(big.z.mul(0.2)).add(settle.mul(0.42)).add(g.w.mul(-0.1)).add(n.w.sub(0.55).mul(-0.5))).mul(settle.mul(0.75).add(0.12)).toVar();
     const tint = mix(vec3(0.86, 0.8, 0.72), vec3(1.08, 1.07, 1.05), smoothstep(0.3, 0.7, mid.x.mul(0.6).add(big.y.mul(0.4))));
-    const cn = mix(tone(n).mul(0.44).mul(tint).mul(g.w.mul(0.1).add(1)), mix(color(0x3d2f1e), color(0x75603f), mid.z), flock.mul(0.75).mul(fresh.oneMinus())).mul(mix(vec3(1), vec3(1.75, 1.8, 1.9), fresh)).mul(cavity(nm, 0.16));
-    const c = mix(cn, cs.mul(fresh.mul(-0.4).add(1)), isSoil).mul(nook), nx = mix(nm.xy, sm.xy, isSoil).sub(0.5).mul(2).toVar();
+    const cn = mix(mix(tone(n), sandMean, blur.mul(0.65)).mul(0.44).mul(tint).mul(g.w.mul(0.1).add(1)), mix(color(0x3d2f1e), color(0x75603f), mid.z), flock.mul(0.75).mul(fresh.oneMinus())).mul(mix(vec3(1), vec3(1.3, 1.32, 1.36), fresh)).mul(mix(cavity(nm, 0.24), 0.78, blur.mul(0.6)));
+    const c = mix(cn, cs.mul(fresh.mul(-0.25).add(1)), isSoil).mul(nook), nx = mix(nm.xy, sm.xy, isSoil).sub(0.5).mul(2).mul(blur.mul(isSoil.oneMinus()).mul(-0.6).add(1)).toVar();
     const contact = smoothstep(-0.05, 0.4, g.y).mul(0.5).add(0.5);
-    const ao = mix(nm.z, sm.z, isSoil).mul(contact).mul(nook), gloss = nm.w.mul(0.3).add(0.42).add(flock.mul(0.4));
+    const ao = mix(mix(nm.z, 0.85, blur.mul(0.6)), sm.z, isSoil).mul(contact).mul(nook), gloss = nm.w.mul(0.24).add(0.34).add(flock.mul(0.4)).add(blur.mul(0.04)); // a wet film over every stone
     const m = tankMaterial({ name: 'ground', solid: true, position: positionLocal.add(vec3(0, digAt(positionLocal.xz).mul(g.z.oneMinus()), 0)), color: c, normal: normalize(N.mul(dot(nx, nx).oneMinus().max(0.05).sqrt()).add(vec3(nx.x, 0, nx.y)).add(lean)), ao, roughness: mix(gloss, float(0.92), isSoil), specular: mix(mix(float(0.5), 0.3, under), 0.12, isSoil) });
     m.castShadowPositionNode = positionLocal.add(vec3(0, digAt(positionLocal.xz).sub(0.03).mul(g.z.oneMinus()), 0)); // a little lower: the coarse mesh that casts must not shade the fine one
     return m;
@@ -136,28 +145,34 @@ function materials(renderer, dug) {
     const U = vec3(abs(N.z), 0, abs(N.x));
     const dx = dFdx(P2).toVar(), dy = dFdy(P2).toVar(), px = max(length(dx), length(dy)).toVar();
     const fade = smoothstep(0.015, 0.006, px).mul(path.mirrorOn.oneMinus()).toVar();
-    const tile = reader(dx, dy), soil = tile(soilT, SOIL), powder = tile(soilT, SOIL * 0.42, 0.2), sand = tile(sandT, SAND), pum = tile(sandT, GRAVEL);
+    const tile = reader(dx, dy), soil = tile(soilT, SOIL), powder = tile(soilT, SOIL * 0.42, 0.2), sand = tile(sandT, SAND * 0.8), pum = tile(sandT, GRAVEL);
     const over = (a, x) => smoothstep(px.negate().sub(0.004), px.add(0.004), x.sub(a)); // a step as wide as a pixel
     const w = cloud.sample(vec2(P2.x.mul(0.07), 0.4)).toVar(), w2 = cloud.sample(vec2(P2.x.mul(0.24), 0.83)).toVar(), below = g.z.sub(P2.y);
     const hP = min(smoothstep(0.5, 0.66, w.y.mul(0.65).add(w2.x.mul(0.35))).mul(0.3).sub(0.05), g.z.mul(0.5)).toVar(); // pumice: buried, showing in a few pockets
     const hC = smoothstep(0.32, 0.68, w.x.mul(0.6).add(w2.y.mul(0.4))).mul(0.3).add(0.05); // powder cap thickness
-    const hN = smoothstep(0.12, -0.7, g.w.add(w2.x.sub(0.5).mul(1.1))).mul(smoothstep(0.3, 0.7, w2.y).mul(0.35).add(0.35)).toVar(); // sand: a long lens under the path
+    const hN = smoothstep(0.12, -0.7, g.w.add(w2.x.sub(0.5).mul(1.1))).mul(smoothstep(0.3, 0.7, w2.y).mul(0.2).add(0.07)).toVar(); // sand: a long lens under the path, thin in places
+    // It trickles down between the pellets: fingers, and below them single grains, ever fewer.
+    const vein = cloud.sample(vec2(P2.x.mul(0.8).add(w2.x.mul(0.5)), P2.y.mul(0.45))).toVar(), ragS = hN.add(cloud.sample(P2.mul(1.3).add(0.6)).y.sub(0.5).mul(0.13)).add(smoothstep(0.42, 0.8, vein.z).mul(0.12)).mul(smoothstep(0.015, 0.08, hN)).toVar();
     const seam = g.w.add(cloud.sample(P2.mul(0.45)).y.sub(0.5).mul(1.3)).add(cloud.sample(P2.mul(1.3).add(0.3)).x.sub(0.5).mul(0.7)).toVar(); // where sand and soil interfinger
     const mixed = smoothstep(0.85, 0.1, abs(seam)).toVar();
     const weigh = (p) => {
       const id = soil.c(p).w.sub(0.55).toVar(), peb = pum.c(p).w;
-      const wp = max(over(p.y.add(id.mul(0.1)), hP), over(float(1).sub(mixed.mul(0.4)), peb)).toVar(), wn = max(over(below.sub(p.y.sub(P2.y)).add(id.mul(0.12)), hN).mul(step(0.02, hN)), over(seam.add(id.mul(1.8)), float(-0.12))), wc = over(below.add(id.mul(0.1)), hC);
+      const wp = max(over(p.y.add(id.mul(0.1)), hP), over(float(1).sub(mixed.mul(0.4)), peb)).toVar(), sunk = below.sub(ragS).max(0), wn = max(max(over(below.sub(p.y.sub(P2.y)).add(id.mul(0.24)), ragS), step(sand.m(p).w, exp(sunk.mul(-10)).mul(0.8).sub(0.03))).mul(step(0.02, hN)), 0), wc = over(below.add(id.mul(0.1)), hC);
       return vec3(wp, wn.mul(wp.oneMinus()), wc.mul(wn.oneMinus()).mul(wp.oneMinus()));
     };
     const pick = (k, p, m) => layered({ pum, sand, powder, soil }, k, p, m);
     const m0 = weigh(P2).toVar();
-    const hit = march(P2, vec3(dot(toEye, U), toEye.y, dot(toEye, N).max(0)), mix(DEPTH, 0.026, m0.y).mul(m0.x.add(1)), 8, fade, (p) => pick('c', p, m0).w).toVar();
+    const hit = march(P2, vec3(dot(toEye, U), toEye.y, dot(toEye, N).max(0)), mix(DEPTH, 0.013, m0.y).mul(m0.x.add(1)), 8, fade, (p) => pick('c', p, m0).w).toVar();
     const p = P2.add(hit.xy).toVar(), t = pick('c', p, m0).toVar(), tm = pick('m', p, m0).toVar();
-    let c = tone(t).mul(mix(mix(mix(vec3(0.62, 0.65, 0.68), vec3(0.52, 0.56, 0.6), m0.z), vec3(0.46), m0.y), vec3(0.5, 0.52, 0.55), m0.x)).mul(cavity(tm, 0.18));
+    const blur = blurred(px).toVar();
+    let c = mix(tone(t), sandMean, blur.mul(m0.y).mul(0.6)).mul(mix(mix(mix(vec3(0.62, 0.65, 0.68), vec3(0.52, 0.56, 0.6), m0.z), vec3(1.12, 0.97, 0.86), m0.y), vec3(0.5, 0.52, 0.55), m0.x)).mul(cavity(tm, 0.18));
     // Fines sift down into the drainage layer; a little algae greens the lit top edge.
     c = mix(c, color(0x2b2018), smoothstep(0.62, 0.35, t.w).mul(m0.x).mul(0.7));
-    c = mix(c, color(0x3d4a1c), smoothstep(0.2, 0.0, below).mul(smoothstep(0.45, 0.65, w.y)).mul(0.35).mul(under));
+    c = mix(c, color(0x3d4a1c), smoothstep(0.2, 0.0, below).mul(smoothstep(0.45, 0.65, w.y)).mul(m0.y.mul(-0.33).add(0.35)).mul(under));
     c = c.mul(cloud.sample(P2.mul(vec2(0.23, 0.6))).x.sub(0.5).mul(0.8).add(1));
+    // Light sinks a finger deep into pale sand, less into soil.
+    c = c.mul(exp(below.max(0).mul(-7)).mul(mix(float(0.7), 1.9, m0.y)).add(exp(below.max(0).mul(-26)).mul(m0.y).mul(3)).add(1));
+    c = c.mul(m0.y.oneMinus().mul(smoothstep(0.03, 0.12, hN)).mul(vec3(1.5, 1.2, 0.95)).add(1)); // under the path the pellets are dusted with sand
     // Faint settling bands, and a few pale roots that found the glass and followed it.
     const band = cloud.sample(vec2(P2.x.mul(0.045), P2.y.mul(0.62).add(w.x.mul(0.12)))).toVar();
     c = c.mul(mix(vec3(0.74, 0.72, 0.7), vec3(1.2, 1.12, 1.0), smoothstep(0.34, 0.66, band.x)));
@@ -166,7 +181,7 @@ function materials(renderer, dug) {
     const root = max(thread(rt.x, 0.0065), thread(rt2.x, 0.0055).mul(0.8)).mul(smoothstep(0.52, 0.6, cloud.sample(P2.mul(vec2(0.21, 0.13))).y)).mul(m0.y.oneMinus()).mul(m0.x.mul(-0.7).add(1));
     c = mix(c, color(0xa08c68).mul(0.62), root.mul(0.8));
     const nn = tm.xy.sub(0.5).mul(2).mul(root.mul(-0.7).add(1));
-    return tankMaterial({ name: 'section', solid: true, color: c, normal: normalize(N.add(U.mul(nn.x)).add(vec3(0, nn.y, 0))), ao: tm.z, roughness: float(0.92), specular: float(0.1) });
+    return tankMaterial({ name: 'section', solid: true, mask: P2.y.sub(g.z).lessThan(sand.c(P2).w.sub(0.62).mul(0.09)) /* the top row stands up grain by grain */, color: c, normal: normalize(N.add(U.mul(nn.x)).add(vec3(0, nn.y, 0))), ao: tm.z, roughness: float(0.92), specular: float(0.1) });
   })();
 
   // ---- the bank behind the rear and left panes: aS = (u along the pane, height, top of the ground, depth behind the glass) ----
@@ -191,7 +206,7 @@ function materials(renderer, dug) {
     };
     const m0 = weigh(P2).toVar(), humus = smoothstep(0.95, 0.25, below.add(w2.x.sub(0.5).mul(0.9))).mul(m0.x.add(m0.y).oneMinus()).toVar();
     const mb = vec3(m0.xy, max(m0.z, humus)).toVar(), pick = (k, p) => layered({ pum, sand, powder, soil }, k, p, mb);
-    const hit = march(P2, vec3(dot(toEye, U), toEye.y, dot(toEye, face).max(0)), mix(DEPTH, 0.026, m0.y).mul(m0.x.add(1)), 8, fade, (p) => pick('c', p).w).toVar();
+    const hit = march(P2, vec3(dot(toEye, U), toEye.y, dot(toEye, face).max(0)), mix(DEPTH, 0.013, m0.y).mul(m0.x.add(1)), 8, fade, (p) => pick('c', p).w).toVar();
     const p = P2.add(hit.xy).toVar(), t = pick('c', p).toVar(), tm = pick('m', p).toVar(), own = tone(t).toVar(), lum = dot(own, vec3(0.3, 0.6, 0.1)).toVar();
     let c = own.mul(vec3(0.9, 1.03, 1.17)).mul(mix(0.6, 1.35, smoothstep(0.35, 0.65, w2.z.mul(0.4).add(w.y.mul(0.6)))));
     c = mix(c, mix(color(0x64503e), color(0x9e8768), smoothstep(0.01, 0.05, lum).mul(0.5).add(w3.x.mul(0.5))).mul(0.62), m0.z);
@@ -215,15 +230,16 @@ function materials(renderer, dug) {
   })();
 
   const sd = attribute('iSeed', 'vec4');
-  const on = P.xy.add(P.zz.mul(vec2(0.8, -0.6))), mott = cloud.sample(on.mul(3.1).add(sd.xw)).toVar(), speck = cloud.sample(on.mul(13).add(sd.yz)).toVar(), foot = smoothstep(0.02, 0.62, positionGeometry.y); // dark where it sits in its neighbours
+  const on = P.xy.add(P.zz.mul(vec2(0.8, -0.6))), mott = cloud.sample(on.mul(3.1).add(sd.xw)).toVar(), speck = cloud.sample(on.mul(13).add(sd.yz)).toVar(), foot = smoothstep(-0.3, 0.4, positionGeometry.y); // dark where it sits in its neighbours
   // Loose stones: iHome is where one was laid (x, z) and how the resting ground slopes there. Rolled aside it follows that slope, and it leans with the live one.
   const home = attribute('iHome', 'vec4'), moved = dug(home.xy).level(0).zw.toVar(), here = home.xy.add(moved), own = dug(here).level(0).toVar(), tw = 0.09;
   const tip = varying(vec2(own.x.sub(digAt(here.add(vec2(tw, 0)))), own.x.sub(digAt(here.add(vec2(0, tw))))).div(tw));
   const carried = vec3(moved.x, digAt(positionLocal.xz.add(moved)).add(dot(home.zw, moved)).sub(own.y.mul(0.006)), moved.y);
+  const blurG = blurred(max(length(dFdx(P)), length(dFdy(P)))).toVar(), footG = mix(foot, float(0.8), blurG.mul(0.7));
   const grain = tankMaterial({ // iSeed: x id, y 0 soil / 1 stone, z shade
     name: 'grain', solid: true, position: positionLocal.add(carried), roughness: mix(float(0.92), sd.w.mul(0.3).add(0.42), sd.y), specular: mix(float(0.12), mix(float(0.5), 0.3, under), sd.y),
-    color: mix(soilColor(sd.x).mul(mix(0.6, 0.38, under)), sandColor(sd.x).mul(0.44), step(0.5, sd.y)).mul(sd.z.mul(0.3).add(0.85)).mul(mott.y.sub(0.5).mul(1.1).add(1)).mul(smoothstep(0.3, 0.6, speck.z).mul(0.3).add(0.83)).mul(foot.mul(0.86).add(0.14)),
-    ao: foot.mul(0.7).add(0.3), normal: normalize(normalWorldGeometry.add(vec3(tip.x, 0, tip.y)).add(vec3(mott.x.sub(0.5), 0, mott.z.sub(0.5)).mul(0.5)).add(vec3(speck.z.sub(0.5), 0, speck.y.sub(0.5)).mul(0.5))),
+    color: mix(soilColor(sd.x).mul(mix(0.6, 0.38, under)), mix(sandColor(sd.x.mul(0.9).add(0.08)), sandMean, blurG.mul(0.6).add(0.22)).mul(0.44), step(0.5, sd.y)).mul(sd.z.mul(0.3).add(0.85)).mul(mott.y.sub(0.5).mul(1.1).add(1)).mul(smoothstep(0.3, 0.6, speck.z).mul(0.3).add(0.83)).mul(footG.mul(0.55).add(0.45)),
+    ao: footG.mul(0.6).add(0.4), normal: normalize(mix(normalWorldGeometry, vec3(0, 1, 0), blurG.mul(0.35).add(0.35)).add(vec3(tip.x, 0, tip.y)).add(vec3(mott.x.sub(0.5), 0, mott.z.sub(0.5)).mul(0.5)).add(vec3(speck.z.sub(0.5), 0, speck.y.sub(0.5)).mul(0.5))),
   });
   const luv = varying(uv()), vein = smoothstep(0.035, 0.0, abs(luv.y.sub(0.5))).add(smoothstep(0.05, 0.0, abs(fract(luv.x.mul(7).sub(abs(luv.y.sub(0.5)).mul(4))).sub(0.5))).mul(0.5));
   const leafC = mix(mix(color(0x2f1e12), color(0x5e3c20), sd.x), color(0x74653a), smoothstep(0.8, 0.95, sd.y)).mul(cloud.sample(luv.add(sd.xy)).y.mul(1.2).add(0.3)).mul(vein.mul(0.35).add(0.85)).mul(mix(1.0, 0.62, under));
@@ -280,7 +296,7 @@ export function buildSubstrate(world) {
     G.restingBed = rest; G.bed = (x, z) => rest(x, z) + live.offset(x, z);
     world.onUpdate((dt) => {
       live.step(Math.min(dt, 0.05)); since += dt;
-      if (since >= 0.05 && live.flush((c, h, f, x, z) => { const i = c * 4; data[i] = DataUtils.toHalfFloat(h); data[i + 1] = DataUtils.toHalfFloat(f); data[i + 2] = DataUtils.toHalfFloat(x); data[i + 3] = DataUtils.toHalfFloat(z); })) { map.needsUpdate = true; since = 0; }
+      if (since >= (live.urgent ? 0.05 : 1) && live.flush((c, h, f, x, z) => { const i = c * 4; data[i] = DataUtils.toHalfFloat(h); data[i + 1] = DataUtils.toHalfFloat(f); data[i + 2] = DataUtils.toHalfFloat(x); data[i + 3] = DataUtils.toHalfFloat(z); })) { map.needsUpdate = true; since = 0; }
     });
   }
   { // What the feet of stone and wood stand in: x distance to the sand, y height of the resting ground.
@@ -305,10 +321,15 @@ export function buildSubstrate(world) {
       });
       return out;
     });
-    /** Displacement of a vertex p of whatever lies loose: it rides on the live ground, and with rolls = 1 goes where a stone laid at `home` was pushed. */
-    world.carry = Fn(([p, home, rides, rolls]) => {
+    /** Displacement of a vertex p of whatever lies loose: it rides on the live ground, and with rolls = 1 goes where a stone laid at `home` was pushed.
+     *  With sits = 1 it is a stone too heavy to roll: it tilts and sinks as a whole with the ground around it. */
+    world.carry = Fn(([p, home, rides, rolls, sits]) => {
       const at = (q) => q.add(vec2(HALF.x, HALF.z)).div(vec2(HALF.x * 2, HALF.z * 2)), out = vec3(0).toVar();
-      If(rides.greaterThan(0.5), () => {
+      If(sits.greaterThan(0.5), () => {
+        const a = 0.13, y = (x, z) => dug(home.add(vec2(x, z))).level(0).x, [e, w, s, n] = [y(a, 0), y(-a, 0), y(0, a), y(0, -a)].map((v) => v.toVar());
+        const g = vec2(e.sub(w), s.sub(n)).div(2 * a).clamp(-0.55, 0.55).toVar(), d = p.xz.sub(home), up = p.y.sub(foot.sample(at(home)).level(0).y);
+        out.assign(vec3(g.x.mul(up).negate(), e.add(w).add(s).add(n).mul(0.25).add(dot(g, d)), g.y.mul(up).negate()));
+      }).ElseIf(rides.greaterThan(0.5), () => {
         const m = dug(home).level(0).zw.mul(rolls).toVar(), down = foot.sample(at(home.add(m))).level(0).y.sub(foot.sample(at(home)).level(0).y);
         out.assign(vec3(m.x, dug(p.xz.add(m)).level(0).x.add(down.mul(rolls)), m.y));
       });
@@ -328,7 +349,8 @@ export function buildSubstrate(world) {
     const base = parts.pos.length / 3;
     for (let i = 0; i <= n; i++) {
       const [x, z, u] = at(i / n), h = Math.max(0.05, top(x, z)), e = G.landEdge(x, z) > 0 ? 3 : G.pathEdge(x, z);
-      for (let k = 0; k <= rows; k++) { const y = (h * k) / rows; parts.pos.push(x, y, z); parts.nrm.push(...normal); parts.aS.push(u, y, h, e); }
+      for (let k = 0; k <= rows; k++) { const y = ((h + 0.035) * k) / rows; parts.pos.push(x, y, z); // a little higher than the ground: the mask cuts it along the grains
+        parts.nrm.push(...normal); parts.aS.push(u, y, h, e); }
     }
     for (let i = 0; i < n; i++) for (let k = 0; k < rows; k++) { const a = base + i * (rows + 1) + k, b = a + rows + 1; parts.idx.push(a, b, a + 1, a + 1, b, b + 1); }
   };
@@ -393,7 +415,7 @@ export function buildSubstrate(world) {
     const near = world.solid(x, G.bed(x, z), z); if (near < 0.01) continue;
     if (r() > 0.25 + 0.6 * sstep(0.42, 0.62, noise3(x * 1.7, 6, z * 1.7)) + 0.4 * sstep(-0.5, -0.05, d) + 0.4 * sstep(0.35, 0, near)) continue;
     const lee = near < 0.22 || d > -0.16; // the few larger ones lie at the edge and against stone and wood
-    if (n % 6 === 0) put(coarse, x, z, lee && r() < 0.16 ? 0.03 + 0.022 * r() : 0.013 + 0.015 * r() ** 2.2, true, 0.18 + 0.2 * r()); else put(fine, x, z, 0.007 + 0.008 * r() ** 1.5, true, 0.1 + 0.2 * r());
+    if (n % 6 === 0) put(coarse, x, z, lee && r() < 0.16 ? 0.03 + 0.022 * r() : 0.013 + 0.015 * r() ** 2.2, true, 0.38 + 0.25 * r()); else put(fine, x, z, 0.007 + 0.008 * r() ** 1.5, true, 0.3 + 0.25 * r());
     n++;
   }
   /** The upper part of a rounded, slightly uneven stone. Rings run down from the crown and end below its waist. */

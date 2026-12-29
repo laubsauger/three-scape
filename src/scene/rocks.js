@@ -1,9 +1,10 @@
 // Weathered limestone in the Seiryu/Ryuoh family: plane-cut bodies, stepped bedding, fracture blocks, solution pits.
 import { Vector3 } from 'three/webgpu';
-import { Fn, vec2, vec3, vec4, float, uv, attribute, positionWorld, positionLocal, cameraViewMatrix, normalWorldGeometry, mix, smoothstep, step, abs, length, fract, floor, min, normalize, color, texture, max, dot, dFdx, dFdy, select, pow, If, mat4 } from 'three/tsl';
+import { Fn, vec2, vec3, vec4, float, uv, attribute, positionWorld, positionLocal, cameraViewMatrix, normalWorldGeometry, mix, smoothstep, step, abs, length, fract, floor, min, normalize, color, texture, max, dot, dFdx, dFdy, select, pow, If, mat4, sin } from 'three/tsl';
 import { rng, noise3, hash1 } from '../core/noise.js';
 import { tankMaterial, path } from '../core/material.js';
 import { WATER_Y, HALF } from '../config.js';
+import { U } from '../core/env.js';
 import { hash, clamp01, sstep, vertexNormals, relief, levels, eyePoint, mergeParts, placeSplit, proxy, fb, bakeRelief, cellular, facets, bakeSurface, march, toEye } from './meshkit.js';
 
 const DIP = (-12 * Math.PI) / 180; // bedding of the whole stone family
@@ -179,7 +180,8 @@ export function makeRock({ h, seed, res, q, c, ground, fill = 0.72, cave = null,
     pos[i * 3] = press(p.x, 11.97, tone); pos[i * 3 + 1] = Math.max(0.03, p.y); pos[i * 3 + 2] = press(p.z, 4.47, tone);
   }
   if (mass !== null) wear(pos, idx, lip);
-  const home = loose ? Math.round((c.x / HALF.x + 1) * 511.5) * 512 + Math.round((c.z / HALF.z + 1) * 255.5) : -1; // where a loose stone was laid, both coordinates in one number
+  const spot = !loose ? -1 : Math.round((c.x / HALF.x + 1) * 511.5) * 512 + Math.round((c.z / HALF.z + 1) * 255.5); // where a loose stone was laid, both coordinates in one number
+  const home = loose === 'sits' ? -2 - spot : spot; // below -1: too heavy to roll, it only tilts and sinks
   const nrm = vertexNormals(pos, idx), cv = relief(pos, nrm, idx, big ? 9 : 3);
   for (let i = 0; i < nv; i++) {
     A[i * 4] = cv[i] / (big ? 0.05 : 0.35 * res) - 2.4 * cleft[i];
@@ -312,13 +314,16 @@ function rockMaterial(renderer, carry, feet) {
   // Worn and broken faces are smooth, pores and dirt are not.
   const polish = smoothstep(0.42, 0.68, t2.extra.mul(0.55).add(t1.extra.mul(0.45)).add(cav.mul(0.07))).mul(smoothstep(0.3, 0.55, t2.h)).mul(dirt.mul(-0.7).add(1)).toVar();
   const rough = mix(mix(float(0.93), 0.46, polish), 0.34, vein.mul(0.6)).add(gloss.sub(0.5).mul(-0.25));
+  const spot = select(b.z.lessThan(-1.5), b.z.negate().sub(2), b.z);
   const m = tankMaterial({
-    name: 'rock', solid: true, position: positionLocal.add(carry(positionLocal, vec2(floor(b.z.div(512)).div(511.5), b.z.mod(512).div(255.5)).sub(1).mul(vec2(HALF.x, HALF.z)), step(b.w, 0.5), step(0, b.z))) /* fragments and pebbles lie on the live ground, the small ones roll */, color: c.mul(spark.mul(1.2).add(1)).max(0.004), normal: gN, ao,
+    name: 'rock', solid: true, position: positionLocal.add(carry(positionLocal, vec2(floor(spot.div(512)).div(511.5), spot.mod(512).div(255.5)).sub(1).mul(vec2(HALF.x, HALF.z)), step(b.w, 0.5), step(0, b.z), step(b.z, -1.5))) /* fragments and pebbles lie on the live ground, the small ones roll, the heavier ones tilt */, color: c.mul(spark.mul(1.2).add(1)).max(0.004), normal: gN, ao,
     roughness: mix(mix(mix(rough, rough.mul(0.8), wet).add(film.mul(0.15)), 0.16, spark), 0.92, foot.w).clamp(0.1, 1), specular: mix(mix(float(0.45), 0.8, polish).mul(film.mul(-0.6).add(1)), 1, spark),
     clearcoat: film.mul(pores).mul(0.8), clearcoatRoughness: mix(float(0.1), 0.38, smoothstep(0.25, 0.7, t1.h.add(t2.extra.sub(0.5).mul(0.6)))),
   });
   // Water rounds off what it covers: the film follows the stone, not its grain.
-  m.clearcoatNormalNode = normalize(cameraViewMatrix.transformDirection(normalize(mix(N, normal, 0.24))));
+  // Where the seep runs, small uneven waves travel down it.
+  const wave = y.mul(26).add(t1.extra.mul(11)).add(t3.extra.mul(17)).add(U.time.mul(5)).toVar(), flow = vec3(sin(wave), 0, sin(wave.mul(0.73).add(positionWorld.x.mul(19)))).mul(run.mul(above).mul(0.11));
+  m.clearcoatNormalNode = normalize(cameraViewMatrix.transformDirection(normalize(mix(N, normal, 0.24).add(flow))));
   return m;
 }
 
@@ -397,7 +402,7 @@ export function buildRocks(world) {
       const s = size(), y = world.sand.surface(...p) + s * 0.1;
       if (world.solid(p[0], y, p[1]) < s * 0.15) continue;
       const h = [s * (0.8 + r() * 0.5), s * (0.4 + r() * 0.35), s * (0.6 + r() * 0.4)];
-      add(makeRock({ h, seed: 9000 + t + count * 40, res: res(s), q: world.rockRotation(r() * 6.28, (r() - 0.5) * 0.7, (r() - 0.5) * 0.7), c: new Vector3(p[0], y, p[1]), ground: surface, buried: world.buried, fill: big ? 0.66 : 0.6, big: false, loose: s < 0.08 }));
+      add(makeRock({ h, seed: 9000 + t + count * 40, res: res(s), q: world.rockRotation(r() * 6.28, (r() - 0.5) * 0.7, (r() - 0.5) * 0.7), c: new Vector3(p[0], y, p[1]), ground: surface, buried: world.buried, fill: big ? 0.66 : 0.6, big: false, loose: s < 0.08 || 'sits' }));
       i++;
     }
   };

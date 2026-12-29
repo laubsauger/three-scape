@@ -1,5 +1,5 @@
 // Small things that make air and water visible: motes, bubble trains, plant pearling, the seep, and the studio around the tank.
-import { BufferGeometry, Mesh, PlaneGeometry, IcosahedronGeometry, InstancedMesh, BufferAttribute, Vector3, Matrix4, CatmullRomCurve3, NodeMaterial, MeshBasicNodeMaterial, BoxGeometry, DoubleSide, NormalBlending, AdditiveBlending } from 'three/webgpu';
+import { BufferGeometry, Mesh, PlaneGeometry, IcosahedronGeometry, InstancedMesh, BufferAttribute, Vector3, Matrix4, NodeMaterial, MeshBasicNodeMaterial, BoxGeometry, DoubleSide, NormalBlending, AdditiveBlending } from 'three/webgpu';
 import { vec2, vec3, vec4, float, attribute, positionLocal, positionGeometry, positionWorld, cameraViewMatrix, cameraPosition, uv, sin, cos, fract, mix, smoothstep, length, min, normalize, Fn, hash, instanceIndex, floor, dot, max, screenUV, abs, exp } from 'three/tsl';
 import { HALF, TANK, WATER_Y, LAYER } from '../config.js';
 import { U } from '../core/env.js';
@@ -69,35 +69,9 @@ export function buildAtmos(world) {
     world.place(mesh, 'wet', { mirror: false, shadow: false }).userData.noLod = true;
   }
 
-  // ---- The seep: a thin wet film with running threads, ending in drips that ring the surface ----
+  // ---- The seep: the water itself runs in the film of the stone (rocks.js); here are the drips that ring the surface ----
   {
     const pts = layout.seep.map((q) => new Vector3(...cm(q)));
-    const curve = new CatmullRomCurve3(pts);
-    const seg = 90, across = 14, pos = [], uvs = [], idx = [];
-    for (let i = 0; i <= seg; i++) {
-      const u = i / seg, p = curve.getPoint(u), tan = curve.getTangent(u);
-      const side = new Vector3(tan.z, 0, -tan.x).normalize();
-      const w = 0.22 + 0.5 * Math.sin(u * Math.PI * 0.55);
-      for (let j = 0; j <= across; j++) {
-        const v = j / across - 0.5, q = p.clone().addScaledVector(side, v * w * 2);
-        q.y += 0.045 - v * v * 0.08;
-        pos.push(q.x, q.y, q.z); uvs.push(v + 0.5, u);
-        if (i < seg && j < across) { const a = i * (across + 1) + j; idx.push(a, a + 1, a + across + 1, a + 1, a + across + 2, a + across + 1); }
-      }
-    }
-    const g = new BufferGeometry();
-    g.setAttribute('position', new BufferAttribute(new Float32Array(pos), 3)); g.setAttribute('uv', new BufferAttribute(new Float32Array(uvs), 2)); g.setIndex(idx); g.computeVertexNormals();
-    const thread = Fn(([q]) => {
-      const x = q.x.mul(9).add(sin(q.y.mul(17)).mul(0.7)).add(sin(q.y.mul(41)).mul(0.25));
-      return sin(x.mul(3.14159)).abs().pow(1.6).mul(sin(q.y.mul(70).sub(U.time.mul(5.5)).add(sin(x.mul(4)))).mul(0.22).add(0.78));
-    });
-    const e = 0.004, uvn = uv();
-    const h = thread(uvn), hx = thread(uvn.add(vec2(e, 0))).sub(h).div(e), hy = thread(uvn.add(vec2(0, e))).sub(h).div(e);
-    const n = normalize(vec3(hx.mul(-0.05), 1, hy.mul(-0.02).add(0.2)));
-    const edge = smoothstep(0, 0.2, uvn.x).mul(smoothstep(1, 0.8, uvn.x));
-    const m = tankMaterial({ name: 'seep', color: vec3(0.03, 0.035, 0.028), roughness: float(0.04), normal: n, mask: h.mul(edge).greaterThan(0.3).or(uvn.y.lessThan(0.74).and(edge.mul(h).greaterThan(0.12))) });
-    m.name = 'seep';
-    world.place(new Mesh(g, m), 'dry', { shadow: false });
     const end = pts[pts.length - 1];
     let t = 0;
     world.onUpdate((dt) => { t -= dt; if (t < 0) { t = 0.12 + Math.random() * 0.4; world.water.ripple(end.x + (Math.random() - 0.5) * 0.7, end.z + 0.05 + Math.random() * 0.1, 0.12 + Math.random() * 0.1, -0.012 - Math.random() * 0.014); } });
