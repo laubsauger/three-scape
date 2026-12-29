@@ -635,7 +635,7 @@ export function buildAquatic(world) {
       for (const q of from) {
         if (n >= count) break;
         if (!up(q) || spots.some((c) => c.p.distanceTo(q.p) < gap)) continue;
-        const high = E.mossFoot && isWood(q.id) ? clamp((q.p.y - E.mossFoot) / 4) : 0; // mossFoot: thick at the foot of a trunk, further up only a thin, broken fur
+        const high = E.mossFoot && wood.includes(q.id) ? clamp((q.p.y - E.mossFoot) / 4) : 0; // mossFoot: thick at the foot of a trunk, further up only a thin, broken fur
         if (r() < high * 1.2) continue;
         const R = R0 * (0.65 + r() * 0.75) * (1 - high * 0.45);
         spots.push({ p: q.p, n: q.n, id: q.id, R, H: thick * (0.7 + r() * 0.6) * (1 - high * 0.65) }); n++;
