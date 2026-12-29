@@ -1,6 +1,6 @@
 // Small CPU mesh helpers and shader helpers shared by rocks, wood and substrate.
 import { BufferGeometry, BufferAttribute, Mesh, Vector3 } from 'three/webgpu';
-import { If, Loop, Break, Fn, int, uniform, max, mix, dot, vec2, vec3, vec4, float, uv, texture, varying, positionWorld, cameraPosition, select, abs, pow, normalize, smoothstep, floor, fract, min, length } from 'three/tsl';
+import { If, Loop, Break, Fn, int, uniform, max, mix, dot, vec2, vec3, vec4, float, uv, texture, varying, positionWorld, cameraPosition, select, abs, normalize, smoothstep, floor, fract, min, length } from 'three/tsl';
 import { MeshoptSimplifier } from 'meshoptimizer';
 import { tnoise, hash1, hash2 } from '../core/noise.js';
 import { bake } from '../core/bake.js';
@@ -100,7 +100,7 @@ export function mergeParts(parts) {
   return g;
 }
 /** Places a surface that crosses the waterline as up to three meshes over the same vertices, so that no optical path draws the half it cannot show. */
-export function placeSplit(world, g, material, name, options) {
+export function placeSplit(world, g, material, name, { order = 0, ...options } = {}) { // order below 0: drawn before the plants, which then cost nothing where it hides them
   const y = g.attributes.position, side = (i) => (y.getY(i) < WATER_Y - 0.02 ? 0 : y.getY(i) > WATER_Y + 0.02 ? 2 : 1);
   const cut = (ix) => { const o = [[], [], []]; for (let i = 0; i < ix.length; i += 3) { const a = side(ix[i]); o[a === side(ix[i + 1]) && a === side(ix[i + 2]) ? a : 1].push(ix[i], ix[i + 1], ix[i + 2]); } return o.map((l) => Uint32Array.from(l)); };
   const full = cut(g.index.array), short = g.userData.short && cut(g.userData.short);
@@ -108,7 +108,7 @@ export function placeSplit(world, g, material, name, options) {
     if (!full[k].length) return;
     const h = new BufferGeometry(); for (const n in g.attributes) h.setAttribute(n, g.attributes[n]);
     h.setIndex(new BufferAttribute(full[k], 1)); if (short) h.userData.short = short[k];
-    const m = new Mesh(h, material); m.name = `${name}-${where}`; world.place(m, where, options);
+    const m = new Mesh(h, material); m.name = `${name}-${where}`; m.renderOrder = order; world.place(m, where, options);
   });
 }
 /** A CPU-side mesh (never drawn) that plant builders scatter on; the drawn mesh is merged for speed. */
@@ -155,16 +155,6 @@ export function bakeRelief(renderer, size, node, slope, name) {
 const unfolded = mirrorPoint(positionWorld);
 export const eyePoint = varying(mirrorPoint(select(path.mode.greaterThan(0.5), interfacePoint(unfolded, cameraPosition), cameraPosition)), 'vEyePoint');
 export const toEye = normalize(eyePoint.sub(positionWorld));
-
-/** Triplanar lookup in space q with normal nq. Returns { h, extra, n } with n the bump gradient in q space. */
-export function triplanar(tex, q, nq, scale) {
-  const w0 = pow(abs(nq), vec3(5)).toVar(), w = w0.div(w0.x.add(w0.y).add(w0.z)).toVar();
-  const t = texture(tex);
-  const X = t.sample(q.zy.mul(scale)).toVar(), Y = t.sample(q.xz.mul(scale).add(0.37)).toVar(), Z = t.sample(q.xy.mul(scale).add(0.71)).toVar();
-  const s = X.mul(w.x).add(Y.mul(w.y)).add(Z.mul(w.z)).toVar();
-  const g = vec3(0, X.z.sub(0.5), X.y.sub(0.5)).mul(w.x).add(vec3(Y.y.sub(0.5), 0, Y.z.sub(0.5)).mul(w.y)).add(vec3(Z.y.sub(0.5), Z.z.sub(0.5), 0).mul(w.z));
-  return { h: s.x, extra: s.w, g };
-}
 
 /** 0 switches all relief marching off, to compare or to save time. */
 export const parallax = uniform(1);

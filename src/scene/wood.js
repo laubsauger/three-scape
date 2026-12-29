@@ -2,7 +2,7 @@
 import { CatmullRomCurve3, Vector3 } from 'three/webgpu';
 import { Fn, vec2, vec3, vec4, float, uv, attribute, positionWorld, cameraViewMatrix, normalWorldGeometry, mix, smoothstep, abs, floor, step, normalize, color, cross, texture, max, dot, positionLocal, normalLocal, cameraPosition, cameraProjectionMatrix, screenSize, dFdx, dFdy, length } from 'three/tsl';
 import { rng, noise3, tnoise, hash2 } from '../core/noise.js';
-import { tankMaterial } from '../core/material.js';
+import { tankMaterial, path } from '../core/material.js';
 import { WATER_Y } from '../config.js';
 import { stone } from './rocks.js';
 import { clamp01, sstep, vertexNormals, relief, levels, mergeParts, placeSplit, proxy, fb, ridge, bakeSurface, surfaceGradient, march, toEye, cellular } from './meshkit.js';
@@ -187,12 +187,12 @@ function woodMaterial(renderer, feet) {
   const N = normalize(normalWorldGeometry), Tn = normalize(t.xyz.sub(N.mul(dot(t.xyz, N)))), Un = cross(Tn, N);
   const px = max(length(dFdx(positionWorld)), length(dFdy(positionWorld))), stout = smoothstep(0.03, 0.45, t.w).toVar(); // twigs carry little relief
   const gx = dFdx(a.xy).toVar(), gy = dFdy(a.xy).toVar(), eN = dot(toEye, N).toVar(), eF = toEye.sub(N.mul(eN)), eT = vec2(dot(eF, attribute('aU', 'vec4').xyz), dot(eF, Tn).div(2.1)); // smooth across triangles, or the grain would break at every edge
-  const hit = march(a.xy, vec3(eT, eN.max(0)), stout.mul(FURROW), mix(float(8), 18, smoothstep(0.005, 0.0015, px)), smoothstep(0.011, 0.004, px).mul(stout), (p) => bark.a.sample(p).grad(gx, gy).w, 0.34).toVar();
+  const hit = march(a.xy, vec3(eT, eN.max(0)), stout.mul(FURROW), mix(float(8), 18, smoothstep(0.005, 0.0015, px)), smoothstep(0.011, 0.004, px).mul(stout).mul(path.mirrorOn.oneMinus()), (p) => bark.a.sample(p).grad(gx, gy).w, 0.34).toVar();
   const P = a.xy.add(hit.xy).toVar(), k2 = vec2(3, 2);
   const s1 = bark.a.sample(P).grad(gx, gy).toVar(), n1 = bark.b.sample(P).grad(gx, gy).toVar(), s2 = bark.a.sample(P.mul(k2).add(0.4)).grad(gx.mul(k2), gy.mul(k2)).toVar(), n2 = bark.b.sample(P.mul(k2).add(0.4)).grad(gx.mul(k2), gy.mul(k2)).toVar();
   // Slow, isotropic patches for stains and films, and a fuzz-sized texture, borrowed from the stone tiles.
   const pw = positionWorld, iso = vec2(pw.x.add(pw.z.mul(0.7)), pw.y.sub(pw.z.mul(0.5)));
-  const blot = stone.face.sample(iso.mul(0.085)).toVar(), blot2 = stone.face.sample(iso.mul(0.27).add(0.4)).toVar(), fuzz = texture(stone.grit).sample(iso.mul(1.45)).toVar();
+  const blot = stone.face.sample(iso.mul(0.085)).toVar(), blot2 = stone.face.sample(iso.mul(0.27).add(0.4)).toVar(), fuzz = stone.face.sample(iso.mul(0.9).add(0.2)).wxy.toVar(); // no tile of its own: samplers are short
   const h = s1.w.mul(0.65).add(s2.w.mul(0.35)).toVar(), cav = a.z.clamp(-1.6, 1.6).toVar(), torn = a.w.max(0), damp = a.w.negate().max(0).toVar();
   const crack = max(n1.z, n2.z.mul(0.45)).toVar(), open = s1.z.mul(s2.z.mul(0.4).add(0.6)).toVar();
   const y = pw.y.sub(WATER_Y), rag = s1.x.sub(0.5).mul(0.4).add(blot.x.sub(0.5).mul(1.1));
@@ -206,7 +206,7 @@ function woodMaterial(renderer, feet) {
   const cover = max(algae.mul(0.7), max(moss.mul(dry).mul(0.7), smoothstep(0.1, 0.5, lichen))).toVar();
   const keep = cover.oneMinus();
   const nT = n1.xy.sub(0.5).mul(2).mul(stout.mul(0.8).add(0.2)).add(n2.xy.sub(0.5).mul(0.9)).mul(keep.mul(0.6).add(0.4));
-  const fz = fuzz.yz.sub(0.5).mul(cover).mul(1.6);
+  const fz = fuzz.yx.sub(0.5).mul(cover).mul(1.6);
   const normal = normalize(N.add(Un.mul(nT.x.sub(fz.x))).add(Tn.mul(nT.y.sub(fz.y))));
 
   // Wet umber heartwood below; silver-tan and bleached above, warmer where the weather has not reached.
@@ -358,5 +358,5 @@ export function buildWood(world) {
     });
   }
   // One merged surface: one or two draws per optical path.
-  placeSplit(world, mergeParts(parts), woodMaterial(world.renderer, world.feet), 'wood');
+  placeSplit(world, mergeParts(parts), woodMaterial(world.renderer, world.feet.spare), 'wood', { order: -2 });
 }

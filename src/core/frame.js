@@ -62,6 +62,14 @@ export function createFrame({ renderer, scene, camera, tier, water, lights, cull
       const lit = shadowTex[i].sample(vec2(s.x, s.y.oneMinus())).compare(s.z.sub(0.0003));
       return lampAt[i](p).mul(lit).mul(smoothstep(0.5, 0.36, r)).mul(step(0, c.w));
     };
+    // The slow swell of the surface gathers the light into a few broad beams that wander and fade. They are laid out where the
+    // light enters the water, so they fan out from the lamp, and between them the water stays clear.
+    const swell = (i, p) => {
+      const l = normalize(p.sub(vec3(lampPos[i]))).xz.div(1.333), T = U.time;
+      const s = p.xz.sub(l.div(l.dot(l).oneMinus().sqrt()).mul(float(WATER_Y).sub(p.y).max(0))).toVar();
+      const g = sin(s.x.mul(2.3).add(T.mul(0.13)).add(sin(s.y.mul(1.1).sub(T.mul(0.08))).mul(1.5))).mul(0.6).add(sin(s.x.mul(1.13).sub(T.mul(0.07)).add(s.y.mul(0.9)).add(i * 2)).mul(0.4));
+      return smoothstep(0.05, 0.95, g).mul(uBeam).add(0.35);
+    };
     // Mostly forward scattering: beams glow when you look towards a lamp.
     const phase = (i, p, rd) => { const c = dot(rd, normalize(vec3(lampPos[i]).sub(p))); return float(0.55).add(c.mul(c).mul(0.35)).add(pow(c.max(0), 6).mul(0.8)); };
     volQuad = quad('shafts', Fn(() => {
@@ -90,6 +98,7 @@ export function createFrame({ renderer, scene, camera, tier, water, lights, cull
           for (let q = 0; q < LAMPS.x.length; q++) {
             // Focused light carries the visible shafts; the even part of it would only be haze.
             const k = lampLight(q, p).toVar(); k.mulAssign(luminance(k).pow(2).mul(1.3).add(0.018)); k.divAssign(luminance(k).mul(0.45).add(1));
+            k.mulAssign(swell(q, p));
             sum.addAssign(k.mul(transmit(s)).mul(phase(q, p, rd)));
           }
         });
@@ -113,7 +122,7 @@ export function createFrame({ renderer, scene, camera, tier, water, lights, cull
           airSum.mulAssign(ds.mul(U.mist));
         });
       });
-      return vec4(sum.mul(U.keyColor).mul(U.fogColor.mul(2.2).add(0.12)).add(airSum.mul(U.keyColor)), 1);
+      return vec4(sum.mul(U.keyColor).mul(U.fogColor.mul(2.2).add(0.12)).mul(vec3(1.18, 1.0, 0.84)).add(airSum.mul(U.keyColor)), 1);
     })());
   };
 
@@ -173,7 +182,7 @@ export function createFrame({ renderer, scene, camera, tier, water, lights, cull
   const fromY = Fn(([c]) => vec3(c.x.add(c.y).sub(c.z), c.x.add(c.z), c.x.sub(c.y).sub(c.z)));
   const squash = (c) => c.div(luminance(c).add(1));
   const unsquash = (c) => c.div(float(1).sub(luminance(c)).max(0.002));
-  const uSlip = uniform(1), uGo = uniform(8), uC = uniform(0.075), uK = uniform(-0.65), uS = uniform(0.35); // how much slip between neighbours still counts as one movement, in pixels
+  const uSlip = uniform(1), uGo = uniform(8), uC = uniform(0.075), uK = uniform(-0.65), uS = uniform(0.35), uBeam = uniform(6); // how much slip between neighbours still counts as one movement, in pixels
   const taaQuad = quad('taa', Fn(() => {
     const px = vec2(1).div(uIn);
     const best = vec3(0, 0, 2).toVar();
@@ -310,7 +319,7 @@ export function createFrame({ renderer, scene, camera, tier, water, lights, cull
       for (let i = 3; i < px.length; i += 4) d.push(DataUtils.fromHalfFloat(px[i]));
       return d.sort((a, b) => a - b);
     },
-    tune: { slip: uSlip, go: uGo, c: uC, k: uK, s: uS }, ui, targets: { main, mirror, vol, comp }, skip, reset() { uReset.value = 1; },
+    tune: { slip: uSlip, go: uGo, c: uC, k: uK, s: uS, beam: uBeam }, ui, targets: { main, mirror, vol, comp }, skip, reset() { uReset.value = 1; },
     render() {
       resize();
       const old = renderer.autoClear;

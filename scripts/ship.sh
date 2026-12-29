@@ -13,6 +13,6 @@ mkdir "$t/site"; ln -s "$t/dist" "$t/site/three-scape"
 (cd "$t/site" && exec python3 -m http.server 5313 >/dev/null 2>&1) & srv=$!
 trap 'kill $srv 2>/dev/null' EXIT
 sleep 1
-node scripts/shot.mjs --url http://localhost:5313/three-scape/ --views hero,inside --hour 13 --out shots/ship --timeout 150 | grep -v NonIndexed | tee "$t/log"
+scripts/gpu.sh node scripts/shot.mjs --url http://localhost:5313/three-scape/ --views hero,inside --hour 13 --out shots/ship --timeout 150 | grep -v NonIndexed | tee "$t/log"
 grep -q "errors/warnings: 0" "$t/log" || { echo "NOT SHIPPED"; exit 1; }
 echo "Checked. Look at shots/ship first, then: scripts/ship.sh \"message\" go $tree"

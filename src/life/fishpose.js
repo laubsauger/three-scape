@@ -41,7 +41,7 @@ export const bodyPose = (sp) => (st) => {
   const reach = p.x.sub(PIVOT - sp.mouth * 2.1).max(0);
   p.y.subAssign(select(barbel, 0, aux.y).mul(e.z).mul(reach).mul(0.85));
   p.x.addAssign(select(barbel, 0, aux.y).mul(e.z).mul(0.008));
-  p.z.addAssign(sign(p.z).mul(aux.z).mul(e.w).mul(0.016));
+  p.z.addAssign(sign(p.z).mul(sp.sucker ? select(barbel, 0, aux.z) : aux.z).mul(e.w).mul(0.016));
   if (sp.sucker) p.z.mulAssign(select(aux.x.greaterThan(PART.disc - 0.5), aux.y.mul(e.z).mul(0.14).add(1), 1)); // the lips rasp
   if (sp.barbels) {
     const k = select(barbel, aux.y.mul(aux.y), 0).toVar();

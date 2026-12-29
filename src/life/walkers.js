@@ -257,7 +257,7 @@ export function moveSnail(M, a, dt) {
   if (a.node.perch) aim(M, a.node);
   if (v > 0 && crawl(a, dt, v, 0.35)) {
     if (a.node.perch) { const n = a.node; if (n.perch.user) { a.node = a.from; return; } land(M, a, n); a.leafOn.until = M.t + 240 + a.rand() * 500; return; }
-    if (a.rand() < 0.12 && M.world.perch) { const p = M.world.perch.find((q) => !q.user && q.w > a.len * 0.4 && (q.long ||= long(q)) > a.len * 2 && Math.hypot(q.foot[0] - a.x, q.foot[1] - a.y, q.foot[2] - a.z) < 0.3 && Math.hypot(q.pts[0][0] - a.x, q.pts[0][1] - a.y, q.pts[0][2] - a.z) < 0.5); if (p) { a.node = leafNode(p, 0.05); aim(M, a.node); a.tn = null; return; } } a.node.algae *= 0.3; nextNode(M, a, a.ok, a.state === 'climb' ? [a.x, 9, a.z] : a.y > WATER_Y - 0.1 && M.day > 0.12 ? [a.x, 0, a.z] : null, 1); }
+    if (a.rand() < 0.12 && M.world.perch) { const p = M.world.perch.find((q) => !q.user && q.w > a.len * 0.55 && (q.long ||= long(q)) > a.len * 2 && Math.hypot(q.foot[0] - a.x, q.foot[1] - a.y, q.foot[2] - a.z) < 0.3 && Math.hypot(q.pts[0][0] - a.x, q.pts[0][1] - a.y, q.pts[0][2] - a.z) < 0.5); if (p) { a.node = leafNode(p, 0.05); aim(M, a.node); a.tn = null; return; } } a.node.algae *= 0.3; nextNode(M, a, a.ok, a.state === 'climb' ? [a.x, 9, a.z] : a.y > WATER_Y - 0.1 && M.day > 0.12 ? [a.x, 0, a.z] : null, 1); }
   if (!a.node.perch) footing(M, a, dt, [0.42, 0.4, 0.2], 0, 0.02); pose(a, dt, 1.2); a.wave = (a.wave + dt * (0.6 + v * 60)) % 628.3;
 }
 export function writeSnail(a, d) {

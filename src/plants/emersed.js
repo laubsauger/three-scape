@@ -34,6 +34,7 @@ function falling(world, tips, feet, wetAt, material) {
     if (spots.length >= 9) break;
     if (spots.some((o) => Math.hypot(o.x - t.x, o.z - t.z) < 0.7) || feet.some((f) => f[1] < t.y - 0.1 && f[1] > WATER_Y - 0.1 && Math.hypot(f[0] - t.x, f[2] - t.z) < 0.22)) continue;
     let free = true; for (let y = t.y - 0.1; y > WATER_Y - 0.1 && free; y -= 0.12) free = world.solid(t.x, y, t.z) > 0.12;
+    for (let z = t.z + 0.1; z < HALF.z && free; z += 0.15) free = world.solid(t.x, t.y - 0.1, z) > 0.02; // not behind the log, where nobody sees it
     if (free) spots.push(t);
   }
   if (!spots.length || !material) return 0;
@@ -47,7 +48,7 @@ function falling(world, tips, feet, wetAt, material) {
     if (!s.spot) {
       if ((s.wait -= dt) > 0) return;
       let k = Math.floor(Math.random() * spots.length); if (k === s.last) k = (k + 1) % spots.length;
-      s.last = k; s.spot = spots[k]; s.grow = 0; s.long = 5 + Math.random() * 4; s.v = 0; s.size = 0.019 + Math.random() * 0.006;
+      s.last = k; s.spot = spots[k]; s.grow = 0; s.long = 5 + Math.random() * 4; s.v = 0; s.size = 0.016 + Math.random() * 0.005;
       const w = wetAt(s.spot.g, s.spot.mv, s.spot.q, s.spot.v); // it hangs on the leaf, so it moves with it
       for (const [name, of] of [['iSeed', w.seed], ['iSway', w.sway], ['iNod', w.nod], ['iAxis', w.axis]]) { at[name].array.set(of); at[name].needsUpdate = true; }
     }
@@ -58,8 +59,8 @@ function falling(world, tips, feet, wetAt, material) {
     }
     s.v += 98 * dt; s.y -= s.v * dt; // 9.8 m/s2, one unit is 10 cm
     if (s.y > WATER_Y) { show(s.size, 1.1); return; }
-    world.water.ripple(s.spot.x, s.spot.z, 0.11, -0.03);
-    s.y = -1; show(0, 1); s.spot = null; s.wait = 4 + 27 * Math.random() ** 1.4;
+    world.water.ripple(s.spot.x, s.spot.z, 0.15, -0.05);
+    s.y = -1; show(0, 1); s.spot = null; s.wait = 5 + 26 * Math.random() ** 1.4;
   });
   return `${tips.length}, drops fall from ${spots.map((o) => [o.x, o.y, o.z].map((e) => e.toFixed(1)).join(' ')).join(', ')}`;
 }
@@ -187,7 +188,7 @@ export async function buildEmersed(world) {
     const { position: po, aA, aB } = g.attributes, mv = mat.userData.move || {};
     for (const q of items) {
       feetAt.push(q.p);
-      if (q.p[1] < WATER_Y || q.p[1] > 9.6 || /cushion|fernmoss|usneoides|litter/.test(mat.name)) continue;
+      if (q.p[1] < WATER_Y || q.p[1] > 9.6 || /cushion|fernmoss|litter/.test(mat.name) || mv.swing) continue; // a drop would seem to float beside a thread
       for (let v = 6; v < po.count; v++) {
         if (aA.getY(v) < 0.97 || aB.getY(v) > 0.5) continue;
         const [x, y, z] = vx.fromBufferAttribute(po, v).applyMatrix4(q.m).toArray();

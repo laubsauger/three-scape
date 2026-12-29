@@ -39,13 +39,13 @@ export function shrimpShell() {
   const limb = (part, idx, side, base, pts, radii, sides, flat = 1) => g.tube(pts, radii, sides, (v) => ({ aux: [part, idx, v, side], base: [...base, part === SH.swim ? idx + 1 : 0] }), flat);
   // Drawn from the inside out, so each clear layer blends over the one below: flesh, paddles, plates from the tail forward, legs.
   const cT = curve([-0.48, -0.36, -0.2, -0.05, 0.1, 0.24, 0.32, 0.352], [0.018, 0.034, 0.05, 0.056, 0.053, 0.048, 0.034, 0.002]), cB = curve([-0.48, -0.36, -0.2, -0.05, 0.1, 0.24, 0.32, 0.352], [0.014, 0.024, 0.036, 0.042, 0.05, 0.046, 0.03, 0.002]);
-  patch(g, 34, 14, (u, v) => { const x = mixn(-0.48, 0.352, 1 - (1 - u) ** 1.25), a = v * Math.PI * 2, c = Math.cos(a); return [x, (c > 0 ? cT(x) : cB(x)) * c * 1.17, Math.sin(a) * cT(x) * 0.8]; }, (u, v, p) => ({ aux: [SH.core, X0 - p[0], v, 0], base: [0, 0, 0, jointOf(p[0])] }));
+  patch(g, 24, 12, (u, v) => { const x = mixn(-0.48, 0.352, 1 - (1 - u) ** 1.25), a = v * Math.PI * 2, c = Math.cos(a); return [x, (c > 0 ? cT(x) : cB(x)) * c * 1.17, Math.sin(a) * cT(x) * 0.8]; }, (u, v, p) => ({ aux: [SH.core, X0 - p[0], v, 0], base: [0, 0, 0, jointOf(p[0])] }));
   for (let i = 0; i < 5; i++) for (const side of [1, -1]) { // a short stem and a leaf-shaped paddle
     const [a, b, , , w] = PLATES[i], k = 1 - i * 0.09; limb(SH.swim, i, side, [(a + b) / 2 - 0.005, -0.034 + i * 0.003, side * w * 0.5], [[0, 0, 0], [0.004, -0.02 * k, side * 0.006], [0, -0.034 * k, side * 0.009], [-0.012, -0.056 * k, side * 0.01], [-0.026, -0.078 * k, side * 0.009], [-0.036, -0.09 * k, side * 0.008]], [0.006, 0.0065, 0.009, 0.0135, 0.0105, 0.002], 6, 0.35);
   }
   for (const i of [5, 4, 3, 2, 0, 1]) { // the second flap lies over its neighbours on both sides, as in every shrimp of this family
     const [a, b, t0, t1, w0, w1, P] = PLATES[i], over = i === 1 ? 1.022 : 1;
-    patch(g, 7, 22, (v, u) => {
+    patch(g, 5, 18, (v, u) => {
       const w = u * 2 - 1, m = Math.abs(w), lip = (0.968 + 0.03 * sstep(0, 0.4, v) + 0.016 * Math.sin(Math.PI * v) - 0.006 * sstep(0.9, 1, v)) * over, T = mixn(t0, t1, v) * lip, W = mixn(w0, w1, v) * lip;
       const ph = Math.min(1, m / 0.6) * Math.PI / 2, t = Math.max(0, (m - 0.6) / 0.4), hang = P * (0.5 + 0.5 * Math.max(0, Math.sin(Math.PI * Math.min(1, 0.08 + v * 0.86))) ** 0.6);
       return [mixn(a, b, v) + (i === 1 ? 0.014 * (0.5 - v) * -2 * t : 0), Math.cos(ph) * T - t * hang, Math.sign(w) * W * (Math.sin(ph) - 0.1 * t - 0.12 * t * t)];
@@ -58,7 +58,7 @@ export function shrimpShell() {
   });
   // Head shield with a slanting rear edge, the saw on the brow, and the two scales that shade the feelers.
   const hT = curve([0.0, 0.08, 0.16, 0.25, 0.32, 0.362], [0.0815, 0.083, 0.079, 0.068, 0.051, 0.036]), hB = curve([0.0, 0.1, 0.2, 0.3, 0.362], [0.058, 0.07, 0.07, 0.054, 0.03]), hW = curve([0.0, 0.1, 0.2, 0.3, 0.362], [0.06, 0.063, 0.06, 0.047, 0.031]);
-  patch(g, 20, 26, (v, u) => {
+  patch(g, 14, 22, (v, u) => {
     const w = u * 2 - 1, ph = w * 2.55, m = Math.abs(w), x = mixn(0.362 - 0.045 * m ** 3 - 0.016 * Math.exp(-(((m - 0.34) / 0.1) ** 2)), 0.005 + 0.05 * m * m, v), c = Math.cos(ph), lip = 1 + 0.02 * sstep(0.85, 1, v);
     return [x, (c > 0 ? hT(x) : hB(x)) * c * lip, Math.sin(ph) * hW(x) * lip];
   }, (v, u, p) => ({ aux: [SH.body, X0 - p[0], u, v * 0.93], base: [0, 0, 0, 0] }));
@@ -81,7 +81,7 @@ export function shrimpShell() {
     limb(SH.ant, 0, side, [0.36, -0.004, side * 0.018], long, r1, 4);
     for (const [k, len] of [[1, 0.42], [2, 0.32]]) { const p = [], r2 = []; for (let i = 0; i <= 11; i++) { const v = i / 11; p.push([len * v, 0.09 * k * v * v + 0.02 * v, side * (0.06 * k * v)]); r2.push(v < 0.12 ? 0.007 - k * 0.0008 : 0.0026 * (1 - v) ** 0.8 + 0.0007); } limb(SH.ant, k, side, [0.355, 0.012, side * 0.01], p, r2, 4); }
   }
-  const out = g.build(); out.userData.limbs = true; out.userData.coarse = 0.6; return out;
+  const out = g.build(); out.userData.limbs = true; out.userData.coarse = 1.15; out.userData.nearAt = 0.5; return out; // many and small: the full mesh is for the few right in front
 }
 export function shrimpInner() { // what shows through the shell: gut, liver, eggs; and the black eyes on their stalks
   const g = new Geo(SPEC), at = (x) => ({ base: [0, 0, 0, jointOf(x)] });
@@ -90,8 +90,8 @@ export function shrimpInner() { // what shows through the shell: gut, liver, egg
   g.tube(p, r, 6, (v, i) => ({ aux: [SH.gut, v, 0, 0], ...at(p[i][0]) }));
   g.ball([0.205, 0.004, 0], [0.066, 0.034, 0.028], 14, 9, () => ({ aux: [SH.gut, 0, 1, 0], base: [0, 0, 0, 0] })); g.ball([0.285, 0.02, 0], [0.03, 0.02, 0.018], 10, 7, () => ({ aux: [SH.gut, 0.6, 1, 0], base: [0, 0, 0, 0] }));
   g.ball([0.12, 0.044, 0], [0.09, 0.02, 0.034], 12, 8, () => ({ aux: [SH.eggs, 0, 0, 0], base: [0, 0, 0, 0] })); // saddle
-  for (let i = 0; i < 26; i++) { const u = i / 26, a = i * 2.4, x = -0.02 - u * 0.25; g.ball([x, -0.06 + u * 0.014 + Math.sin(a) * 0.014, Math.cos(a) * 0.026], [0.0145, 0.0125, 0.0125], 7, 5, (n) => ({ aux: [SH.eggs, 1, u, 0], normal: n, ...at(x) })); }
-  const out = g.build(); out.userData.coarse = 0.8; return out;
+  for (let i = 0; i < 26; i++) { const u = i / 26, a = i * 2.4, x = -0.02 - u * 0.25; g.ball([x, -0.06 + u * 0.014 + Math.sin(a) * 0.014, Math.cos(a) * 0.026], [0.0145, 0.0125, 0.0125], 6, 4, (n) => ({ aux: [SH.eggs, 1, u, 0], normal: n, ...at(x) })); }
+  const out = g.build(); out.userData.coarse = 0.9; out.userData.nearAt = 0.5; return out;
 }
 export const shrimpPose = (st) => {
   const P = attribute('position', 'vec3'), N0 = attribute('normal', 'vec3'), A = attribute('aux', 'vec4'), B = attribute('base', 'vec4');

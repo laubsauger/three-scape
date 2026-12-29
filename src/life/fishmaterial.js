@@ -286,10 +286,10 @@ export function bodySurface(name, sp, rig, base) {
       let sucker = vec3(0.3, 0.2, 0.12);
       if (sp.sucker) {
         const q = vec2(aux.z.mul(30).add(floor(aux.y.mul(9)).mul(0.5)), aux.y.mul(9)), knob = smoothstep(0.5, 0.15, length(fract(q).sub(0.5))).mul(smoothstep(0.95, 0.8, aux.y)).mul(smoothstep(0.18, 0.3, aux.y)).mul(smoothstep(0.6, 0.2, fwidth(q.y)));
-        const lip = mix(vec3(0.17, 0.115, 0.085), vec3(0.25, 0.185, 0.14), knob).mul(mix(1, 0.6, smoothstep(0.85, 1, aux.y))), hole = smoothstep(0.24, 0.13, length(vec2(cos(aux.z.mul(6.2832)).mul(1.9), sin(aux.z.mul(6.2832))).mul(aux.y)));
+        const lip = mix(vec3(0.17, 0.128, 0.102), vec3(0.24, 0.195, 0.16), knob).mul(mix(1, 0.65, smoothstep(0.85, 1, aux.y))), hole = smoothstep(0.24, 0.13, length(vec2(cos(aux.z.mul(6.2832)).mul(1.9), sin(aux.z.mul(6.2832))).mul(aux.y)));
         sucker = select(isDisc, mix(lip, vec3(0.02, 0.007, 0.006), hole), vec3(0.2, 0.15, 0.1));
       }
-      const thru = vec3(k.thru || vec3(0)).toVar(); if (sp.sucker) thru.mulAssign(select(isBarbel, sucker.mul(1.6), 1));
+      const thru = vec3(k.thru || vec3(0)).toVar(); if (sp.sucker) thru.mulAssign(select(isBarbel, sucker.mul(3.6), 1));
       if (k.thru) e2.addAssign(thru.mul(ambientAt(positionWorld, V.negate()))); // light that comes through the fish
       // Polished gill cover, and the ring of the iris, are guanine too.
       const oper = smoothstep(sp.eye[0] + sp.eye[2] * 0.45, sp.eye[0] + sp.eye[2] * 0.8, s).mul(headMask.oneMinus()).mul(smoothstep(-0.13, -0.07, y)).mul(smoothstep(sp.U[3] * 0.75, sp.U[3] * 0.2, y)).mul(name === 'rummynose' ? 0.35 : 1);

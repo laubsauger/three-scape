@@ -37,7 +37,7 @@ export function createRig(world) {
       const c = camera.position, zoom = 1 / Math.tan((camera.fov * Math.PI) / 360);
       for (const l of lods) { // whoever is large on screen gets the full mesh
         let n = 0, f = 0, y = 0; const N = l.near.attributes.who.array, F = l.far.attributes.who.array, Y = l.tiny.attributes.who.array;
-        for (let i = 0; i < l.count; i++) { const o = (l.base + i) * STRIDE * 4, s = data[o + 3]; if (!s) continue; const d = Math.hypot(data[o] - c.x, data[o + 1] - c.y, data[o + 2] - c.z); const big = (s * zoom) / d; if (big > 0.24) N[n++] = i; else if (big > 0.085) F[f++] = i; else Y[y++] = i; }
+        for (let i = 0; i < l.count; i++) { const o = (l.base + i) * STRIDE * 4, s = data[o + 3]; if (!s) continue; const d = Math.hypot(data[o] - c.x, data[o + 1] - c.y, data[o + 2] - c.z); const big = (s * zoom) / d; if (big > l.nearAt) N[n++] = i; else if (big > 0.085) F[f++] = i; else Y[y++] = i; }
         l.near.instanceCount = n; l.far.instanceCount = f; l.tiny.instanceCount = y; l.tinyMesh.visible = y > 0 && !l.hidden; l.near.attributes.who.needsUpdate = l.tiny.attributes.who.needsUpdate = l.far.attributes.who.needsUpdate = true;
         l.nearMesh.visible = n > 0 && !l.hidden; l.farMesh.visible = f > 0 && !l.hidden; l.allMesh.visible = !l.hidden;
       }
@@ -71,7 +71,7 @@ export function createRig(world) {
       const put = (index, tag, opts, mat = m) => { const mesh = new Mesh(make(index), mat); mesh.name = name + tag; mesh.renderOrder = order; world.place(mesh, where, opts); return mesh; };
       const nearMesh = put(geometry.index, '', { mirror: false, shadow: false }), farMesh = put(short, ' far', { mirror: false, shadow: false }), tinyMesh = put(least, ' tiny', { mirror: false, shadow: false }), allMesh = put(least, ' reflected', { mirror, shadow });
       allMesh.layers.disable(LAYER.WET); allMesh.layers.disable(LAYER.DRY);
-      const l = { tinyMesh, tiny: tinyMesh.geometry, least: least.count / 3, near: nearMesh.geometry, far: farMesh.geometry, nearMesh, farMesh, allMesh, base, count, full: geometry.index.count / 3, short: short.count / 3, hidden: false };
+      const l = { tinyMesh, tiny: tinyMesh.geometry, least: least.count / 3, near: nearMesh.geometry, far: farMesh.geometry, nearMesh, farMesh, allMesh, base, count, full: geometry.index.count / 3, nearAt: geometry.userData.nearAt || 0.24, short: short.count / 3, hidden: false };
       lods.push(l); return l;
     },
   };

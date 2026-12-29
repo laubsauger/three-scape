@@ -1,10 +1,10 @@
 // Weathered limestone in the Seiryu/Ryuoh family: plane-cut bodies, stepped bedding, fracture blocks, solution pits.
 import { Vector3 } from 'three/webgpu';
-import { Fn, vec2, vec3, vec4, float, uv, attribute, positionWorld, positionLocal, cameraViewMatrix, normalWorldGeometry, mix, smoothstep, step, abs, length, fract, floor, min, normalize, color, texture, max, dot, dFdx, dFdy, select, pow } from 'three/tsl';
+import { Fn, vec2, vec3, vec4, float, uv, attribute, positionWorld, positionLocal, cameraViewMatrix, normalWorldGeometry, mix, smoothstep, step, abs, length, fract, floor, min, normalize, color, texture, max, dot, dFdx, dFdy, select, pow, If, mat4 } from 'three/tsl';
 import { rng, noise3, hash1 } from '../core/noise.js';
-import { tankMaterial } from '../core/material.js';
+import { tankMaterial, path } from '../core/material.js';
 import { WATER_Y, HALF } from '../config.js';
-import { hash, clamp01, sstep, vertexNormals, relief, levels, eyePoint, mergeParts, placeSplit, proxy, fb, bakeRelief, triplanar, cellular, facets, bakeSurface, march, toEye } from './meshkit.js';
+import { hash, clamp01, sstep, vertexNormals, relief, levels, eyePoint, mergeParts, placeSplit, proxy, fb, bakeRelief, cellular, facets, bakeSurface, march, toEye } from './meshkit.js';
 
 const DIP = (-12 * Math.PI) / 180; // bedding of the whole stone family
 
@@ -224,7 +224,7 @@ function rockMaterial(renderer, carry, feet) {
     return vec4(h.clamp(0, 1), speck, 0, 1);
   })(), 1.9, 'grit');
 
-  Object.assign(stone, { face: face.a, grit });
+  Object.assign(stone, { face: face.a }); const gritT = texture(grit);
 
   const a = attribute('aA', 'vec4'), b = attribute('aB', 'vec4');
   const cs = Math.cos(DIP), sn = Math.sin(DIP), rot = (v, s) => vec3(v.x.mul(cs).add(v.y.mul(sn * s)), v.y.mul(cs).sub(v.x.mul(sn * s)), v.z);
@@ -235,15 +235,23 @@ function rockMaterial(renderer, carry, feet) {
   const eq = rot(toEye, 1).toVar(), isX = an.x.greaterThan(max(an.y, an.z)), isY = an.y.greaterThan(max(an.x, an.z));
   const pick = (v) => select(isX, v.zy, select(isY, v.xz, v.xy)), P2 = pick(q0).toVar(), dx = dFdx(P2).mul(SC).toVar(), dy = dFdy(P2).mul(SC).toVar(), off = select(isX, 0, select(isY, 0.37, 0.71)).toVar();
   const top = max(an.x, max(an.y, an.z)), mid = an.x.add(an.y).add(an.z).sub(top).sub(min(an.x, min(an.y, an.z)));
-  const deep = smoothstep(0.013, 0.005, px).mul(smoothstep(0.02, 0.25, top.sub(mid))).mul(step(0.5, b.w)).toVar();
+  const deep = smoothstep(0.013, 0.005, px).mul(smoothstep(0.02, 0.25, top.sub(mid))).mul(step(0.5, b.w)).mul(path.mirrorOn.oneMinus()).toVar(); // none in a reflection
   const hit = march(P2, vec3(pick(eq), select(isX, abs(eq.x), select(isY, abs(eq.y), abs(eq.z)))), RELIEF * 0.55, 10, deep, (p) => face.a.sample(p.mul(SC).add(off)).grad(dx, dy).w).toVar();
   const q = q0.add(select(isX, vec3(0, hit.y, hit.x), select(isY, vec3(hit.x, 0, hit.y), vec3(hit.xy, 0)))).toVar();
-  const w0 = pow(an, vec3(6)).toVar(), w = w0.div(w0.x.add(w0.y).add(w0.z)).toVar();
-  const tri = (T, scale) => { const s = (p, o, x, y) => T.sample(p.mul(scale).add(o)).grad(x.mul(scale), y.mul(scale)), X = dFdx(q0), Y = dFdy(q0); return [s(q.zy, 0, X.zy, Y.zy).toVar(), s(q.xz, 0.37, X.xz, Y.xz).toVar(), s(q.xy, 0.71, X.xy, Y.xy).toVar()]; };
-  const sum = ([x, y, z]) => x.mul(w.x).add(y.mul(w.y)).add(z.mul(w.z)).toVar();
-  const f1 = sum(tri(face.a, SC)), f3 = sum(tri(face.a, 0.11)), [bx, by, bz] = tri(face.b, SC), gloss = bx.z.mul(w.x).add(by.z.mul(w.y)).add(bz.z.mul(w.z));
-  const o = (v) => v.sub(0.5).mul(2), gF = vec3(0, o(bx.y), o(bx.x)).mul(w.x).add(vec3(o(by.x), 0, o(by.y)).mul(w.y)).add(vec3(o(bz.x), o(bz.y), 0).mul(w.z)).negate();
-  const t1 = { h: f1.w, extra: f1.x }, t3 = { h: f3.w, extra: f3.x }, open = f1.z, t2 = triplanar(grit, q, nq, 2.6);
+  // Every tile is read only in the planes that count: one on most faces, two along the edges.
+  const w0 = pow(an, vec3(6)).toVar(), w1 = w0.div(w0.x.add(w0.y).add(w0.z)).sub(0.04).max(0).toVar(), w = w1.div(w1.x.add(w1.y).add(w1.z)).toVar();
+  const read = Fn(() => {
+    const X = dFdx(q0).toVar(), Y = dFdy(q0).toVar(), Q = q.toVar(), W = w.toVar(), f = vec4(0).toVar(), g = vec4(0).toVar(), s = vec4(0).toVar(), t = vec4(0).toVar(), o = (v) => v.sub(0.5).mul(2);
+    const plane = (k, pick2, shift, lift) => If(k.greaterThan(0), () => {
+      const p = pick2(Q).toVar(), x = pick2(X).toVar(), y = pick2(Y).toVar(), at = (T, scale) => T.sample(p.mul(scale).add(shift)).grad(x.mul(scale), y.mul(scale)).toVar();
+      const b0 = at(face.b, SC), c0 = at(face.a, 0.11), d0 = at(gritT, 2.6);
+      f.addAssign(at(face.a, SC).mul(k)); g.addAssign(vec4(lift(o(b0.x), o(b0.y)).negate(), b0.z).mul(k)); s.addAssign(vec4(c0.w, c0.x, d0.x, d0.w).mul(k)); t.addAssign(vec4(lift(d0.y.sub(0.5), d0.z.sub(0.5)), 0).mul(k));
+    });
+    plane(W.x, (v) => v.zy, 0, (u, v) => vec3(0, v, u)); plane(W.y, (v) => v.xz, 0.37, (u, v) => vec3(u, 0, v)); plane(W.z, (v) => v.xy, 0.71, (u, v) => vec3(u, v, 0));
+    return mat4(f, g, s, t);
+  })().toVar();
+  const f1 = read.element(0).toVar(), f2 = read.element(1).toVar(), f3 = read.element(2).toVar(), gF = f2.xyz, gloss = f2.w;
+  const t1 = { h: f1.w, extra: f1.x }, t3 = { h: f3.x, extra: f3.y }, open = f1.z, t2 = { h: f3.z, extra: f3.w, g: read.element(3).xyz };
   const skin = a.y, big = b.w.min(1), run = b.w.sub(1).clamp(0, 1); // run: 1 where the seep keeps the stone wet
   const cav = a.x.clamp(-1.6, 1.6).toVar();
   const h = t1.h.mul(0.6).add(t2.h.mul(0.4)).toVar();
@@ -408,5 +416,5 @@ export function buildRocks(world) {
   }
 
   const m = rockMaterial(renderer, world.carry, world.feet);
-  placeSplit(world, mergeParts(all), m, 'rocks');
+  placeSplit(world, mergeParts(all), m, 'rocks', { order: -3 });
 }

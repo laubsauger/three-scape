@@ -1,10 +1,10 @@
 // Bed, land terrace and the layered cross-section behind the glass. Grains are a baked tile marched with parallax
 // occlusion; real instanced stones sit on the path, along its edge and behind the front pane.
 import { BufferGeometry, BufferAttribute, DataTexture, DataUtils, RGFormat, RGBAFormat, InstancedBufferAttribute, HalfFloatType, LinearFilter, Matrix4, Mesh, Quaternion, Vector3, Euler } from 'three/webgpu';
-import { Fn, If, vec2, vec3, vec4, float, uv, attribute, positionWorld, positionLocal, positionGeometry, normalWorldGeometry, mix, smoothstep, abs, normalize, color, texture, max, min, dot, dFdx, dFdy, fract, floor, length, select, sin, cos, step, varying } from 'three/tsl';
+import { Fn, If, vec2, vec3, vec4, float, uv, attribute, positionWorld, positionLocal, positionGeometry, normalWorldGeometry, mix, smoothstep, abs, normalize, color, texture, max, min, dot, dFdx, dFdy, fract, floor, length, select, sin, cos, step, varying, mat4 } from 'three/tsl';
 import { rng, noise3, hash1, hash2 } from '../core/noise.js';
 import { bake } from '../core/bake.js';
-import { tankMaterial } from '../core/material.js';
+import { tankMaterial, path } from '../core/material.js';
 import { HALF, WATER_Y } from '../config.js';
 import { createHollow } from './ground.js';
 import { createSand, SIZE } from './sand.js';
@@ -71,6 +71,12 @@ function materials(renderer, dug) {
     return { c: (p) => read(T.c, p), m: (p) => read(T.m, p) };
   };
   const tone = (x) => x.rgb.mul(x.rgb); // undoes the square root
+  /** Blend of the four tiles by layer m (pumice, sand, powder); a layer that is not there is not read. */
+  const layered = (T, k, p, m) => Fn(() => {
+    const q = p.toVar(), a = m.x, b = a.oneMinus().mul(m.y), c = a.oneMinus().mul(m.y.oneMinus()), out = vec4(0).toVar();
+    for (const [w, t] of [[a, T.pum], [b, T.sand], [c.mul(m.z), T.powder], [c.mul(m.z.oneMinus()), T.soil]]) If(w.greaterThan(0.004), () => { out.addAssign(t[k](q).mul(w)); });
+    return out;
+  })();
   const cavity = (m, low) => m.z.mul(1 - low).add(low);
   const cloud = texture(bake(renderer, 512, Fn(() => vec4(fb(uv().mul(4), vec2(4), 6, 0.6), fb(uv().mul(7).add(3), vec2(7), 6, 0.62), fb(uv().mul(23), vec2(23), 4), 1))(), { name: 'cloud' }));
   const P = positionWorld;
@@ -82,7 +88,7 @@ function materials(renderer, dug) {
     // Steep faces of the terrace are read from the side, so grains never stretch.
     const steep = N.y.lessThan(0.6), xz = select(steep, select(abs(N.z).greaterThan(abs(N.x)), P.xy, P.zy), P.xz).toVar();
     const dx = dFdx(xz).toVar(), dy = dFdy(xz).toVar(), px = max(length(dx), length(dy)).toVar();
-    const fade = smoothstep(0.022, 0.007, px).mul(select(steep, 0, 1)).toVar();
+    const fade = smoothstep(0.015, 0.006, px).mul(select(steep, 0, 1)).mul(path.mirrorOn.oneMinus()).toVar();
     const tile = reader(dx, dy), soil = tile(soilT, SOIL), sand = tile(sandT, SAND);
     const wob = cloud.sample(xz.mul(0.31)).y.sub(0.5).mul(0.5).add(cloud.sample(xz.mul(0.9)).z.sub(0.5).mul(0.22)), e = g.x.add(wob).toVar();
     // Whatever stands higher shows: single pellets and stones interlock along the border.
@@ -100,7 +106,12 @@ function materials(renderer, dug) {
     // The grain stands on the slope, not on the level: how fast the ray sinks is measured against the ground it runs over.
     const drop = toEye.y.add(dot(toEye.xz, N.xz.div(N.y.max(0.4)))).add(dot(toEye.xz, vec2(west.sub(east), north.sub(south))).mul(bed).div(2 * tx)).max(0);
     const hit = march(xz, vec3(toEye.x, toEye.z, drop), DEPTH, 12, fade.mul(smoothstep(0.34, 0.12, abs(e)).mul(-0.8).add(1)), heightAt, 0.34).toVar();
-    const p = xz.add(hit.xy).toVar(), s = soil.c(p).toVar(), n = sand.c(p).toVar(), sm = soil.m(p).toVar(), nm = sand.m(p).toVar();
+    // Away from the border only one of the two tiles is read.
+    const p = xz.add(hit.xy).toVar(), both = Fn(() => {
+      const q = p.toVar(), o = [vec4(0.5), vec4(0.5), vec4(0.5), vec4(0.5)].map((v) => v.toVar());
+      If(e.greaterThan(-0.4), () => { o[0].assign(soil.c(q)); o[2].assign(soil.m(q)); }); If(e.lessThan(0.4), () => { o[1].assign(sand.c(q)); o[3].assign(sand.m(q)); });
+      return mat4(...o);
+    })().toVar(), [s, n, sm, nm] = [0, 1, 2, 3].map((i) => both.element(i).toVar());
     const isSoil = soilThere(s.w, n.w).toVar();
     const big = cloud.sample(xz.mul(0.17)).toVar(), mid = cloud.sample(xz.mul(0.61).add(0.3)).toVar();
     let cs = tone(s).mul(mix(0.6, 0.38, under)).mul(big.x.sub(0.5).mul(1.1).add(1)).mul(land.mul(-0.4).add(1)).mul(cavity(sm, 0.25));
@@ -124,7 +135,7 @@ function materials(renderer, dug) {
     const g = attribute('aS', 'vec4'), N = normalize(normalWorldGeometry), P2 = g.xy;
     const U = vec3(abs(N.z), 0, abs(N.x));
     const dx = dFdx(P2).toVar(), dy = dFdy(P2).toVar(), px = max(length(dx), length(dy)).toVar();
-    const fade = smoothstep(0.022, 0.007, px).toVar();
+    const fade = smoothstep(0.015, 0.006, px).mul(path.mirrorOn.oneMinus()).toVar();
     const tile = reader(dx, dy), soil = tile(soilT, SOIL), powder = tile(soilT, SOIL * 0.42, 0.2), sand = tile(sandT, SAND), pum = tile(sandT, GRAVEL);
     const over = (a, x) => smoothstep(px.negate().sub(0.004), px.add(0.004), x.sub(a)); // a step as wide as a pixel
     const w = cloud.sample(vec2(P2.x.mul(0.07), 0.4)).toVar(), w2 = cloud.sample(vec2(P2.x.mul(0.24), 0.83)).toVar(), below = g.z.sub(P2.y);
@@ -138,7 +149,7 @@ function materials(renderer, dug) {
       const wp = max(over(p.y.add(id.mul(0.1)), hP), over(float(1).sub(mixed.mul(0.4)), peb)).toVar(), wn = max(over(below.sub(p.y.sub(P2.y)).add(id.mul(0.12)), hN).mul(step(0.02, hN)), over(seam.add(id.mul(1.8)), float(-0.12))), wc = over(below.add(id.mul(0.1)), hC);
       return vec3(wp, wn.mul(wp.oneMinus()), wc.mul(wn.oneMinus()).mul(wp.oneMinus()));
     };
-    const pick = (k, p, m) => mix(mix(mix(soil[k](p), powder[k](p), m.z), sand[k](p), m.y), pum[k](p), m.x);
+    const pick = (k, p, m) => layered({ pum, sand, powder, soil }, k, p, m);
     const m0 = weigh(P2).toVar();
     const hit = march(P2, vec3(dot(toEye, U), toEye.y, dot(toEye, N).max(0)), mix(DEPTH, 0.026, m0.y).mul(m0.x.add(1)), 8, fade, (p) => pick('c', p, m0).w).toVar();
     const p = P2.add(hit.xy).toVar(), t = pick('c', p, m0).toVar(), tm = pick('m', p, m0).toVar();
@@ -162,7 +173,7 @@ function materials(renderer, dug) {
   const bank = (() => {
     const g = attribute('aS', 'vec4'), N = normalize(normalWorldGeometry), P2 = g.xy, left = step(70, g.x);
     const right = step(94, g.x), U = vec3(left.sub(1), 0, left), face = vec3(right.mul(2).sub(left), 0, left.sub(1)); // u: 40 - x behind, 80 + z left, 100 + z right
-    const dx = dFdx(P2).toVar(), dy = dFdy(P2).toVar(), px = max(length(dx), length(dy)).toVar(), fade = smoothstep(0.022, 0.007, px).mul(smoothstep(0.7, 0.92, dot(N, face))).toVar(); // no parallax on slopes, where it would smear
+    const dx = dFdx(P2).toVar(), dy = dFdy(P2).toVar(), px = max(length(dx), length(dy)).toVar(), fade = smoothstep(0.015, 0.006, px).mul(smoothstep(0.7, 0.92, dot(N, face))).mul(path.mirrorOn.oneMinus()).toVar(); // no parallax on slopes, where it would smear
     const tile = reader(dx, dy), soil = tile(soilT, SOIL), powder = tile(soilT, SOIL * 0.42, 0.2), sand = tile(sandT, SAND), pum = tile(sandT, GRAVEL);
     const over = (a, x) => smoothstep(px.negate().sub(0.004), px.add(0.004), x.sub(a));
     const w = cloud.sample(P2.mul(vec2(0.07, 0.05)).add(0.4)).toVar(), w2 = cloud.sample(P2.mul(vec2(0.21, 0.3)).add(0.13)).toVar(), w3 = cloud.sample(P2.mul(vec2(0.75, 0.9))).toVar();
@@ -179,7 +190,7 @@ function materials(renderer, dug) {
       return vec3(grav, sandy, clay);
     };
     const m0 = weigh(P2).toVar(), humus = smoothstep(0.95, 0.25, below.add(w2.x.sub(0.5).mul(0.9))).mul(m0.x.add(m0.y).oneMinus()).toVar();
-    const pick = (k, p) => mix(mix(mix(soil[k](p), powder[k](p), max(m0.z, humus)), sand[k](p), m0.y), pum[k](p), m0.x);
+    const mb = vec3(m0.xy, max(m0.z, humus)).toVar(), pick = (k, p) => layered({ pum, sand, powder, soil }, k, p, mb);
     const hit = march(P2, vec3(dot(toEye, U), toEye.y, dot(toEye, face).max(0)), mix(DEPTH, 0.026, m0.y).mul(m0.x.add(1)), 8, fade, (p) => pick('c', p).w).toVar();
     const p = P2.add(hit.xy).toVar(), t = pick('c', p).toVar(), tm = pick('m', p).toVar(), own = tone(t).toVar(), lum = dot(own, vec3(0.3, 0.6, 0.1)).toVar();
     let c = own.mul(vec3(0.9, 1.03, 1.17)).mul(mix(0.6, 1.35, smoothstep(0.35, 0.65, w2.z.mul(0.4).add(w.y.mul(0.6)))));
@@ -282,15 +293,15 @@ export function buildSubstrate(world) {
     const foot = texture(t), P = positionWorld;
     /** Ground that climbs a foot: its own grains lodged in the hollows, and moss where it is soil. c colour of the bare surface, P place, q the same in the plane of the
      *  surface, h relief 0..1, n slow noise 0..1, fuzz fine noise, up normal y, keep share. Returns the colour, and in w how much is covered. */
-    const climb = Fn(([c, P, q, h, n, fuzz, up, keep, g]) => {
+    const climb = (spare) => Fn(([c, P, q, h, n, fuzz, up, keep, g]) => {
       const dx = dFdx(q).toVar(), dy = dFdy(q).toVar(), hh = h.toVar(), nn = n.toVar(), fz = fuzz.toVar(), u = up.toVar(), k = keep.toVar(), out = vec4(c, 0).toVar();
       const y = P.y.sub(g.y).toVar();
       If(y.lessThan(0.8), () => {
         const soily = smoothstep(-0.15, 0.2, g.x.add(nn.sub(0.5).mul(0.6))).toVar();
         const lodged = smoothstep(0.16, -0.03, y.add(hh.mul(0.16)).add(nn.sub(0.5).mul(0.4))).mul(0.8).mul(k).toVar();
-        const s = M.soilT.c.sample(q.div(SOIL)).grad(dx.div(SOIL), dy.div(SOIL)), d = M.sandT.c.sample(q.div(SAND)).grad(dx.div(SAND), dy.div(SAND));
+        const s = M.soilT.c.sample(q.div(SOIL)).grad(dx.div(SOIL), dy.div(SOIL)), T = SOIL * 0.36, d = spare ? mix(color(0x6b5a42), color(0xcbbb9c), smoothstep(0.35, 0.95, M.soilT.c.sample(q.div(T)).grad(dx.div(T), dy.div(T)).w)) : M.tone(M.sandT.c.sample(q.div(SAND)).grad(dx.div(SAND), dy.div(SAND)));
         const moss = smoothstep(0.5, 0.0, y.add(nn.sub(0.5).mul(1.1)).add(hh.sub(0.5).mul(0.25))).mul(soily.mul(0.85).add(0.15)).mul(smoothstep(-0.6, 0.3, u)).mul(0.75).mul(k).toVar();
-        out.assign(vec4(mix(mix(out.xyz, mix(M.tone(d).mul(vec3(0.42, 0.4, 0.38)), M.tone(s).mul(0.6), soily), lodged), mix(color(0x26300f), color(0x5f7a2a), smoothstep(0.3, 0.8, fz)), moss), max(lodged, moss)));
+        out.assign(vec4(mix(mix(out.xyz, mix(d.mul(vec3(0.42, 0.4, 0.38)), M.tone(s).mul(0.6), soily), lodged), mix(color(0x26300f), color(0x5f7a2a), smoothstep(0.3, 0.8, fz)), moss), max(lodged, moss)));
       });
       return out;
     });
@@ -304,10 +315,12 @@ export function buildSubstrate(world) {
       return out;
     });
     // Ground is looked up per vertex: the fragment stage of stone and wood has no sampler to spare (16 at most).
-    world.feet = (...a) => { const g = foot.sample(P.xz.add(vec2(HALF.x, HALF.z)).div(vec2(HALF.x * 2, HALF.z * 2))).level(0); return climb(...a, varying(vec2(g.x, g.y.add(world.digAt(P.xz))))); };
+    const feet = (spare) => { const f = climb(spare); return (...a) => { const g = foot.sample(P.xz.add(vec2(HALF.x, HALF.z)).div(vec2(HALF.x * 2, HALF.z * 2))).level(0); return f(...a, varying(vec2(g.x, g.y.add(world.digAt(P.xz))))); }; };
+    world.feet = feet(false); world.feet.spare = feet(true); // spare: without the sand tile, for a surface short of samplers
   }
-  world.place(new Mesh(floor, M.ground), 'wet');
-  world.place(new Mesh(grid(-X, -3.3, -Z, 1.0, 120, 76, landTop, (x, z) => G.landEdge(x, z) > -0.3 && !(z < -3.7 && x > -4.1) && !(x < -11.3 && z > 0.45), true), M.ground), 'both');
+  const early = (mesh) => { mesh.renderOrder = -1; return mesh; }; // before the plants, after stone and wood
+  world.place(early(new Mesh(floor, M.ground)), 'wet');
+  world.place(early(new Mesh(grid(-X, -3.3, -Z, 1.0, 120, 76, landTop, (x, z) => G.landEdge(x, z) > -0.3 && !(z < -3.7 && x > -4.1) && !(x < -11.3 && z > 0.45), true), M.ground)), 'both');
 
   // Cross-section: strips from the floor to the surface on all four panes, plus the hidden face under the terrace edge.
   const parts = { pos: [], nrm: [], aS: [], idx: [] };
@@ -339,7 +352,7 @@ export function buildSubstrate(world) {
     if (out < 0) for (let i = 0; i < nr.length; i++) nr[i] = -nr[i];
     const g = new BufferGeometry();
     g.setAttribute('position', new BufferAttribute(p, 3)); g.setAttribute('normal', new BufferAttribute(nr, 3)); g.setAttribute('aS', new BufferAttribute(Float32Array.from(aS), 4)); g.setIndex(new BufferAttribute(ix, 1));
-    placeSplit(world, g, M.bank, 'bank', { shadow: false });
+    placeSplit(world, g, M.bank, 'bank', { shadow: false, order: -1 });
     world.hollow = hollow;
     /** Inside the earth, out of reach of any eye: behind the faces on the glass and below every surface. */
     world.buried = (x, y, z) => {
@@ -356,7 +369,7 @@ export function buildSubstrate(world) {
   const sg = new BufferGeometry();
   sg.setAttribute('position', new BufferAttribute(Float32Array.from(parts.pos), 3)); sg.setAttribute('normal', new BufferAttribute(Float32Array.from(parts.nrm), 3));
   sg.setAttribute('aS', new BufferAttribute(Float32Array.from(parts.aS), 4)); sg.setIndex(new BufferAttribute(Uint32Array.from(parts.idx), 1));
-  world.place(new Mesh(sg, M.section), 'both', { shadow: false });
+  world.place(early(new Mesh(sg, M.section)), 'both', { shadow: false });
 
   // ---- real stones and pellets, half sunk: the coarse ones everywhere on the path, the fine ones only near the camera ----
   const fine = { mats: [], seeds: [], home: [] }, coarse = { mats: [], seeds: [], home: [] }, q = new Quaternion(), e = new Euler(), v = new Vector3(), s = new Vector3();

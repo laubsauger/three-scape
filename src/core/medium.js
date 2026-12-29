@@ -75,7 +75,7 @@ export const ambientAt = Fn(([p, n]) => {
 }).setLayout({ name: 'ambientAt', type: 'vec3', inputs: [{ name: 'p', type: 'vec3' }, { name: 'n', type: 'vec3' }] });
 
 /** What an empty mirror shows: open water, of the same quiet tone in the glass and under the surface, so that no coloured wedges stand behind the plants. */
-export const openWater = () => { const c = U.fogColor.mul(U.skyColor.add(U.keyColor.mul(0.05))); return mix(vec3(luminance(c)), c, 0.5).mul(0.13); };
+export const openWater = () => { const c = U.fogColor.mul(U.skyColor.add(U.keyColor.mul(0.05))); return mix(vec3(luminance(c)), c, 0.8).mul(0.15); };
 /** Light scattered towards the eye along a stretch of water, without the shafts (those come from the volumetric pass). */
 export const inscatter = Fn(([p, len]) => {
   const d = depthBelow(p);
