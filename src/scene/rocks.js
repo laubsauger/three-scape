@@ -6,7 +6,7 @@ import { tankMaterial, path } from '../core/material.js';
 import { WATER_Y, HALF } from '../config.js';
 import { U } from '../core/env.js';
 import { SCAPE as layout0 } from '../scapes/index.js';
-import { hash, clamp01, sstep, vertexNormals, relief, levels, eyePoint, mergeParts, placeSplit, proxy, fb, bakeRelief, cellular, facets, bakeSurface, march, toEye } from './meshkit.js';
+import { hash, clamp01, sstep, vertexNormals, relief, levels, eyePoint, mergeParts, placeSplit, proxy, fb, bakeRelief, cellular, facets, bakeSurface, march, toEye, FILM, natural } from './meshkit.js';
 
 const DIP = ((layout0.dip ?? -12) * Math.PI) / 180; // bedding of the whole stone family
 
@@ -297,6 +297,8 @@ function rockMaterial(renderer, carry, feet) {
   // Dark film settles in every recess the snails miss, and leaves the edges bare.
   const film2 = smoothstep(0.0, 0.9, cav.negate().add(float(0.5).sub(t1.h).mul(1.3)).add(float(0.5).sub(t2.h).mul(1.1)).add(t3.extra.sub(0.5).mul(1.4))).mul(wet).mul(clean.mul(-0.85).add(1));
   c = mix(c, mix(color(0x16190e), color(0x2f3519), t2.extra), film2.mul(0.72));
+  // The film of algae and dust that wood and old leaves carry too, thinner.
+  c = mix(c, FILM.mul(t2.extra.mul(0.8).add(0.6)), smoothstep(0.3, 0.85, smoothstep(-0.1, 0.9, up).mul(0.6).add(h.oneMinus().sub(0.4).mul(0.6)).add(t3.extra.sub(0.5).mul(1.2)).add(0.1)).mul(mix(0.12, 0.5, wet)).mul(clean.mul(-0.85).add(1)).mul(natural));
   // Splash line: dark cyanobacteria film with a broken mineral rim.
   const rim = y.sub(WATER_Y).add(rag.mul(0.22));
   c = mix(c, color(0x1d1c14).mul(h.add(0.3)), smoothstep(-0.1, 0.02, rim).mul(smoothstep(0.42, 0.24, rim)).mul(0.86));

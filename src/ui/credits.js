@@ -1,4 +1,12 @@
-// Whose recordings are heard. The menu and the player all read this list; CREDITS.md repeats it for the repository.
+import { icon } from './icons.js';
+
+// Who made the tank, and whose recordings are heard. The menu and the player all read this list; CREDITS.md repeats it for the repository.
+export const MAKER = { name: 'floflup', url: 'https://www.instagram.com/floflup/' };
+/** The maker's name behind a small glass disc. The opening and the menu show the same piece. */
+export function maker() {
+  const a = Object.assign(document.createElement('a'), { className: 'maker', href: MAKER.url, target: '_blank', rel: 'noopener', innerHTML: `<i>${icon('camera')}</i>` });
+  a.append(MAKER.name); a.setAttribute('aria-label', `Made by ${MAKER.name}, on Instagram`); return a;
+}
 export const MUSIC = {
   by: 'Chris Zabriskie', title: 'Preludes', source: 'https://chriszabriskie.bandcamp.com/album/preludes', note: 'Levelled and compressed for streaming.',
   licence: { name: 'CC BY 4.0', url: 'https://creativecommons.org/licenses/by/4.0/' },

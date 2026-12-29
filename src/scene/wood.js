@@ -6,7 +6,8 @@ import { tankMaterial, path } from '../core/material.js';
 import { WATER_Y } from '../config.js';
 import { stone } from './rocks.js';
 import { SCAPE as SC } from '../scapes/index.js';
-import { clamp01, sstep, vertexNormals, relief, levels, mergeParts, placeSplit, proxy, fb, ridge, bakeSurface, surfaceGradient, march, toEye, cellular } from './meshkit.js';
+import { clamp01, sstep, vertexNormals, relief, levels, mergeParts, placeSplit, proxy, fb, ridge, bakeSurface, surfaceGradient, march, toEye, cellular, FILM, natural } from './meshkit.js';
+import { sampleVolume } from '../core/medium.js';
 
 const crease = (n) => 1 - Math.abs(n * 2 - 1);
 const V = (a) => new Vector3(a[0], a[1], a[2]);
@@ -196,6 +197,8 @@ function woodMaterial(renderer, feet) {
   const blot = stone.face.sample(iso.mul(0.085)).toVar(), blot2 = stone.face.sample(iso.mul(0.27).add(0.4)).toVar(), fuzz = stone.face.sample(iso.mul(0.9).add(0.2)).wxy.toVar(); // no tile of its own: samplers are short
   const h = s1.w.mul(0.65).add(s2.w.mul(0.35)).toVar(), cav = a.z.clamp(-1.6, 1.6).toVar(), torn = a.w.max(0), damp = a.w.negate().max(0).toVar();
   const crack = max(n1.z, n2.z.mul(0.45)).toVar(), open = s1.z.mul(s2.z.mul(0.4).add(0.6)).toVar();
+  // The grain comes and goes: strong in some stretches, nearly worn away in others, and never one width for long.
+  const run = smoothstep(0.38, 0.62, blot2.x.mul(0.55).add(blot.x.mul(0.3)).add(s2.x.mul(0.15))).mul(smoothstep(0.25, 0.7, s1.x).mul(0.5).add(0.5)).toVar(), grain = mix(1, run.mul(0.85).add(0.15), natural).toVar();
   const y = pw.y.sub(WATER_Y), rag = s1.x.sub(0.5).mul(0.4).add(blot.x.sub(0.5).mul(1.1));
   const dry = smoothstep(0.35, 1.15, y.add(rag)).toVar(), film = smoothstep(0.0, 0.05, y).mul(dry.oneMinus()).toVar(), wet = dry.oneMinus().toVar();
   const fibre = smoothstep(0.42, 0.8, h).toVar(), tone = blot2.x.mul(0.6).add(blot.x.mul(0.4)).toVar();
@@ -206,12 +209,12 @@ function woodMaterial(renderer, feet) {
   const lichen = s1.y.mul(smoothstep(0.54, 0.64, blot.x.add(blot2.x.sub(0.5).mul(0.8)))).mul(dry).mul(damp.oneMinus()).mul(smoothstep(-0.5, 0.1, up)).toVar();
   const cover = max(algae.mul(0.7), max(moss.mul(dry).mul(0.7), smoothstep(0.1, 0.5, lichen))).toVar();
   const keep = cover.oneMinus();
-  const nT = n1.xy.sub(0.5).mul(2 * (1 - (SC.soft ?? 0) * 0.6)).mul(stout.mul(0.8).add(0.2)).add(n2.xy.sub(0.5).mul(0.9)).mul(keep.mul(0.6).add(0.4));
+  const nT = n1.xy.sub(0.5).mul(2 * (1 - (SC.soft ?? 0) * 0.6)).mul(stout.mul(0.8).add(0.2)).mul(grain.mul(natural.mul(0.25).add(1))).add(n2.xy.sub(0.5).mul(0.9)).mul(keep.mul(0.6).add(0.4));
   const fz = fuzz.yx.sub(0.5).mul(cover).mul(1.6);
   const normal = normalize(N.add(Un.mul(nT.x.sub(fz.x))).add(Tn.mul(nT.y.sub(fz.y))));
 
   // Wet umber heartwood below; silver-tan and bleached above, warmer where the weather has not reached.
-  let below = mix(color(0x2e2219), color(0x5c4836), fibre.mul(0.65).add(smoothstep(0.3, 0.7, tone).mul(0.35)));
+  let below = mix(color(0x2e2219), color(0x5c4836), fibre.mul(mix(0.65, 0.3, natural)).add(smoothstep(0.3, 0.7, tone).mul(0.35)));
   below = mix(below, color(0x66523c), smoothstep(0.56, 0.68, blot2.x).mul(0.35));
   let above = mix(color(0x635847), color(0x91846d), fibre.mul(0.4).add(smoothstep(0.32, 0.68, tone).mul(0.6)));
   above = mix(above, color(0x5c4e3e), smoothstep(0.5, 0.66, blot.x).mul(0.55));
@@ -221,19 +224,30 @@ function woodMaterial(renderer, feet) {
   above = mix(above, color(0x3a3026), damp.mul(0.75));
   above = above.mul(smoothstep(-0.75, 0.25, up.add(blot2.x.sub(0.5).mul(0.9))).mul(0.6).add(0.4)); // the underside stays damp and dark
   // No algae and no snails on the shaded side: a pale biofilm covers the bare wood there and lets the furrows stand out.
-  below = mix(below, below.mul(1.9).add(color(0x2c2a22)), smoothstep(0.25, -0.45, up.add(blot2.x.sub(0.5).mul(0.7))));
+  below = mix(below, below.mul(1.9).add(color(0x2c2a22)), smoothstep(0.25, -0.45, up.add(blot2.x.sub(0.5).mul(0.7))).mul(natural.mul(-0.8).add(1)));
+  below = below.mul(mix(vec3(1), vec3(0.46, 0.4, 0.34), natural)); // soaked through
   let c = mix(below, above, dry);
-  c = c.mul(fibre.mul(0.6).add(0.56)).mul(s2.x.sub(0.5).mul(0.35).add(1));
-  c = mix(c, c.mul(vec3(0.2, 0.175, 0.15)), smoothstep(0.15, 1.15, cav.negate()).mul(0.65));
+  c = c.mul(mix(fibre.mul(0.6).add(0.56), fibre.mul(0.42).add(0.66), natural)).mul(s2.x.sub(0.5).mul(0.35).add(1));
+  c = mix(c, c.mul(vec3(0.2, 0.175, 0.15)), smoothstep(0.15, 1.15, cav.negate()).mul(mix(0.65, 0.4, natural)));
   c = mix(c, c.mul(1.6), smoothstep(0.3, 1.4, cav).mul(0.6));
   c = mix(c, mix(color(0x6b5236), color(0x9a855f), h).mul(mix(0.5, 1, dry)), torn.mul(smoothstep(-0.6, 0.3, cav)).mul(0.5));
   // Furrows are dark in the colour as well, or the shaded side of a trunk would show no bark at all.
-  const furrow = open.mul(1.05).add(0.1).mul(crack.mul(-0.8).mul(keep.mul(0.6).add(0.4)).add(1));
-  c = c.mul(SC.soft ? mix(furrow, float(0.8), SC.soft) : furrow); // soft: a smooth-barked tree, blotched instead of furrowed
+  // Only a little, though: the relief and its shadows draw the grain. Drawn in the colour it looks like ink.
+  const split = smoothstep(0.5, 0.95, crack).mul(smoothstep(0.5, 0.62, blot2.x.add(s1.x.sub(0.5).mul(0.5)))).toVar(); // few, here and there
+  const inked = open.mul(1.05).add(0.1).mul(crack.mul(-0.8).mul(keep.mul(0.6).add(0.4)).add(1));
+  c = c.mul(mix(inked, mix(0.92, smoothstep(0, 0.9, open).mul(0.4).add(0.62), grain).mul(split.mul(-0.5).add(1)), natural));
   // Submerged: silt in the lows, short green-brown algae fuzz on top, pale biofilm in thin patches.
   c = mix(c, color(0x453a29).mul(0.65), smoothstep(0.3, 0.9, up).mul(smoothstep(0.72, 0.45, h)).mul(wet).mul(0.55));
   c = mix(c, mix(color(0x181b0e), color(0x454a24), smoothstep(0.35, 0.85, fuzz.x)), algae.mul(0.7));
-  c = mix(c, color(0x9a9684).mul(0.62), smoothstep(0.57, 0.68, blot2.x.sub(blot.x).add(0.5)).mul(smoothstep(0.4, 0.75, fuzz.x)).mul(wet).mul(0.16));
+  c = mix(c, color(0x9a9684).mul(0.62), smoothstep(0.57, 0.68, blot2.x.sub(blot.x).add(0.5)).mul(smoothstep(0.4, 0.75, fuzz.x)).mul(wet).mul(natural.mul(-0.8).add(1)).mul(0.16));
+  // Algae and dust: on what faces up, in the grooves, and wherever plants stand close by. What grows near tints the light, so the
+  // light volume tells where that is.
+  const v = sampleVolume(pw.add(N.mul(0.25))).toVar(), green = smoothstep(1.03, 1.3, v.g.div(v.r.add(1e-4))).mul(wet).toVar();
+  const film2 = smoothstep(0.25, 0.75, smoothstep(-0.2, 0.9, up).mul(0.55).add(h.oneMinus().sub(0.35).mul(0.5)).add(green.mul(0.35)).add(tone.sub(0.5).mul(1.1)).add(fuzz.x.sub(0.5).mul(0.3))).mul(mix(0.7, 0.25, dry)).mul(natural).toVar();
+  c = mix(c, FILM.mul(fuzz.x.mul(0.6).add(0.3)).mul(fibre.mul(0.35).add(0.65)), film2); // thin: the fibre still shows through
+  // Where moss and roots grip the bark it is dark and frayed.
+  c = c.mul(smoothstep(0.42, 0.62, green.mul(0.45).add(smoothstep(0.55, 0.1, v.a).mul(0.35)).add(fuzz.x.sub(0.5).mul(0.55))).mul(natural).mul(-0.5).add(1));
+
   // Dry: moss stain on top faces, crusty lichen discs.
   c = mix(c, mix(color(0x262b13), color(0x565d2b), smoothstep(0.35, 0.85, fuzz.x)), moss.mul(dry).mul(0.6));
   c = mix(c, mix(color(0x565f4d), color(0x7f8973), smoothstep(0.45, 0.95, lichen)).mul(fuzz.x.mul(0.5).add(0.62)), smoothstep(0.1, 0.5, lichen).mul(0.7));
@@ -248,9 +262,11 @@ function woodMaterial(renderer, feet) {
   const soak = film.mul(smoothstep(0.34, 0.56, smoothstep(0.8, 0.05, y).add(blot2.x.sub(0.5).mul(0.7)).add(s1.x.sub(0.5).mul(0.35)))).mul(cover.oneMinus()).mul(crack.oneMinus()).toVar();
   if (SC.flood) c = mix(c, c.mul(vec3(0.3, 0.27, 0.235)), smoothstep(0.12, -0.12, y.add(rag.mul(0.7)).sub(SC.flood)).mul(dry).mul(0.9)); // the season's high water left the bark dark up to here
   c = c.mul(vec3(...(SC.woodTint ?? [1, 1, 1])));
+  c = mix(c, mix(vec3(dot(c, vec3(0.3, 0.6, 0.1))), c, 0.8).mul(1.04), dry.mul(damp.oneMinus()).mul(natural)); // paler and dry above
+  const slick = wet.mul(natural).mul(film2.mul(-0.5).add(1)).mul(smoothstep(0.2, 0.6, h)).toVar(); // a thin wet film: broad soft light on the raised grain
   const m = tankMaterial({
     name: 'wood', solid: true, position: positionLocal.add(normalLocal.mul(halfPixel.mul(1.1))), color: c.max(0.003), normal, ao,
-    roughness: mix(mix(float(0.9).sub(fibre.mul(0.24)), 0.42, soak), 0.92, foot.w), specular: mix(mix(float(0.3), 0.45, dry), 0.8, soak),
+    roughness: mix(mix(mix(float(0.9).sub(fibre.mul(0.24)), 0.56, slick), 0.42, soak), 0.92, foot.w), specular: mix(mix(mix(float(0.3), 0.36, slick), 0.45, dry), 0.8, soak),
     clearcoat: soak.mul(smoothstep(0.3, 0.55, h)).mul(1 - (SC.soft ?? 0) * 0.85), clearcoatRoughness: float(0.14).add(h.oneMinus().mul(0.2)),
   });
   m.clearcoatNormalNode = normalize(cameraViewMatrix.transformDirection(normalize(mix(N, normal, 0.5))));

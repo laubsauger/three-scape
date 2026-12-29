@@ -1,7 +1,7 @@
 // The opening: a picture of the tank comes into focus while the real one is built, with a few quiet words on what is going on.
 // First paint is in index.html. The motion is CSS on the compositor, because this thread is busy for seconds at a time.
 // The stills come from scripts/stills.mjs.
-import { SOUND } from './credits.js';
+import { SOUND, maker } from './credits.js';
 import { look, keep, TOUCHES, deliberate } from './look.js';
 
 export function createOpening(sound) {
@@ -15,8 +15,9 @@ export function createOpening(sound) {
   };
   const say = (text) => { next = text; if (!timer) timer = setTimeout(swap, Math.max(0, READ - (performance.now() - since))); };
   // Browsers want a touch before they play anything. A small drawing below the line asks for it, unless the music was switched off on an earlier visit.
+  load.querySelector('cite').prepend(maker());
   const wants = SOUND && look.sound && !location.search.includes('shot');
-  if (wants) { load.classList.add('ask'); sound.level('music', look.volume); setTimeout(() => sound.prepare(), 1200); }
+  if (wants) { load.classList.add('ask'); sound.level('music', look.volume); }
   // A touch sends rings over the picture and brings the music. Whoever does nothing gets in just the same.
   const touch = (e) => {
     if (!deliberate(e)) return;
@@ -31,7 +32,7 @@ export function createOpening(sound) {
     const x = Math.max(shown, Math.round((new DOMMatrix(getComputedStyle(bar).transform).a || 0) * 100));
     if (x !== shown) { shown = x; count.textContent = `${x} %`; track.setAttribute('aria-valuenow', x); }
   }, 120);
-  const waits = [[40, 'Good water takes its time. It opens by itself.'], [90, 'Still at it. A first visit takes the longest, the next one is quick.']].map(([s, text]) => setTimeout(() => say(text), s * 1000));
+  const waits = [[40, 'Good water takes its time. It opens by itself.'], [90, 'Still at it. A first visit takes the longest, the next one is quick.']].map(([s, text]) => setTimeout(() => say(text), s * 1000)); if (wants) waits.push(setTimeout(() => sound.prepare(), 1200));
   const rest = () => { clearInterval(tick); clearTimeout(timer); waits.forEach(clearTimeout); };
   return {
     say,
@@ -58,6 +59,6 @@ export function createOpening(sound) {
       }));
     },
     /** The tank cannot be shown: the picture stays, with one sentence on it. */
-    fail(text) { if (!over) { rest(); deaf(); load.style.display = ''; load.classList.add('failed'); load.classList.remove('ask'); line.classList.remove('off'); line.textContent = text; } },
+    fail(text, sharp = false) { if (!over) { rest(); if (sharp) { picture.style.filter = 'none'; const h = parseFloat(picture.style.backgroundSize.split(' ')[1]), x = (100 - h) / 2; if (h < 100) picture.style.maskImage = `linear-gradient(transparent ${x}%,#000 ${x + h * 0.2}%,#000 ${100 - x - h * 0.2}%,transparent ${100 - x}%)`; } deaf(); load.style.display = ''; load.classList.add('failed'); load.classList.remove('ask'); line.classList.remove('off'); line.textContent = text; } },
   };
 }

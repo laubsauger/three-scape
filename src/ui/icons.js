@@ -38,6 +38,8 @@ const ICONS = {
   feed: fish(5, 16.25) + D(8, 4.5) + D(12.75, 7.25) + D(16.75, 4) + D(9, 9, 0.75),
   stats: P('M3.5 19.5h17M3.5 15.5l4.25-6 4 3.25 4-7.25 4.5 5'),
   names: P('M12.5 3.75h7.75v7.75l-9 9-7.75-7.75z') + D(16.5, 7.5),
+  camera: '<rect x="4" y="4" width="16" height="16" rx="4.6"/>' + C(12, 12, 3.8) + D(16.5, 7.5, 1),
+  auto: P('M5.5 18.5L12 5l6.5 13.5M8 13.25h8'), low: D(12, 12, 1.6),
   medium: dots(2), high: dots(3), ultra: dots(4),
 };
 export const icon = (n) => `<svg viewBox="0 0 24 24" aria-hidden="true">${ICONS[n]}</svg>`;

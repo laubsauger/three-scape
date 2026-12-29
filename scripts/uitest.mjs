@@ -1,5 +1,5 @@
 // Exercises the real page the way a visitor would and reports what broke.
-// scripts/gpu.sh node scripts/uitest.mjs [query]   exit code 1 when something failed
+// scripts/gpu.sh node scripts/uitest.mjs [query] [desk|names|phone|bare]   exit code 1 when something failed. Each part is one visit and takes about a minute.
 import { chromium } from 'playwright-core';
 import { mkdirSync } from 'node:fs';
 mkdirSync('shots/ui', { recursive: true });
@@ -15,17 +15,22 @@ async function visit(ctx) {
   await p.waitForFunction(() => window.__dio?.ready, null, { timeout: 240000 });
   return p;
 }
+const part = process.argv[3] || 'desk';
 const has = (p, c) => p.evaluate((c) => document.body.classList.contains(c), c);
 const cleared = (p) => p.waitForFunction(() => !document.body.classList.contains('opening'), null, { timeout: 60000 });
 const loud = (p) => p.evaluate(() => { if (!window.__ear || __ear.ctx.state !== 'running') return -200; const d = new Float32Array(32768); __ear.a.getFloatTimeDomainData(d); return Math.round(10 * Math.log10(d.reduce((s, x) => s + x * x, 0) / d.length + 1e-20)); });
 const cam = (p) => p.evaluate(() => ({ p: __dio.camera.position.toArray().map((v) => +v.toFixed(2)), mode: __dio.rig.mode, h: +__dio.lights.hour.toFixed(2), s: __dio.stats() }));
 const seen = (p, s) => p.evaluate((s) => { for (let e = document.querySelector(s); e; e = e.parentElement) { const c = getComputedStyle(e); if (c.visibility === 'hidden' || c.display === 'none' || +c.opacity < 0.05) return false; } return true; }, s);
 const nudge = async (p) => { await p.mouse.move(700 + Math.random() * 60, 420); await p.mouse.move(760 + Math.random() * 60, 440); };
+// Waits for what should happen, not for a time: a busy machine is slow, a free one need not be kept waiting.
+const until = async (p, fn, seconds = 12, arg) => { for (let i = 0; i < seconds * 5; i++) { if (await p.evaluate(fn, arg)) return true; await p.waitForTimeout(200); } return false; };
 const stored = (p) => p.evaluate(() => JSON.parse(localStorage.dioLook ?? '{}'));
 
+let p;
+if (part === 'desk') {
 const desk = await b.newContext({ viewport: { width: 1600, height: 900 } });
-let p = await visit(desk);
-await cleared(p); await p.waitForTimeout(13000);
+p = await visit(desk);
+await cleared(p); await until(p, () => document.body.classList.contains('idle')); await p.waitForTimeout(1100);
 ok('starts by itself, drifting', (await cam(p)).mode === 'drift');
 const now = new Date(), diff = Math.abs((await cam(p)).h - now.getHours() - now.getMinutes() / 60); ok('follows the clock', Math.min(diff, 24 - diff) < 0.1, (await cam(p)).h);
 ok('untouched it stays silent', await p.evaluate(() => !window.__ear));
@@ -39,10 +44,10 @@ await p.mouse.down(); await p.mouse.move(900, 430, { steps: 8 }); await p.mouse.
 await p.waitForTimeout(500); ok('dragging takes over the camera', (await cam(p)).mode === 'still');
 let l; const loudOn = await p.evaluate(() => !document.querySelector('#sound').hidden); // sound is switched off in src/ui/credits.js
 if (loudOn) {
-await p.waitForTimeout(6000); l = await loud(p);
+await until(p, () => __dio.sound.state.music); await p.waitForTimeout(2000); l = await loud(p);
 ok('the first touch wakes the music, softly', l > -70 && l < -18, `${l} dB`);
 await p.keyboard.press('m'); await p.waitForTimeout(1300); l = await loud(p); ok('M mutes', l < -90, `${l} dB`); ok('and that is remembered', (await stored(p)).sound === false);
-await nudge(p); await p.locator('#sound').click(); await p.waitForTimeout(5000); l = await loud(p); ok('the icon brings it back', l > -60, `${l} dB`);
+await nudge(p); await p.locator('#sound').click(); await until(p, () => __dio.sound.state.music); await p.waitForTimeout(1200); l = await loud(p); ok('the icon brings it back', l > -60, `${l} dB`);
 }
 
 // The margin.
@@ -52,10 +57,10 @@ ok('the picture draws back and nothing covers it', pic.width < 1500 && foot.y >=
 ok('every control is on the screen and has a name', await p.evaluate(() => [...document.querySelectorAll('#quiet button:not([hidden]),#panel button:not([hidden]),#panel input,#day')].every((e) => { const r = e.getBoundingClientRect(); return !r.width || (r.left >= 0 && r.top >= 0 && r.right <= innerWidth && r.bottom <= innerHeight && !!(e.getAttribute('aria-label') || e.textContent.trim())); })));
 await p.screenshot({ path: 'shots/ui/open.png' });
 let last = (await cam(p)).p;
-for (const v of ['Under water', 'Half and half', 'Above', 'Whole tank']) { await p.getByRole('button', { name: v, exact: true }).click(); await p.waitForTimeout(2200); const c = await cam(p); ok(`goes to: ${v}`, Math.hypot(...c.p.map((x, i) => x - last[i])) > 2, JSON.stringify(c)); last = c.p; }
+for (const v of ['Under water', 'Half and half', 'Above', 'Whole tank']) { await p.getByRole('button', { name: v, exact: true }).click(); await until(p, (l) => __dio.camera.position.distanceTo({ x: l[0], y: l[1], z: l[2] }) > 2, 5, last); await p.waitForTimeout(500); const c = await cam(p); ok(`goes to: ${v}`, Math.hypot(...c.p.map((x, i) => x - last[i])) > 2, JSON.stringify(c)); last = c.p; }
 const s = await p.locator('#day').boundingBox(); await p.mouse.click(s.x + s.width * 0.75, s.y + 20); await p.waitForTimeout(400);
 ok('the day strip sets the hour', Math.abs((await cam(p)).h - 18) < 0.3, (await cam(p)).h);
-await p.locator('[data-link=clock]').click(); await p.waitForTimeout(6000); const d2 = Math.abs((await cam(p)).h - (new Date().getHours() + new Date().getMinutes() / 60)); ok('one touch returns to the clock', Math.min(d2, 24 - d2) < 0.3, (await cam(p)).h);
+await p.locator('[data-link=clock]').click(); await until(p, () => { const d = Math.abs(__dio.lights.hour - new Date().getHours() - new Date().getMinutes() / 60); return Math.min(d, 24 - d) < 0.2; }); const d2 = Math.abs((await cam(p)).h - (new Date().getHours() + new Date().getMinutes() / 60)); ok('one touch returns to the clock', Math.min(d2, 24 - d2) < 0.3, (await cam(p)).h);
 for (const [k, get] of [['warmth', () => __dio.lights.warmth], ['level', () => __dio.lights.level]]) if (await p.locator(`#${k}`).isVisible()) { const x = await p.evaluate(get); await p.locator(`#${k}`).focus(); for (let i = 0; i < 6; i++) await p.keyboard.press('ArrowRight'); const y = await p.evaluate(get); ok(`${k} reaches the lamps and is remembered`, y > x && Math.abs((await stored(p))[k] - y) < 1e-6, `${x} > ${y}`); } else ok(`${k} is offered`, false);
 if (await p.locator('#dof').isVisible()) { const x = await p.evaluate(() => __dio.frame.ui.dof.value); await p.locator('#dof').click(); ok('lens blur switches', await p.evaluate(() => __dio.frame.ui.dof.value) !== x); await p.locator('#dof').click(); }
 if (await p.locator('#table').isVisible()) { await p.locator('#table').click(); ok('the table choice is remembered', (await stored(p)).table === false); await p.locator('#table').click(); }
@@ -68,25 +73,8 @@ await p.keyboard.press('i'); await p.waitForTimeout(2500);
 ok('the entry in the settings shows it too, and it is remembered', await p.evaluate(() => document.querySelector('#stats').getAttribute('aria-pressed') === 'true') && (await stored(p)).stats === true);
 await p.keyboard.press('i'); ok('I again takes them away', !await seen(p, '#gauge'));
 
-// Names: nobody sees them unless asked. Then a few, on the animal itself, and a touch takes the camera there until a hand takes over.
-await p.keyboard.press('Escape'); await p.keyboard.press('1'); await p.waitForTimeout(3000);
-const tags = () => p.evaluate(() => [...document.querySelectorAll('#tags button.on')].map((b) => { const r = b.getBoundingClientRect(); return { text: b.innerText.replace(/\n/g, ', '), x: r.x + r.width / 2, y: r.bottom, h: r.height }; }));
-ok('no names by default', !(await tags()).length && !await seen(p, '#tags'));
-await nudge(p); await p.locator('#names').click(); await p.waitForTimeout(9000);
-{ const t = await tags(); ok('one touch shows a few names', t.length > 0 && t.length <= 5 && t.every((q) => q.h >= 44), JSON.stringify(t)); await p.screenshot({ path: 'shots/ui/names.png' }); }
-if ((await tags()).length) {
-  await p.evaluate(() => document.querySelector('#tags button.on').click()); await p.waitForTimeout(9000);
-  const f = await p.evaluate(() => { const a = __dio.rig.following, t = __dio.rig.target, c = __dio.camera.position; return a && { who: a.name, off: Math.hypot(a.x - t.x, a.y - t.y), far: Math.hypot(a.x - c.x, a.y - c.y, a.z - c.z), fov: __dio.camera.fov }; });
-  ok('a touch on a name takes the camera to the animal', !!f && f.off < 2 && f.far < 22 && f.fov < 15, JSON.stringify(f)); await p.screenshot({ path: 'shots/ui/follow.png' });
-  await p.mouse.move(500, 300); await p.mouse.down(); await p.mouse.move(560, 310, { steps: 6 }); await p.mouse.up(); ok('a drag ends that', await p.evaluate(() => __dio.rig.following === null));
-}
-ok('the names say what an animal is, not who', await p.evaluate(() => { const own = new Set(__dio.world.life.agents.map((a) => a.name)); return [...document.querySelectorAll('#tags button')].every((b) => !own.has(b.firstChild.data)); }));
-// A story belongs to its animal. It stands below the name, and there is never a line of its own over the tank.
-await p.keyboard.press('1'); await p.waitForTimeout(6000);
-{ const told = await p.evaluate(() => { const L = __dio.world.life, c = __dio.camera.position, a = [...document.querySelectorAll('#tags button.on')].length && L.agents.filter((q) => q.species === 'cardinal').sort((x, y) => Math.hypot(x.x - c.x, x.z - c.z) - Math.hypot(y.x - c.x, y.z - c.z))[0]; if (!a) return false; L.M.log('Otis has something to do'); L.M.highlight(() => [a.x, a.y, a.z], 1, 'Cardinals sparring', 0.1, 20); return true; });
-  await p.waitForTimeout(6000); const t = await p.evaluate(() => ({ line: document.querySelector('#caption').textContent, tags: [...document.querySelectorAll('#tags small')].map((s) => s.textContent).filter(Boolean) })); console.log('note', 'story beside its animal, if that one can be seen:', told, JSON.stringify(t.tags)); ok('no line about it over the tank', !/Otis|Cardinals/.test(t.line), t.line); }
-await p.keyboard.press('n'); await p.waitForTimeout(1200); ok('N takes the names away', !await seen(p, '#tags'));
-await nudge(p); await p.locator('#more').click(); await p.waitForTimeout(1500);
+// Who made it comes first, then the recordings.
+await p.locator('#credits').click(); await p.waitForTimeout(500); ok('the credits open with the maker', await p.evaluate(() => { const d = document.querySelector('#credit'), a = d.querySelector('a'); return d.open && a.href === 'https://www.instagram.com/floflup/' && a.target === '_blank' && a.rel === 'noopener'; })); await p.screenshot({ path: 'shots/ui/credits.png' }); await p.keyboard.press('Escape'); await p.waitForTimeout(300);
 
 // Reset: everything a visitor can change goes back, and the opening shot starts again.
 await p.locator('#warmth').focus(); await p.keyboard.press('End'); await p.locator('#dof').click(); await p.locator('#fixture').click();
@@ -105,20 +93,45 @@ await p.keyboard.press('g'); await p.waitForTimeout(1500); ok('window mode takes
 ok('head tracking is offered only if it exists', await p.evaluate(() => document.querySelector('#track').hidden === !__dio.rig.track));
 await p.keyboard.press('g'); await p.waitForTimeout(1200); ok('and leaves with it', (await cam(p)).mode === 'still' && await p.evaluate(() => !document.fullscreenElement));
 
+await desk.close();
+}
+
+if (part === 'names') {
+const desk = await b.newContext({ viewport: { width: 1600, height: 900 } });
+p = await visit(desk); await cleared(p);
+// Names: nobody sees them unless asked. Then a few, on the animal itself, and a touch takes the camera there until a hand takes over.
+await p.keyboard.press('1'); await p.waitForTimeout(1500);
+const tags = () => p.evaluate(() => [...document.querySelectorAll('#tags button.on')].map((b) => { const r = b.getBoundingClientRect(); return { text: b.innerText.replace(/\n/g, ', '), x: r.x + r.width / 2, y: r.bottom, h: r.height }; }));
+ok('no names by default', !(await tags()).length && !await seen(p, '#tags'));
+await nudge(p); await p.locator('#names').click(); await until(p, () => document.querySelectorAll('#tags button.on').length > 1); await p.waitForTimeout(900);
+{ const t = await tags(); ok('one touch shows a few names', t.length > 0 && t.length <= 5 && t.every((q) => q.h >= 44), JSON.stringify(t)); await p.screenshot({ path: 'shots/ui/names.png' }); }
+if ((await tags()).length) {
+  await p.evaluate(() => document.querySelector('#tags button.on').click()); await until(p, () => __dio.camera.fov < 14); await p.waitForTimeout(1500);
+  const f = await p.evaluate(() => { const a = __dio.rig.following, t = __dio.rig.target, c = __dio.camera.position; return a && { who: a.name, off: Math.hypot(a.x - t.x, a.y - t.y), far: Math.hypot(a.x - c.x, a.y - c.y, a.z - c.z), fov: __dio.camera.fov }; });
+  ok('a touch on a name takes the camera to the animal', !!f && f.off < 2 && f.far < 22 && f.fov < 15, JSON.stringify(f)); await p.screenshot({ path: 'shots/ui/follow.png' });
+  await p.mouse.move(500, 300); await p.mouse.down(); await p.mouse.move(560, 310, { steps: 6 }); await p.mouse.up(); ok('a drag ends that', await p.evaluate(() => __dio.rig.following === null));
+}
+ok('the names say what an animal is, not who', await p.evaluate(() => { const own = new Set(__dio.world.life.agents.map((a) => a.name)); return [...document.querySelectorAll('#tags button')].every((b) => !own.has(b.firstChild.data)); }));
+// A story belongs to its animal. It stands below the name, and there is never a line of its own over the tank.
+await p.keyboard.press('1'); await p.waitForTimeout(2500);
+{ const told = await p.evaluate(() => { const L = __dio.world.life, c = __dio.camera.position, a = [...document.querySelectorAll('#tags button.on')].length && L.agents.filter((q) => q.species === 'cardinal').sort((x, y) => Math.hypot(x.x - c.x, x.z - c.z) - Math.hypot(y.x - c.x, y.z - c.z))[0]; if (!a) return false; L.M.log('Otis has something to do'); L.M.highlight(() => [a.x, a.y, a.z], 1, 'Cardinals sparring', 0.1, 20); return true; });
+  await until(p, () => [...document.querySelectorAll('#tags small')].some((s) => s.textContent), 5); const t = await p.evaluate(() => ({ line: document.querySelector('#caption').textContent, tags: [...document.querySelectorAll('#tags small')].map((s) => s.textContent).filter(Boolean) })); console.log('note', 'story beside its animal, if that one can be seen:', told, JSON.stringify(t.tags)); ok('no line about it over the tank', !/Otis|Cardinals/.test(t.line), t.line); }
+await p.keyboard.press('n'); await p.waitForTimeout(1200); ok('N takes the names away', !await seen(p, '#tags'));
+
 // Hidden stays hidden.
 await nudge(p); await p.locator('#hide').click(); await p.waitForTimeout(700);
 ok('one line tells the way back', await seen(p, '#caption') && /Escape/.test(await p.locator('#caption').textContent())); await p.screenshot({ path: 'shots/ui/hidden.png' });
-await p.waitForTimeout(7500); await nudge(p); await p.waitForTimeout(1200);
+await until(p, () => !document.querySelector('#caption').classList.contains('on')); await nudge(p); await p.waitForTimeout(1200);
 ok('hidden stays hidden when the mouse moves', !await seen(p, '#quiet') && !await seen(p, '#caption'));
 await p.keyboard.press('h'); await p.waitForTimeout(1200); ok('H brings it back', await seen(p, '#quiet'));
-await p.waitForTimeout(4200); ok('and it leaves again at rest', await has(p, 'idle'));
-await nudge(p); await p.locator('#more').click(); await p.waitForTimeout(1500); await p.locator('#warmth').focus(); await p.keyboard.press('End'); // the reset above cleared every choice
-await p.close();
-p = await visit(desk); await cleared(p); ok('choices survive a visit', (await p.evaluate(() => __dio.lights.warmth)) === (await stored(p)).warmth && (await stored(p)).warmth > 0); await p.close(); await desk.close();
+ok('and it leaves again at rest', await until(p, () => document.body.classList.contains('idle'), 8));
+await desk.close();
+}
 
-// A phone, upright.
+// A phone, upright and on its side.
+if (part === 'phone') {
 const phone = await b.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true, deviceScaleFactor: 2 });
-p = await visit(phone); await cleared(p); await p.waitForTimeout(500);
+p = await visit(phone); ok('phone: Auto starts light', (await cam(p)).s.tier === 'medium', JSON.stringify((await cam(p)).s)); ok('phone: and still at one drawn pixel per point', (await cam(p)).s.drawn[0] >= 385); await cleared(p); await p.waitForTimeout(500);
 await p.touchscreen.tap(195, 420); await p.waitForTimeout(900); await p.locator('#more').tap(); await p.waitForTimeout(1500);
 ok('phone: targets are 44 px high and on the screen', await p.evaluate(() => [...document.querySelectorAll('button.i:not([hidden]),#panel input,#day')].every((e) => { const r = e.getBoundingClientRect(); return !r.width || (r.height >= 44 && r.width >= 38 && r.left >= 0 && r.right <= innerWidth && r.bottom <= innerHeight); })));
 await p.screenshot({ path: 'shots/ui/phone.png' });
@@ -128,6 +141,22 @@ await p.locator('#hide').tap(); await p.waitForTimeout(900); ok('phone: the way 
 await p.touchscreen.tap(195, 420); await p.waitForTimeout(900); ok('phone: one tap is not enough', !await seen(p, '#quiet'));
 await p.evaluate(() => { const c = document.querySelector('#view'), e = (t) => c.dispatchEvent(new PointerEvent(t, { pointerId: 9, isPrimary: true, clientX: 195, clientY: 420, pointerType: 'touch', bubbles: true })); c.setPointerCapture = () => {}; e('pointerdown'); setTimeout(() => e('pointerup'), 900); });
 await p.waitForTimeout(2000); ok('phone: a long press brings it back', await seen(p, '#quiet'));
+await p.locator('#more').tap(); await p.waitForTimeout(1400);
+for (const [n, w, h] of [['side', 844, 390], ['small', 320, 568], ['tablet', 820, 1180], ['tablet-side', 1180, 820]]) { await p.setViewportSize({ width: w, height: h }); await p.waitForTimeout(1600); const out = await p.evaluate(() => { const line = [...document.querySelectorAll('#quiet>button:not([hidden]),#tone>button')].map((e) => e.getBoundingClientRect()); // reachable: on the screen, if need be after scrolling, and not under the icons
+  return [...document.querySelectorAll('#quiet button:not([hidden]),#panel button:not([hidden]),#row input,#day,#doing')].flatMap((e) => { e.scrollIntoView({ block: 'nearest' }); const r = e.getBoundingClientRect(); if (!r.width) return []; const hit = !e.closest('#quiet') && line.some((q) => r.left < q.right && r.right > q.left && r.top < q.bottom - 2 && r.bottom > q.top + 2); return hit || r.left < 0 || r.right > innerWidth + 0.5 || r.top < 0 || r.bottom > innerHeight + 0.5 ? [`${e.id || e.dataset.label} ${[r.left, r.top, r.right, r.bottom].map(Math.round)}`] : []; }); }); await p.evaluate(() => { document.querySelector('#row').scrollTop = 0; });
+  ok(`${n}: everything is on the screen`, !out.length, out.join('; ')); await p.screenshot({ path: `shots/ui/${n}.png` }); }
+await p.setViewportSize({ width: 390, height: 844 }); await p.waitForTimeout(1200); await p.locator('#credits').tap(); await p.waitForTimeout(700); await p.screenshot({ path: 'shots/ui/credits-phone.png' }); await p.locator('#credit button').tap();
+// The lightest level loads, and a choice survives the visit.
+await p.setViewportSize({ width: 390, height: 844 }); await p.waitForTimeout(1200); await p.locator('[data-tier=low]').tap(); await p.waitForTimeout(2000); await p.waitForFunction(() => window.__dio?.ready, null, { timeout: 240000 }); ok('phone: the lightest level loads and is kept', (await cam(p)).s.tier === (new URLSearchParams(process.argv[2]).get('tier') ?? 'low'), JSON.stringify((await cam(p)).s));
+await phone.close();
+}
+
+// A browser without WebGPU: a picture and a sentence, and nothing is broken.
+if (part === 'bare') for (const [n, w, h] of [['desk', 1280, 800], ['phone', 390, 844]]) {
+  const c = await b.newContext({ viewport: { width: w, height: h } }); p = await c.newPage(); p.on('pageerror', (e) => bad.push(e.message)); p.on('console', (m) => { if (m.type() === 'error') bad.push(m.text()); });
+  await p.addInitScript(() => Object.defineProperty(navigator, 'gpu', { value: undefined })); await p.goto('http://localhost:5199/'); await p.waitForSelector('#load.failed', { timeout: 60000 }); await p.waitForTimeout(3500);
+  ok(`without WebGPU, ${n}: one sentence`, /picture of the tank/.test(await p.locator('#load p').textContent())); await p.screenshot({ path: `shots/ui/bare-${n}.png` }); await c.close();
+}
 ok('no errors', !bad.length, bad.slice(0, 5).join('\n'));
 await b.close();
 process.exit(failed ? 1 : 0);

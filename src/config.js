@@ -13,6 +13,7 @@ export const TIERS = {
   ultra: { pixelRatio: 1.0, scale: 0.77, shadow: 3072, mirror: 0.75, volumetricSteps: 10, airSteps: 10, density: 1.0, sim: [768, 288] },
   high: { pixelRatio: 0.9, scale: 0.67, shadow: 2048, mirror: 0.6, volumetricSteps: 6, airSteps: 8, density: 0.8, sim: [512, 192] },
   medium: { pixelRatio: 0.75, scale: 0.6, shadow: 1024, mirror: 0.5, volumetricSteps: 5, airSteps: 5, density: 0.55, sim: [384, 144] },
+  low: { pixelRatio: 0.7, scale: 0.6, shadow: 1024, mirror: 0.35, volumetricSteps: 4, airSteps: 4, density: 0.35, sim: [256, 96] },
 };
 
 /** The light fixture: pendants on a steel arch. x positions, height of the light opening, z, size and power share of each. */

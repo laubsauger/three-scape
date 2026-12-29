@@ -12,6 +12,7 @@ export const STRIDE = 7, MAX = 800; // vec4s per animal, animals (food and tiny 
 function shortIndex(g, ratio, error = 0.03) {
   const p = g.attributes.position, b = g.attributes.fbase || g.attributes.base, pos = new Float32Array(p.count * 3), body = g.attributes.aux && b;
   for (let i = 0; i < p.count; i++) for (let k = 0; k < 3; k++) pos[i * 3 + k] = p.array[i * 3 + k] + (b && (g.attributes.fbase || (body && g.userData.limbs)) ? b.array[i * b.itemSize + k] : 0);
+  const F = g.attributes.faux; if (F) for (let i = 0; i < p.count; i++) { const v = F.getY(i), t = F.getW(i); pos[i * 3 + 2] += v * v * Math.hypot(p.getX(i), p.getY(i)) * (0.3 + 0.12 * Math.sin(t * 9 + v * 2.4)); } // a fin lies flat here but bends as it swims: bent for this, it keeps the points it needs
   const keep = g.userData.keep || 0, idx = new Uint32Array(g.index.array).slice(keep), want = Math.floor((idx.length * ratio) / 3) * 3;
   const [out] = MeshoptSimplifier.simplify(idx, pos, 3, want, error, ['Permissive']);
   const all = keep ? Uint32Array.from([...g.index.array.slice(0, keep), ...out]) : out; // the shade under an animal is never simplified away
@@ -26,8 +27,8 @@ export function createRig(world) {
   const half = MAX * STRIDE * 4;
   let used = 0; const lods = [];
   const rig = {
-    data, tris: () => lods.reduce((n, l) => n + l.near.instanceCount * l.full + l.far.instanceCount * l.short + l.tiny.instanceCount * l.least, 0),
-    table: () => lods.map((l) => [l.nearMesh.name, l.near.instanceCount, l.full, l.far.instanceCount, l.short, l.tiny.instanceCount, l.least].join(' ')),
+    data, tris: () => lods.reduce((n, l) => n + l.near.instanceCount * l.full + l.mid.instanceCount * l.half + l.far.instanceCount * l.short + l.tiny.instanceCount * l.least, 0),
+    table: () => lods.map((l) => [l.nearMesh.name, l.near.instanceCount, l.full, l.mid.instanceCount, l.half, l.far.instanceCount, l.short, l.tiny.instanceCount, l.least].join(' ')),
     fullTris: () => lods.reduce((n, l) => n + l.count * l.full, 0),
     alloc(n) { const b = used; used += n; if (used > MAX) throw new Error('life rig is full'); return b; },
     /** Copies this frame's state to "previous" before the brains write the new one. */
@@ -41,10 +42,10 @@ export function createRig(world) {
         return Z < r && Math.abs(P[0] * X + P[8] * Z) < r * px - Z && Math.abs(P[5] * Y + P[9] * Z) < r * py - Z;
       };
       for (const l of lods) { // whoever is large on screen gets the full mesh. Out of the picture the far one is enough for reflections and side panes
-        let n = 0, f = 0, y = 0; const N = l.near.attributes.who.array, F = l.far.attributes.who.array, Y = l.tiny.attributes.who.array;
-        for (let i = 0; i < l.count; i++) { const o = (l.base + i) * STRIDE * 4, s = data[o + 3]; if (!s) continue; const d = Math.hypot(data[o] - c.x, data[o + 1] - c.y, data[o + 2] - c.z); const big = (s * zoom) / d; if (big > l.nearAt && inView(data[o], data[o + 1], data[o + 2], s)) N[n++] = i; else if (big > 0.085) F[f++] = i; else Y[y++] = i; }
-        l.near.instanceCount = n; l.far.instanceCount = f; l.tiny.instanceCount = y; l.tinyMesh.visible = y > 0 && !l.hidden; l.near.attributes.who.needsUpdate = l.tiny.attributes.who.needsUpdate = l.far.attributes.who.needsUpdate = true;
-        l.nearMesh.visible = n > 0 && !l.hidden; l.farMesh.visible = f > 0 && !l.hidden; l.allMesh.visible = !l.hidden;
+        let n = 0, m = 0, f = 0, y = 0; const N = l.near.attributes.who.array, M = l.mid.attributes.who.array, F = l.far.attributes.who.array, Y = l.tiny.attributes.who.array;
+        for (let i = 0; i < l.count; i++) { const o = (l.base + i) * STRIDE * 4, s = data[o + 3]; if (!s) continue; const d = Math.hypot(data[o] - c.x, data[o + 1] - c.y, data[o + 2] - c.z); const big = (s * zoom) / d; if (big > l.midAt && inView(data[o], data[o + 1], data[o + 2], s)) { if (big > l.nearAt) N[n++] = i; else M[m++] = i; } else if (big > (inView(data[o], data[o + 1], data[o + 2], s) ? 0.085 : 0.24)) F[f++] = i; else Y[y++] = i; }
+        l.near.instanceCount = n; l.mid.instanceCount = m; l.far.instanceCount = f; l.tiny.instanceCount = y; l.tinyMesh.visible = y > 0 && !l.hidden; l.near.attributes.who.needsUpdate = l.mid.attributes.who.needsUpdate = l.tiny.attributes.who.needsUpdate = l.far.attributes.who.needsUpdate = true;
+        l.nearMesh.visible = n > 0 && !l.hidden; l.midMesh.visible = m > 0 && !l.hidden; l.farMesh.visible = f > 0 && !l.hidden; l.allMesh.visible = !l.hidden;
         for (const [a, b] of l.twins) b.visible = a.visible;
       }
     },
@@ -56,6 +57,7 @@ export function createRig(world) {
      */
     draw({ name, geometry, base, count, pose, surface, where = 'wet', mirror = true, shadow = true, order = 0 }) {
       if (!count) return {}; // not every tank has everybody
+      const rich = geometry.index.count > 900, half = rich ? shortIndex(geometry, geometry.userData.mid || 0.3, 0.006) : geometry.index; // up to about 500 pixels long: the outline moves by less than half a pixel
       const short = geometry.index.count > 900 ? shortIndex(geometry, 0.3 * (geometry.userData.coarse || 1)) : geometry.index;
       const least = geometry.index.count > 900 ? shortIndex(geometry, 0.08 * (geometry.userData.coarse || 1), 0.15) : geometry.index; // a few dozen pixels long, or only a reflection or shadow
       const make = (index) => {
@@ -90,10 +92,10 @@ export function createRig(world) {
       // a black hole into that light. So fins are drawn in two goes: the dense parts with depth, the clear parts without.
       const m = material(), clear = m.airy && material('clear'), solid = m.airy && material('solid');
       const put = (index, tag, opts, mat = m) => { const mesh = new Mesh(make(index), mat); mesh.name = name + tag; mesh.renderOrder = order; world.place(mesh, where, opts); return mesh; };
-      const main = (index, tag) => put(index, tag, { mirror: false, shadow: false }, clear || m), nearMesh = main(geometry.index, ''), farMesh = main(short, ' far'), tinyMesh = main(least, ' tiny'), allMesh = put(least, ' reflected', { mirror, shadow });
+      const main = (index, tag) => put(index, tag, { mirror: false, shadow: false }, clear || m), nearMesh = main(geometry.index, ''), midMesh = main(half, ' mid'), farMesh = main(short, ' far'), tinyMesh = main(least, ' tiny'), allMesh = put(least, ' reflected', { mirror, shadow });
       allMesh.layers.disable(LAYER.WET); allMesh.layers.disable(LAYER.DRY);
-      const twins = solid ? [nearMesh, farMesh, tinyMesh].map((a) => { const b = new Mesh(a.geometry, solid); b.name = a.name + ' solid'; b.renderOrder = order; world.place(b, where, { mirror: false, shadow: false }); return [a, b]; }) : [];
-      const l = { twins, tinyMesh, tiny: tinyMesh.geometry, least: least.count / 3, near: nearMesh.geometry, far: farMesh.geometry, nearMesh, farMesh, allMesh, base, count, full: geometry.index.count / 3, nearAt: geometry.userData.nearAt || 0.24, short: short.count / 3, hidden: false };
+      const twins = solid ? [nearMesh, midMesh, farMesh, tinyMesh].map((a) => { const b = new Mesh(a.geometry, solid); b.name = a.name + ' solid'; b.renderOrder = order; world.place(b, where, { mirror: false, shadow: false }); return [a, b]; }) : [];
+      const l = { twins, midMesh, mid: midMesh.geometry, half: half.count / 3, midAt: geometry.userData.midAt || 0.24, tinyMesh, tiny: tinyMesh.geometry, least: least.count / 3, near: nearMesh.geometry, far: farMesh.geometry, nearMesh, farMesh, allMesh, base, count, full: geometry.index.count / 3, nearAt: geometry.userData.nearAt || (rich ? 0.8 : 0.24), short: short.count / 3, hidden: false };
       lods.push(l); return l;
     },
   };

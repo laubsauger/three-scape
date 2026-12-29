@@ -14,23 +14,33 @@ import { createRig } from './ui/camera.js';
 import { createOpening } from './ui/opening.js';
 import { createUI } from './ui/ui.js';
 import { createSound } from './ui/sound.js';
+import { store, recall } from './ui/look.js';
 import { honourBlendModes } from './core/material.js';
 import { createTanks } from './ui/tanks.js';
 import { SCAPE as layout } from './scapes/index.js';
 
 const q = new URLSearchParams(location.search);
 const canvas = document.querySelector('#view');
-const sound = createSound(), opening = createOpening(sound), noGpu = 'This tank needs a browser with WebGPU, such as a current Chrome, Edge or Safari.';
-if (!navigator.gpu) { opening.fail(noGpu); throw new Error('WebGPU is not available'); }
+const sound = createSound(), opening = createOpening(sound), noGpu = 'This is a picture of the tank. A current Chrome, Edge or Safari shows it alive.';
+const halt = new Promise(() => {}); // no error, just the picture
+if (!navigator.gpu) { opening.fail(noGpu, true); await halt; }
 const adapter = await navigator.gpu.requestAdapter({ powerPreference: 'high-performance' });
-if (!adapter) { opening.fail(noGpu); throw new Error('No WebGPU adapter'); }
+if (!adapter) { opening.fail(noGpu, true); await halt; }
 const MISSING = /imported module|module script|light bake|preload/i; // a part that is no longer there, see index.html
 const broken = (e) => { if (!window.__dio?.ready && !(MISSING.test(e.reason?.message ?? e.message) && window.again())) opening.fail('The tank could not be filled. Reload the page to try again.'); };
 addEventListener('error', broken); addEventListener('unhandledrejection', broken);
 const shotMode = q.has('shot');
 const mobile = matchMedia('(pointer: coarse)').matches;
-const wanted = q.get('tier') || (!shotMode && localStorage.dioTier) || (mobile ? 'medium' : adapter.info.vendor === 'intel' ? 'medium' : 'ultra');
-const tierName = Object.hasOwn(TIERS, wanted) ? wanted : 'high';
+// Which level of detail: asked for in the address, chosen in the settings, or found out by itself. A level whose loading ended in a crash
+// (phones close a page that takes too much memory) is not tried again, and one that ran too slowly is left alone for a day.
+const LEVELS = ['low', 'medium', 'high', 'ultra'], below = (t) => LEVELS[Math.max(0, LEVELS.indexOf(t) - 1)];
+const known = (t) => (LEVELS.includes(t) ? t : null), forget = (k) => { try { localStorage.removeItem(k); } catch { /* private mode */ } };
+const eased = (t) => store('localStorage', 'dioEased', JSON.stringify([t, Date.now()]));
+if (mobile && !shotMode && known(recall('localStorage', 'dioTrying'))) { eased(below(recall('localStorage', 'dioTrying'))); forget('dioTier'); }
+const [easy, since] = (() => { try { return JSON.parse(recall('localStorage', 'dioEased')) ?? []; } catch { return []; } })();
+const chosen = q.has('tier') ? known(q.get('tier')) ?? 'high' : shotMode ? null : known(recall('localStorage', 'dioTier'));
+const tierName = chosen ?? ((!shotMode && Date.now() - since < 864e5 && known(easy)) || (mobile || adapter.info.vendor === 'intel' ? 'medium' : 'ultra'));
+if (mobile && !shotMode) { store('localStorage', 'dioTrying', tierName); addEventListener('pagehide', () => forget('dioTrying')); }
 const tier = { ...TIERS[tierName], name: tierName };
 const lim = adapter.limits;
 // Screens with headroom show glints and lamp light brighter than white. ?hdr=0 or ?hdr=1 overrides.
@@ -86,11 +96,12 @@ scene.add(createGlass({ env, fresnel: water.fresnel, mirrorTex: water.uni.mirror
 frame.ui.headroom.value = hdr ? 1 : 0;
 const rig = createRig({ camera, canvas, world, layout, frame, veil: (on) => veil.classList.toggle('on', on) });
 createTanks();
-const ui = createUI({ rig, world, lights, camera, canvas, sound, tierName, frame });
+const ui = createUI({ rig, world, lights, camera, canvas, sound, tierName, auto: !chosen, frame });
 let manual = shotMode, scale = 1, ratio = 0;
 function setView(name) { rig.view(name, true); rig.update(0); }
 // The scene is drawn small and jittered, and the filter builds it up at the pixels of the display. What is drawn grows only up to 1.5 per point.
-const share = () => tier.scale * Math.min(devicePixelRatio, 1.5) / Math.min(devicePixelRatio, 2);
+// Small screens and low levels still get a picture worth looking at: one drawn pixel per point, or half a million in all.
+const share = () => Math.min(1, Math.max(tier.scale * Math.min(devicePixelRatio, 1.5) / Math.min(devicePixelRatio, 2), Math.sqrt(Math.min(5e5, innerWidth * innerHeight) / (innerWidth * innerHeight)) / (Math.min(devicePixelRatio, 2) * tier.pixelRatio)));
 function resize() {
   ratio = devicePixelRatio;
   renderer.setPixelRatio(Math.min(devicePixelRatio, 2) * tier.pixelRatio);
@@ -101,12 +112,14 @@ addEventListener('resize', resize); resize(); setView(q.get('view') || (shotMode
 
 // A sharp picture at 30 frames is calmer than a blurred one at 60: resolution is given up late, never far, and comes back soon
 // after a busy spell. Smaller tiers run on weaker machines and may go lower.
-const FLOOR = tierName === 'ultra' ? 0.85 : 0.61;
-let slow = 0, calm = 0;
+const FLOOR = tierName === 'ultra' ? 0.85 : 0.72;
+let slow = 0, calm = 0, weary = 0;
 function setScale(s) { scale = s; frame.ui.scale = share() * s; slow = calm = 0; }
 function pace(dt) {
   slow = ms > 36 ? slow + dt : 0; calm = ms < 27 ? calm + dt : 0;
   if (slow > 5 && scale * 0.85 >= FLOOR - 0.01) setScale(scale * 0.85); else if (calm > 20 && scale < 1) setScale(Math.min(1, scale / 0.85));
+  // Below 22 frames for a minute although nothing is left to give: the next visit starts one level lower.
+  weary = ms > 45 && scale * 0.85 < FLOOR - 0.01 ? weary + dt : 0; if (weary > 60 && !chosen) { eased(below(tierName)); weary = -1e9; }
 }
 // Shader time is a 32-bit float: after hours its steps grow coarse. Start it over at a camera cut, where nobody can tell.
 const rewind = () => { U.time.value = 0; water.rewind(); frame.reset(); };
@@ -135,7 +148,7 @@ renderer.setAnimationLoop((now) => {
   if (!shotMode && n > 160) pace(dt);
   if (devicePixelRatio !== ratio) resize();
   if (U.time.value > 10800) rig.blink(rewind);
-  if (still && n === still + 6) { window.__dio.ready = true; opening.done(shotMode); }
+  if (still && n === still + 6) { window.__dio.ready = true; forget('dioTrying'); opening.done(shotMode); }
 });
 if (shotMode) document.body.classList.add('bare');
 window.__dio = {

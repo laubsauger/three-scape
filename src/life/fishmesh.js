@@ -98,7 +98,7 @@ export function fishBody(sp) {
       const up = Math.abs(a - Math.PI) > H ? 1 : -1, back = col.in === 2 ? Math.max(0, sp.mouth * 0.85 - s) : Math.max(0, sp.mouth * 0.85 - s) * 0.3;
       p[1] += up * inside * Math.min(0.0015, Math.abs(raw(s, 0)[1] - p[1]) * 0.25); p[2] *= 1 - inside * (col.in === 1 ? 0.45 : 0.98); p[0] -= back; sj = s + back; n = [0.3, -up, 0];
     }
-    const gill = sstep(sp.gill - 0.14, sp.gill - 0.01, s) * (1 - sstep(sp.gill, sp.gill + 0.012, s)) * sstep(0.3, 0.7, Math.abs(Math.sin(a)));
+    const gill = sstep(sp.gill - 0.14, sp.gill - 0.01, s) * (1 - sstep(sp.gill, sp.gill + 0.012, s)) * sstep(0.3, 0.7, Math.abs(Math.sin(a))) * (sp.she ? 1.7 : 1);
     return { position: p, normal: n, aux: [PART.body, sp.sucker ? 0 : jaw(sj, a), inside ? -0.3 * inside : gill, ar[col.i]] }; // a negative third value marks the inside of the mouth
   });
   // Eye: a clear dome, and a soft ring of skin that closes the seam between dome and head.
@@ -111,7 +111,7 @@ export function fishBody(sp) {
     });
     g.grid(q, 8, (t, v) => {
       const a = t * Math.PI * 2, b = v * Math.PI * 2, w = (1.07 + 0.17 * Math.cos(b)) * r;
-      return { position: at(put(Math.cos(a) * w, Math.sin(a) * w, r * (0.02 + 0.08 * Math.sin(b)))), normal: flip(put(Math.cos(a) * Math.cos(b) * 0.4, Math.sin(a) * Math.cos(b) * 0.4, Math.max(0.1, Math.sin(b)) + 0.4)), aux: [PART.body, 0, 0, 0.05] };
+      return { position: at(put(Math.cos(a) * w, Math.sin(a) * w, r * (0.02 + 0.08 * Math.sin(b)))), normal: flip(put(Math.cos(a) * Math.cos(b) * 0.4, Math.sin(a) * Math.cos(b) * 0.4, Math.max(0.1, Math.sin(b)) + 0.4)), aux: [PART.body, 0, 0, at(put(Math.cos(a) * w, Math.sin(a) * w, 0))[1]] };
     });
   }
   if (sp.sucker) { // a fleshy disc: thin rim, soft lips with papillae, a small mouth in the middle, a short feeler at each corner
@@ -138,7 +138,7 @@ export function fishFins(sp) {
   const fan = (part, side, rays, seg, f) => {
     const cols = Math.max(2, (rays - 1) * sp.cols);
     g.grid(cols, seg, (t, v) => {
-      const o = f(t), ray = t * (rays - 1), notch = 1 - (o.notch || 0.035) * Math.abs(Math.sin(ray * Math.PI)) * v ** 4;
+      const o = f(t), ray = t * (rays - 1), notch = 1 - (o.notch || 0.035) * Math.sin(ray * Math.PI) ** 2 * v ** 4; // the web curves in softly between two rays
       let x = 0, y = 0; // walk along a ray that curls backwards
       const n = 6; for (let k = 0; k < n; k++) { const a = (o.ang - (o.curl || 0) * ((k + 0.5) / n) * v) * rad; x += (Math.cos(a) * v) / n; y += (Math.sin(a) * v) / n; }
       const L = o.len * notch;
@@ -151,7 +151,7 @@ export function fishFins(sp) {
     const s = lerp(d.s0, d.s1, t);
     let len = lerp(d.h, d.h1, Math.pow(t, 0.8)) * (0.55 + 0.45 * sstep(0, 0.12, t));
     if (d.crest) len = d.h + d.crest * Math.exp(-(((t - 0.13) / 0.085) ** 2)) * sstep(-0.03, 0.09, t) + (d.h1 - d.h) * sstep(0.62, 0.92, t) * (1 - 0.45 * sstep(0.93, 1, t));
-    return { b: [s, U(s) * 0.95, 0], ang: lerp(d.a0, d.a1, t), len, curl: 14, notch: d.spines > 1 && t * (d.rays - 1) < d.spines ? 0.16 + 0.34 * Math.exp(-(((t - 0.12) / 0.1) ** 2)) : 0,
+    return { b: [s, U(s) * 0.95, 0], ang: lerp(d.a0, d.a1, t), len, curl: 14, notch: d.spines > 1 && t * (d.rays - 1) < d.spines ? 0.035 + 0.36 * Math.exp(-(((t - 0.12) / 0.085) ** 2)) : 0, // free tips on the crest only, towards the back the margin closes
       she: she && she.dorsal * (0.62 + 0.38 * sstep(0, 0.2, t)) * (1 + 0.45 * sstep(0.6, 0.85, t) * (1 - 0.6 * sstep(0.88, 1, t))) };
   });
   fan(PART.anal, 1, a.rays, a.seg, (t) => {

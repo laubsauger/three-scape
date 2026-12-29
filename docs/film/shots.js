@@ -15,13 +15,13 @@ export const SHOTS = [
     // A cichlid that shows its side near the front pane, with nothing in between.
     find: (d, s) => {
       const M = d.world.life.M;
-      const ok = d.world.life.agents.filter((a) => a.species === 'ram' && a.z > 1.2 && Math.abs(Math.cos(a.yaw)) > 0.93 && a.y > 0.8 && M.nav.clear(a.x, a.y, Math.min(4.2, a.z + 0.6)) > 0.12 && M.nav.clear(a.x, a.y, Math.min(4.2, a.z + 1.2)) > 0.1);
+      const ok = d.world.life.agents.filter((a) => a.species === 'ram' && !a.female && a.z > 1.2 && Math.abs(Math.cos(a.yaw)) > 0.93 && a.y > 0.8 && M.nav.clear(a.x, a.y, Math.min(4.2, a.z + 0.6)) > 0.12 && M.nav.clear(a.x, a.y, Math.min(4.2, a.z + 1.2)) > 0.1);
       s.fish = ok.sort((a, b) => b.z - a.z)[0]; return !!s.fish;
     },
     cam: (d, s, u, dt) => {
-      const f = s.fish, k = glide(Math.min(1, Math.max(0, (u - 0.22) / 0.78))), head = [f.x + Math.cos(f.yaw) * 0.17, f.y + 0.03, f.z];
+      const f = s.fish, k = glide(Math.min(1, Math.max(0, (u - 0.3) / 0.7))), head = [f.x + Math.cos(f.yaw) * 0.17, f.y + 0.03, f.z];
       s.at = s.at ? mix(s.at, head, 1 - Math.exp(-dt * 3)) : head;
-      const tall = grow(s.tall ? 0.95 : 0.52, s.tall ? 30 : 15.5, k), z = grow(4.4, 41, k), t = mix(s.at, [0.6, 5.3, 0], k ** 1.4);
+      const tall = grow(s.tall ? 0.95 : 0.52, s.tall ? 30 : 15.5, k), z = grow(4.4, 41, k), t = mix(s.at, [0.6, 5.3, 0], k ** 2.4);
       return { p: [t[0] + 0.5 * (1 - k), t[1] + 0.2 + 0.4 * k, s.at[2] + z], t, fov: (2 * Math.atan(tall / 2 / z) * 180) / Math.PI };
     },
   },
@@ -32,8 +32,8 @@ export const SHOTS = [
     cam: (d, s, u, dt) => { const f = s.fish, at = [f.x, f.y + 0.08, f.z]; s.at = s.at ? mix(s.at, at, 1 - Math.exp(-dt * 1.6)) : at; const [x, y, z] = s.at; return { p: [x + 1.1 - 0.5 * u, y + 0.35, z + 1.9], t: [x, y + 0.05, z], fov: s.tall ? 50 : 30 }; },
   },
   {
-    name: 'food', sec: 5.5, hour: 14, warm: 2.2, begin: (d) => { d.world.life.feed(3.6, 1.6); d.world.life.feed(4.2, 1.9); },
-    cam: move({ p: [7.4, 3.6, 3.7], t: [3.4, 5.7, 1.0], fov: 48 }, { p: [6.8, 3.4, 3.7], t: [3.5, 5.3, 1.0], fov: 48 }),
+    name: 'food', sec: 5.5, hour: 14, warm: 4, begin: (d) => { d.world.life.feed(3.6, 1.6); d.world.life.feed(4.2, 1.9); },
+    cam: move({ p: [5.6, 4.9, 4.0], t: [3.7, 5.6, 1.4], fov: 44 }, { p: [5.3, 4.8, 4.0], t: [3.7, 5.4, 1.4], fov: 44 }),
   },
   {
     name: 'shrimp', sec: 4, hour: 13, warm: 1,
