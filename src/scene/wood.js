@@ -235,7 +235,8 @@ function woodMaterial(renderer, feet) {
   // Only a little, though: the relief and its shadows draw the grain. Drawn in the colour it looks like ink.
   const split = smoothstep(0.5, 0.95, crack).mul(smoothstep(0.5, 0.62, blot2.x.add(s1.x.sub(0.5).mul(0.5)))).toVar(); // few, here and there
   const inked = open.mul(1.05).add(0.1).mul(crack.mul(-0.8).mul(keep.mul(0.6).add(0.4)).add(1));
-  c = c.mul(mix(inked, mix(0.92, smoothstep(0, 0.9, open).mul(0.4).add(0.62), grain).mul(split.mul(-0.5).add(1)), natural));
+  const drawn = mix(inked, mix(0.92, smoothstep(0, 0.9, open).mul(0.4).add(0.62), grain).mul(split.mul(-0.5).add(1)), natural);
+  c = c.mul(SC.soft ? mix(drawn, float(0.86), SC.soft) : drawn); // soft: a smooth-barked tree, blotched instead of furrowed
   // Submerged: silt in the lows, short green-brown algae fuzz on top, pale biofilm in thin patches.
   c = mix(c, color(0x453a29).mul(0.65), smoothstep(0.3, 0.9, up).mul(smoothstep(0.72, 0.45, h)).mul(wet).mul(0.55));
   c = mix(c, mix(color(0x181b0e), color(0x454a24), smoothstep(0.35, 0.85, fuzz.x)), algae.mul(0.7));
