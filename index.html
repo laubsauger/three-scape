@@ -107,6 +107,12 @@ if (/[?&]shot\b/.test(location.search)) load.style.display = 'none'; else docume
 load.classList.add('first'); // the hints come with every load; only a first visit waits until they can be read (opening.js)
 }
 </script></div>
+<script>
+// A new version can go live while the page is loading, and then its files have new names. Fetch the page again, twice at most.
+let coming = false;
+window.again = () => { if (coming) return true; try { const [n, at] = JSON.parse(sessionStorage.again ?? '[0,0]'), k = Date.now() - at > 12e4 ? 0 : n; if (k > 1) return false; sessionStorage.again = JSON.stringify([k + 1, Date.now()]); setTimeout(() => location.reload(), 500 + k * 4000); return (coming = true); } catch { return false; } };
+addEventListener('error', (e) => { if (/^(SCRIPT|LINK)$/.test(e.target?.tagName)) again(); }, true);
+</script>
 <script type="module" src="/src/main.js"></script>
 </body>
 </html>

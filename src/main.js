@@ -21,7 +21,8 @@ const opening = createOpening(), noGpu = 'This tank needs a browser with WebGPU,
 if (!navigator.gpu) { opening.fail(noGpu); throw new Error('WebGPU is not available'); }
 const adapter = await navigator.gpu.requestAdapter({ powerPreference: 'high-performance' });
 if (!adapter) { opening.fail(noGpu); throw new Error('No WebGPU adapter'); }
-const broken = (e) => { if (!window.__dio?.ready) opening.fail('The tank could not be filled. Reload the page to try again.'); };
+const MISSING = /imported module|module script|light bake|preload/i; // a part that is no longer there, see index.html
+const broken = (e) => { if (!window.__dio?.ready && !(MISSING.test(e.reason?.message ?? e.message) && window.again())) opening.fail('The tank could not be filled. Reload the page to try again.'); };
 addEventListener('error', broken); addEventListener('unhandledrejection', broken);
 const shotMode = q.has('shot');
 const mobile = matchMedia('(pointer: coarse)').matches;

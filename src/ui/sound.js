@@ -5,7 +5,8 @@ import { MUSIC, WATER } from './credits.js';
 
 const url = (file) => `${import.meta.env.BASE_URL}sound/${file}`;
 const FIRST = [1.5, 3], BREATH = [6, 14], REST = [180, 420], GROUP = [1, 2, 2, 3]; // seconds before the first piece, between two, and of quiet after a group
-const LAP = 5, WATER_LEVEL = 0.4; // seconds over which one stretch of water hands over to the next
+const LAP = 5, WATER_LEVEL = 0.4, MUSIC_LEVEL = 0.28; // music stays well under what the recordings could do
+// seconds over which one stretch of water hands over to the next
 const between = ([a, b]) => a + Math.random() * (b - a);
 const inTank = ([x, y, z]) => Math.abs(x) < HALF.x && Math.abs(z) < HALF.z && y > 0 && y < TANK.h && y < WATER_Y;
 
@@ -23,8 +24,8 @@ export function deck(list, apart) {
 export function createSound() {
   let ctx = null, master = null, lids = null, on = false, sleep = 0, last = 0, under = false;
   let playing = null, heard = null, wait = between(FIRST), left = 0, waves = [], dry = 0;
-  const nextPiece = deck(MUSIC.files, 14), nextWave = deck(WATER.files, 2), levels = { music: 1, water: 0 }, bus = {};
-  const gainOf = (k) => levels[k] ** 2 * (k === 'water' ? WATER_LEVEL : 1);
+  const opener = MUSIC.openers[Math.floor(Math.random() * MUSIC.openers.length)], nextPiece = deck(MUSIC.files.filter((x) => !MUSIC.busy.includes(x)), 14), nextWave = deck(WATER.files, 2), levels = { music: 1, water: 0 }, bus = {};
+  const gainOf = (k) => levels[k] ** 2 * (k === 'water' ? WATER_LEVEL : MUSIC_LEVEL);
   const G = (v, to) => { const g = ctx.createGain(); g.gain.value = v; g.connect(to); return g; };
   const ramp = (p, v, tau) => p.setTargetAtTime(v, ctx.currentTime, tau);
   const player = (file, to, tau) => {
@@ -54,7 +55,7 @@ export function createSound() {
       playing.end(); playing = null; wait = between(left > 0 ? BREATH : REST);
     } else if ((wait -= 0.5) <= 0) {
       if (left <= 0) left = GROUP[Math.floor(Math.random() * GROUP.length)];
-      heard = nextPiece(); playing = player(heard, bus.music, 0.02); play(playing);
+      heard = heard ? nextPiece() : opener; playing = player(heard, bus.music, heard === opener ? 2.4 : 0.02); play(playing);
     }
   }
   function water() {

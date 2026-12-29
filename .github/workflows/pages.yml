@@ -24,6 +24,16 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npm run build
+      # The files of earlier versions stay for two days, so a page that is just loading still finds its parts.
+      - uses: actions/cache@v6
+        with:
+          path: earlier
+          key: earlier-${{ github.run_id }}
+          restore-keys: earlier-
+      - run: |
+          mkdir -p earlier && find earlier -type f -mtime +2 -delete
+          cp dist/assets/* earlier/ && cp -n earlier/* dist/assets/ || true
+          du -sh earlier
       - uses: actions/configure-pages@v6
       - uses: actions/upload-pages-artifact@v5
         with:

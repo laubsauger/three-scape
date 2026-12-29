@@ -99,7 +99,7 @@ export async function buildWorld(ctx, onProgress = () => {}) {
     onProgress(n);
     await new Promise((r) => setTimeout(r, 0));
     const t = performance.now();
-    try { await (await MODULES[n]())(world); } catch (e) { console.error(`module ${n} failed: ${e.stack}`); }
+    try { await (await MODULES[n]())(world); } catch (e) { if (/imported module|module script|preload/i.test(e.message)) throw e; console.error(`module ${n} failed: ${e.stack}`); }
     console.log(`${n}: ${(performance.now() - t).toFixed(0)} ms`);
   }
   const t0 = performance.now();
