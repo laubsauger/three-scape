@@ -6,9 +6,10 @@ import { HALF, WATER_Y, LAYER } from '../config.js';
 import { rng, fbm3 } from '../core/noise.js';
 import { tankMaterial } from '../core/material.js';
 import { Geo, wander, dome, splitAt, stack, spine, blade, tube, add, norm, cross, dot, mixv } from './em_geo.js';
-import { plantMaterial, prepareSkin, coatMaterial, dropMotion, nodAt, felt, calm, packRoom } from './em_mat.js';
+import { plantMaterial, coatMaterial, dropMotion, nodAt, felt, calm, packRoom } from './em_mat.js';
 import { GAP } from './pane.js';
 import * as M from './em_moss.js';
+import { prepareSkin } from './skin.js';
 import * as P from './em_plants.js';
 
 /** Grid hash for spacing and neighbour queries. */

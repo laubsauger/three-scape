@@ -148,6 +148,25 @@ export function createNav(world) {
     return best < -1e8 ? null : best;
   };
 
+  /** Which way the drawn wood or stone within r of a point faces on the whole, out as a unit vector. False when there is none. */
+  const facing = (x, y, z, out, r = 0.16) => {
+    let X = 0, Y = 0, Z = 0; const seen = new Set();
+    cellsOf(x - r, x + r, y - r, y + r, z - r, z + r, (q) => {
+      for (let i = start[q]; i < start[q + 1]; i++) {
+        const t = items[i]; if (seen.has(t)) continue; seen.add(t); const p = tri[t], a = tri[t + 1], b = tri[t + 2], c = tri[t + 3];
+        const l = Math.hypot((p[a] + p[b] + p[c]) / 3 - x, (p[a + 1] + p[b + 1] + p[c + 1]) / 3 - y, (p[a + 2] + p[b + 2] + p[c + 2]) / 3 - z), w = 1 - l / r; if (w <= 0) continue;
+        const ux = p[b] - p[a], uy = p[b + 1] - p[a + 1], uz = p[b + 2] - p[a + 2], vx = p[c] - p[a], vy = p[c + 1] - p[a + 1], vz = p[c + 2] - p[a + 2];
+        X += (uy * vz - uz * vy) * w; Y += (uz * vx - ux * vz) * w; Z += (ux * vy - uy * vx) * w;
+      }
+    });
+    const l = Math.hypot(X, Y, Z); if (l < 1e-9) return false; out[0] = X / l; out[1] = Y / l; out[2] = Z / l; return true;
+  };
+
+  { // where a flat belly finds hold: no splinters and rims, and the wood goes on evenly for a body length around
+    const o = [0, 0, 0], way = (x, y, z, n) => (facing(x, y, z, o) ? o[0] * n.nx + o[1] * n.ny + o[2] * n.nz : -1);
+    for (const n of nodes) if (n.kind === 'hard') n.sure = way(n.x, n.y, n.z, n) > 0.85 && n.next.every((b) => b.kind !== 'hard' || Math.hypot(b.x - n.x, b.y - n.y, b.z - n.z) > 0.3 || way((n.x + b.x) / 2, (n.y + b.y) / 2, (n.z + b.z) / 2, n) > 0.6);
+  }
+
   // Broad leaves that hang low over the ground: no room for a fish on the sand beneath them. Distance to the nearest edge, negative under them.
   const RC = 0.08, RX = Math.ceil((2 * HALF.x) / RC), RZ = Math.ceil((2 * HALF.z) / RC), roof = new Float32Array(RX * RZ).fill(9), LOW = 0.32;
   if (world.leaves) {
@@ -201,7 +220,7 @@ export function createNav(world) {
       for (let i = 0; i < 10; i++) for (let j = 0; j < 3; j++) for (let k = 0; k < 3; k++) { let b = null, bs = 0.4; for (let t = 0; t < 50; t++) { const p = [-HALF.x + (i + rand()) * 2.4, 0.6 + (j + rand()) * 1.75, -HALF.z + (k + rand()) * 3]; if (!nav.reachable(...p) || !swimmable[cellOf(...p)] || leaf(...p) > 0.2) continue; const v = Math.min(0.9, nav.clear(...p)) + rand() * 0.2; if (v > bs) { bs = v; b = p; } } if (b) all.push({ p: b, t: {} }); }
       return all;
     },
-    surface, bedTop, roofAt,
+    surface, facing, bedTop, roofAt,
     /** Roomy places in open water with wood or rock overhead. */
     shaded(rand, n) {
       const all = []; for (let i = 0; i < 700; i++) { const p = nav.open(rand, 1, 3.8, 0.55, 0.4); let k = 0; for (const [a, b] of [[0, 0], [0.5, 0], [-0.5, 0], [0, 0.5], [0, -0.5]]) for (let h = 0.7; h < 3.4 && p[1] + h < WATER_Y; h += 0.25) if (hard(p[0] + a, p[1] + h, p[2] + b) < 0.05) { k++; break; } if (k > 2) all.push([k + p[2] * 0.25, p]); }

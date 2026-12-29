@@ -10,7 +10,7 @@ export function attach(a, node) { a.node = node; a.from = node; a.attached = tru
 export function nextNode(M, a, ok, goal = null, algae = 0.5) {
   let best = null, bs = -1e9; const c = a.node;
   for (const b of c.next) {
-    if (!ok(b) || b === a.from) continue;
+    if (!ok(b) || b === a.from || (a.species === 'oto' && (b.kind !== c.kind || b.nx * c.nx + b.ny * c.ny + b.nz * c.nz < 0.8))) continue; // a flat belly does not go round sharp edges
     const dx = b.x - c.x, dy = b.y - c.y, dz = b.z - c.z, l = Math.hypot(dx, dy, dz) || 1;
     let s = (dx * a.h[0] + dy * a.h[1] + dz * a.h[2]) / l * (a.anim ? 0.9 : 0.55) + b.algae * algae + a.rand() * 0.45 - (b.user && b.user !== a ? 0.5 : 0);
     if (goal) s += (Math.hypot(goal[0] - c.x, goal[1] - c.y, goal[2] - c.z) - Math.hypot(goal[0] - b.x, goal[1] - b.y, goal[2] - b.z)) / l * 1.3;
@@ -32,15 +32,24 @@ export function footing(M, a, dt, reach, foot, belly, most = 9) {
     const h = a.h, d = h[0] * n[0] + h[1] * n[1] + h[2] * n[2]; let f = [h[0] - n[0] * d, h[1] - n[1] * d, h[2] - n[2] * d]; const l = Math.hypot(...f) || 1; f = f.map((v) => v / l);
     const s = [f[1] * n[2] - f[2] * n[1], f[2] * n[0] - f[0] * n[2], f[0] * n[1] - f[1] * n[0]], [lf, lb, w] = reach.map((v) => v * L), x = foot * L;
     const soft = a.node.top || a.from.top, up = (u, v) => { if (soft) { const c = M.world.canopy(a.x + f[0] * u + s[0] * v, a.z + f[2] * u + s[2] * v, a.y); if (c !== null) return (c - a.y - f[1] * u - s[1] * v) * n[1]; } return M.nav.surface(a.x + f[0] * u + s[0] * v, a.y + f[1] * u + s[1] * v, a.z + f[2] * u + s[2] * v, n[0], n[1], n[2]); };
-    const mid = up(0, 0); if (mid === null) { a.tn = null; return; }
+    { const o = a.lies || [0, 1, 0]; a.lies = a.species === 'oto' && M.nav.facing(a.x, a.y, a.z, o) ? o : null; } // the flat belly of an otocinclus follows the wood itself
+    const mid = up(0, 0); if (mid === null) { a.tn = a.lies; a.off = 0; if (!a.lies) return; } else {
     const cap = (v, r) => (v === null ? mid : clamp(v, mid - r, mid + r)), A = cap(up(lf, 0), lf * 0.8), B = cap(up(-lb, 0), lb * 0.8), C = cap(up(x, w), w), D = cap(up(x, -w), w);
     const sx = (A - B) / (lf + lb), sy = (C - D) / (2 * w); // slope of the ground along and across the body
     a.tn = [n[0] - f[0] * sx - s[0] * sy, n[1] - f[1] * sx - s[1] * sy, n[2] - f[2] * sx - s[2] * sy];
     a.off = Math.max((C + D) / 2 - sx * x, mid - belly * L);
     if (a.anim) { const u = 0.52 * L, E = up(-u, 0); a.fall = E === null ? -0.7 : clamp((E - B + sx * (u - lb)) / (0.3 * L), -1, 0.45); } // how the ground runs on under the tail
+    }
+  }
+  { // the rays start from where the body stands now, so over a narrow edge they could turn it round for good: it never leans further than this from the way the wood faces here
+    const b = a.node, f = a.from, l = Math.hypot(b.x - f.x, b.y - f.y, b.z - f.z), w = f === b || l < 1e-4 ? 1 : clamp(1 - Math.hypot(b.x - a.x, b.y - a.y, b.z - a.z) / l, 0, 1);
+    let x = f.nx + (b.nx - f.nx) * w, y = f.ny + (b.ny - f.ny) * w, z = f.nz + (b.nz - f.nz) * w; if (a.lies) [x, y, z] = a.lies; const q = Math.hypot(x, y, z); if (q > 0.2) {
+      x /= q; y /= q; z /= q; const t = a.tn || n, tl = Math.hypot(...t) || 1, d = (t[0] * x + t[1] * y + t[2] * z) / tl;
+      const lean = a.lies ? 0.95 : 0.86, rest = a.lies ? 0.31 : 0.51; if (d < lean) { const o = [t[0] / tl - x * d, t[1] / tl - y * d, t[2] / tl - z * d], ol = Math.hypot(...o) || 1; a.tn = [x * lean + (o[0] / ol) * rest, y * lean + (o[1] / ol) * rest, z * lean + (o[2] / ol) * rest]; }
+    }
   }
   if (!a.tn) return;
-  const k = ease(7, dt), m = clamp(a.off * k, -most * dt, most * dt); a.off -= m; a.x += n[0] * m; a.y += n[1] * m; a.z += n[2] * m;
+  const k = ease(a.lies ? 14 : 7, dt), m = clamp(a.off * k, -most * dt, most * dt); a.off -= m; a.x += n[0] * m; a.y += n[1] * m; a.z += n[2] * m;
   a.nx += (a.tn[0] - a.nx) * k; a.ny += (a.tn[1] - a.ny) * k; a.nz += (a.tn[2] - a.nz) * k; const nl = Math.hypot(a.nx, a.ny, a.nz) || 1; a.nx /= nl; a.ny /= nl; a.nz /= nl;
 }
 /** Moves the contact point towards the current node; returns true on arrival. */
@@ -91,7 +100,7 @@ export function fly(M, a, dt) {
 export const spotNear = (M, a, R, ok) => { for (let t = 0; t < 30; t++) { const n = M.nav.nodes[(a.rand() * M.nav.nodes.length) | 0]; if (ok(n) && Math.hypot(n.x - a.x, n.y - a.y, n.z - a.z) < R && !n.user) return n; } return null; };
 
 // ---- otocinclus ----
-const otoOk = (n) => n.wet && n.kind !== 'bed' && n.kind !== 'land' && n.y < WATER_Y - 0.25 && n.flat > 0.62 && n.open;
+export const otoOk = (n) => n.wet && n.kind !== 'bed' && n.kind !== 'land' && n.y < WATER_Y - 0.25 && n.flat > 0.62 && n.open && n.sure !== false;
 export function thinkOto(M, a) {
   a.resting = a.state === 'cluster rest'; a.spreadT = a.fly ? 0.3 : 0.75;
   if (a.fear > 0.45 && a.state !== 'freeze') { setState(M, a, 'freeze', 12 + a.rand() * 40); return; }
@@ -114,6 +123,9 @@ export function moveOto(M, a, dt) {
     a.chew = rasp; const stroke = Math.max(0, Math.sin(a.breath * 1.1)); // forward in little strokes, as the mouth rasps
     if (a.leafOn) walkLeaf(M, a, dt, rasp ? 0.02 + 0.05 * stroke : 0, 1.4); else if (rasp && crawl(a, dt, 0.028 + 0.06 * stroke, 1.6)) { a.node.algae *= 0.6; a.hunger = clamp(a.hunger - 0.004, 0, 1); if (!nextNode(M, a, otoOk, null, 1)) a.until = 0; }
     a.amp += (0.06 + (rasp ? 0.1 * stroke : 0) - a.amp) * ease(5, dt); a.freq += (1.1 - a.freq) * ease(5, dt); if (!a.leafOn) footing(M, a, dt, [0.3, 0.45, 0.14], 0.1, 0.02); pose(a, dt, 5);
+    if (!a.leafOn && a.node.kind === 'hard') { // came off the wood, or round onto the wrong side of a splinter: it lets go and takes a better place
+      const o = a.lies, b = a.node; a.adrift = o && o[0] * b.nx + o[1] * b.ny + o[2] * b.nz > 0.3 ? 0 : a.adrift + dt; if (a.adrift > 0.4) { a.adrift = 0; const n = spotNear(M, a, 3, otoOk); if (n) { takeOff(M, a, n, 1.2); setState(M, a, 'hop', 2); } }
+    }
   }
   a.bend += (clamp(Math.sin(M.t * 0.21 + a.seed * 30) * 0.35, -1, 1) * (a.fly ? 0.2 : 1) - a.bend) * ease(2, dt);
   a.phase = (a.phase + a.freq * dt) % 1; a.yr = 0; small(M, a, dt, false); a.pecBeat = a.fly ? 0.3 : 0.08; a.pecOpen += (0.75 - a.pecOpen) * 0.1 * (a.fly ? 0 : 1);

@@ -131,14 +131,14 @@ export function ramDisplay(M) {
 const step2 = [0, 0], hop = [0, 0, 0];
 // What a corydoras does with its day: how much it likes it, how long it stays with it (s), and how much its own temper changes that. What it did just now bores it.
 const WAYS = {
-  forage: [0.5, 9, 0.4], dig: [0.8, 60, 0.9], perch: [0.17, 6, 0.8], 'pile rest': [0.12, 38, 0.8], follow: [0.24, 10, 0.8], nudge: [0.12, 9, 0.9], squeeze: [0.24, 24, 0.8], scurry: [0.12, 2.5, 0.8],
+  forage: [1, 150, 0.3], dig: [0.4, 60, 0.7], perch: [0.2, 24, 0.6], 'pile rest': [0.11, 110, 0.6], follow: [0.08, 12, 0.8], nudge: [0.01, 9, 0.9], squeeze: [0.08, 24, 0.8], scurry: [0.012, 2.5, 0.8],
 };
 /** How it moves along the ground: weight while searching and while travelling, seconds, share of the wanted speed while searching and while travelling, smooth or in bursts. */
 const GAITS = {
-  glide: [1, 1, [7, 24], [0.72, 0.95], true], hop: [0.3, 0.3, [2, 5], [1, 1], false], shuffle: [0.35, 0.08, [3, 9], [0.32, 0.45], true], rest: [0.25, 0.07, [1.2, 5], [0, 0], true], dash: [0.03, 0.04, [0.5, 1.1], [2.2, 1.5], false],
+  glide: [1, 1, [8, 26], [0.5, 0.85], true], hop: [0.02, 0.08, [1.5, 3], [0.8, 1], false], shuffle: [0.6, 0.08, [5, 14], [0.26, 0.45], true], rest: [0.45, 0.07, [1.5, 6], [0, 0], true], dash: [0.004, 0.01, [0.5, 1.1], [2.2, 1.5], false],
 };
 const GOING = Object.keys(GAITS);
-const DIG = { in: [0.9, 2.6], chew: [0.8, 3.2], rounds: [2, 5], find: 0.2, call: 5 }; // seconds with the snout in the ground and chewing over it, tries before a spot counts as empty, chance to find something in a try, how far others notice
+const DIG = { in: [0.9, 2.6], chew: [0.8, 3.2], rounds: [2, 5], find: 0.2, call: 2.5 }; // seconds with the snout in the ground and chewing over it, tries before a spot counts as empty, chance to find something in a try, how far others notice
 const BORED = 80, FORGETS = 260, CELL = 0.5, MX = Math.ceil((2 * HALF.x) / CELL), MZ = Math.ceil((2 * HALF.z) / CELL); // seconds; patches of ground each one remembers
 const patch = (x, z) => clamp(Math.floor((x + HALF.x) / CELL), 0, MX - 1) + MX * clamp(Math.floor((z + HALF.z) / CELL), 0, MZ - 1);
 const between = (a, [p, q]) => p + a.rand() * (q - p);
@@ -170,28 +170,32 @@ export function makeGang(M) {
     let best = null, bs = 0.3; for (let k = 0; k < 12; k++) { const t = k * 0.5236, mx = x + Math.cos(t) * 0.75, mz = z + Math.sin(t) * 0.75; if (Math.abs(mx) > HALF.x - 0.5 || Math.abs(mz) > HALF.z - 0.5 || over((x + mx) / 2, (z + mz) / 2, 0.13) < 0.12 || n.leaf(mx, n.bedAt(mx, mz) + 0.2, mz) > 0.5) continue; const v = Math.min(over(mx, mz, 0.2), over(mx, mz, 0.6), 0.6); if (v > bs && way.dist(mx, mz) < 1e6) { bs = v; best = [mx, mz]; } }
     if (best) gaps.push({ in: [x, z], out: best, user: null });
   }
-  return { gaps, find: null, spots: spots.filter((s) => way.dist(s.p[0], s.p[2]) < 1e6), way, p: M.coryPile, t0: M.t, until: M.t + 40 + M.rand() * 60, rest: false };
+  // How much of the ground round a place is free of stones and low leaves: a whole group grazes there for minutes.
+  const room = (p) => { let k = 0; for (let i = 0; i < 120; i++) { const t = i * 2.4, r = 1.4 * Math.sqrt((i + 0.5) / 120), x = p[0] + Math.cos(t) * r, z = p[2] + Math.sin(t) * r; if (Math.abs(x) < HALF.x - 0.5 && Math.abs(z) < HALF.z - 0.5 && n.roofAt(x, z) > 0.25 && over(x, z, 0.2) > 0.3) k++; } return k / 120; };
+  const reach = spots.filter((s) => way.dist(s.p[0], s.p[2]) < 1e6), wide = reach.filter((s) => (s.room = room(s.p)) > 0.3);
+  return { gaps, find: null, spots: wide.length > 2 ? wide : reach, way, p: M.coryPile, t0: M.t, until: M.t + 40 + M.rand() * 60, rest: false };
 }
 export function thinkGang(M) {
   const G = M.gang; if (M.t < G.until || !G.spots.length || !M.by.cory.length) return;
   let best = null, bs = -1e9; const h = M.hour, night = M.day < 0.12;
-  for (const s of G.spots) { const d = Math.hypot(s.p[0] - G.p[0], s.p[2] - G.p[2]); if (d < 1.5) continue; const v = Math.min(d, 9) * 0.12 + Math.min(1.5, (M.t - s.seen) / 500) + M.rand() * 0.9 - (M.t - (G.shooed ?? -999) < 200 && Math.hypot(s.p[0] - M.ramHome[0], s.p[2] - M.ramHome[2]) < 2.4 ? 2 : 0); if (v > bs) { bs = v; best = s; } }
+  for (const s of G.spots) { const d = Math.hypot(s.p[0] - G.p[0], s.p[2] - G.p[2]); if (d < 1.5) continue; const v = Math.min(d, 9) * 0.12 + Math.min(1.5, (M.t - s.seen) / 500) + M.rand() * 0.9 + s.room * 0.8 - (M.t - (G.shooed ?? -999) < 200 && Math.hypot(s.p[0] - M.ramHome[0], s.p[2] - M.ramHome[2]) < 2.4 ? 2 : 0); if (v > bs) { bs = v; best = s; } }
   if (!best) return;
   best.seen = M.t; G.p = best.p; M.coryPile = best.p; G.way = M.nav.floorTo(best.p[0], best.p[2]); G.t0 = M.t; G.rest = M.rand() < (h > 11.5 && h < 15.5 ? 0.5 : 0.18);
-  G.until = M.t + (night ? 220 : 110) + M.rand() * 130 + Math.min(20, ...M.by.cory.map((a) => G.way.dist(a.x, a.z))) * 2;
+  G.until = M.t + (night ? 500 : 300) + M.rand() * 300 + Math.min(20, ...M.by.cory.map((a) => G.way.dist(a.x, a.z))) * 2;
   M.log(`The corydoras set off for ${best.name}`); const lead = M.by.cory.reduce((a, b) => (b.bold > a.bold ? b : a)); M.highlight(() => [lead.x, lead.y, lead.z], 1.2, 'The corydoras move on', 0.85, 14);
 }
 export function thinkCory(M, a) {
   const G = M.gang;
-  a.air = 0; a.breathNeed = clamp((a.breathNeed ?? a.rand()) + 1 / (520 + a.seed * 300) * (1 + a.speed + M.excite), 0, 1.2);
+  a.air = 0; a.breathNeed = clamp((a.breathNeed ?? a.rand()) + 1 / (7500 + a.seed * 2500) * (1 + a.speed + M.excite), 0, 1.2);
   a.spreadT = 0.75; a.resting = a.state === 'pile rest';
   if (a.state === 'air dash') { if (M.t > a.until + 6) setState(M, a, 'forage', 4); return; }
-  if (a.breathNeed > 1 && a.fear < 0.5 && a.rand() < 0.3) { airDash(M, a); for (const b of M.near(a.x, a.y, a.z, 1.2)) if (b.species === 'cory' && b !== a && b.state !== 'air dash' && a.rand() < 0.2) airDash(M, b); return; }
+  if (a.breathNeed > 1 && a.fear < 0.5 && a.rand() < 0.3) { airDash(M, a); for (const b of M.near(a.x, a.y, a.z, 1.2)) if (b.species === 'cory' && b !== a && b.state !== 'air dash' && a.rand() < 0.1) airDash(M, b); return; }
   if (a.fear > 0.5) { leave(a); setState(M, a, 'scurry', 2); a.goal = pick(M, a, 2.5); return; }
-  const far = G.way.dist(a.x, a.z), late = G.t0 + 1 + a.seed * 30 * (1.3 - a.social), busy = a.state === 'dig' || a.state === 'squeeze' || a.state === 'eat', stray = 1.7 + 2.2 * (1 - a.social);
-  if (far > (a.state === 'travel' ? 0.9 : stray) && M.t > late && !(busy && M.t < a.until)) {
-    if (a.state === 'travel' && a.rand() < 0.16) { setState(M, a, 'forage', 1.5 + a.rand() * 4); a.goal = null; return; } // stops on the way to try the ground
-    if (a.state !== 'travel' && a.state !== 'pile rest' && M.t < a.until) return;
+  const way = G.way.dist(a.x, a.z), line = Math.hypot(a.x - G.p[0], a.z - G.p[2]), far = line < 2.5 ? line : way < 1e6 ? way : 1.4 * line, late = G.t0 + 1 + a.seed * 30 * (1.3 - a.social), busy = a.state === 'dig' || a.state === 'squeeze' || a.state === 'eat', stray = 1.7 + 2.2 * (1 - a.social);
+  a.drawn = far > stray && M.t > late; // too far off: it grazes its way back to the others, and only swims there when they are a long way ahead
+  if (far > (a.state === 'travel' ? stray + 3 : stray + 11) && M.t > late && !(busy && M.t < a.until)) {
+    if (a.state === 'travel' && a.rand() < 0.04) { setState(M, a, 'forage', 8 + a.rand() * 14); a.goal = null; return; } // stops on the way to try the ground
+    if (a.state === 'pile rest' && M.t < a.until) return;
     if (a.state !== 'travel') { leave(a); a.goal = null; } setState(M, a, 'travel', 4); return;
   }
   // One has found something: whoever notices comes and digs beside it.
@@ -220,14 +224,16 @@ function leave(a) { if (a.gap) { a.gap.user = null; a.gap = null; } a.pit = null
 /** Starts a pit. rich 0 to 1: how much there is to find. */
 function startDig(M, a, x, z, rich) { for (let i = 0; i < 6 && M.nav.roofAt(x, z) < 0.14; i++) { x += (a.x - x) * 0.3 + (a.rand() - 0.5) * 0.2; z += (a.z - z) * 0.3 + (a.rand() - 0.5) * 0.2; } leave(a); setState(M, a, 'dig', 60); a.goal = null; a.pit = { x, z, leg: 'go', t: M.t, left: Math.round(between(a, DIG.rounds) * (1 + 0.4 * temper(a, 9))), rich: rich * (1 - searched(M, a, x, z)) }; }
 export function airDash(M, a) { setState(M, a, 'air dash', 8); a.leg = 0; a.goal = [a.x, WATER_Y, a.z]; a.breathNeed = 0; }
+/** Where it is heading: straight on, or towards the group when it has strayed. */
+const homeward = (M, a) => { if (!a.drawn) return a.yaw; M.gang.way.dir(a.x, a.z, step2); return Math.atan2(step2[1], step2[0]); };
 /** The next patch to try: mostly ahead, on open sand, near the gang, and not where it has just been. */
 function pick(M, a, R) {
   const G = M.gang; let best = null, bs = -99; a.searched ||= new Float32Array(MX * MZ).fill(-9999);
   for (let i = 0; i < 12; i++) {
-    const t = a.yaw + (a.rand() - 0.5) * (i < 8 ? 2.4 : 6), r = 0.25 + a.rand() * R, x = clamp(a.x + Math.cos(t) * r, -HALF.x + 0.45, HALF.x - 0.45), z = clamp(a.z + Math.sin(t) * r, -HALF.z + 0.45, HALF.z - 0.35), y = M.nav.bedAt(x, z);
-    if (M.nav.hard(x, y + 0.2, z) < 0.24 || M.nav.roofAt(x, z) < 0.14) continue;
+    const t = homeward(M, a) + (a.rand() - 0.5) * (i < 8 ? 2.4 : 6), r = 0.25 + a.rand() * R, x = clamp(a.x + Math.cos(t) * r, -HALF.x + 0.45, HALF.x - 0.45), z = clamp(a.z + Math.sin(t) * r, -HALF.z + 0.6, HALF.z - 0.6), y = M.nav.bedAt(x, z);
+    if (M.nav.hard(x, y + 0.2, z) < 0.3 || M.nav.roofAt(x, z) < 0.2) continue;
     let s = (M.nav.sandAt(x, z) < 0 ? 0.9 : 0) - M.nav.leaf(x, y + 0.2, z) * 1.5 - Math.max(0, Math.hypot(x - G.p[0], z - G.p[2]) - 1.3) * 0.5 * (0.5 + a.social) + a.rand() * 0.6 + Math.min(0.3, M.scent(x, z));
-    s -= 0.9 * searched(M, a, x, z); for (const b of M.by.cory) if (b !== a && b.pit && Math.hypot(b.pit.x - x, b.pit.z - z) < 0.5) s -= 0.6; // not where another one digs
+    s -= 0.9 * searched(M, a, x, z); for (const b of M.by.cory) if (b !== a && Math.hypot((b.pit || b).x - x, (b.pit || b).z - z) < 0.5) s -= 0.7; // not where another one is at it
     if (s > bs) { bs = s; best = [x, 0, z]; }
   }
   return best || [G.p[0], 0, G.p[2]];
@@ -250,7 +256,7 @@ export function steerCory(M, a) {
     else { // tips over at the top, glides down with the pectorals spread, levels out over the ground and settles
       const h = a.y - seat, w = clamp((M.t - a.legT) / 1.1, 0, 1), s = w * clamp(h * 0.8, 0.1, 1.05), dx = M.gang.p[0] - a.x, dz = M.gang.p[2] - a.z, l = Math.hypot(dx, dz), to = l > 0.7 ? Math.atan2(dz, dx) : a.yaw;
       a.steep = 1; a.wx = Math.cos(to) * Math.cos(s); a.wz = Math.sin(to) * Math.cos(s); a.wy = -Math.sin(s); a.ws = clamp(0.65 + h * 0.9, 0.65, 2.8); a.brake = 0.8 - 0.4 * clamp(h / 3, 0, 1); a.spreadT = 1; avoid(M, a, 0.3, 0); if (h > 0.3) a.wy = Math.min(a.wy, -0.12);
-      if (h < 0.2) { a.low = true; a.brake = 0; a.settleT = M.t + 0.8 + a.rand() * 1.4; setState(M, a, 'forage', 4); a.goal = null; a.probe = 0; }
+      if (h < 0.2) { a.low = true; a.brake = 0; a.settleT = M.t + 3 + a.rand() * 5; setState(M, a, 'forage', 60 + a.rand() * 60); a.goal = null; a.probe = 0; }
     }
     return;
   }
@@ -258,20 +264,25 @@ export function steerCory(M, a) {
   const f = Math.cos(a.yaw), h = Math.sin(a.yaw); a.digging = false; a.buryT = 0; if (a.state !== 'dig') a.pit = null; if (a.state !== 'squeeze' && a.gap) { a.gap.user = null; a.gap = null; }
   const apart = (R, k) => { for (const b of M.near(a.x, a.y, a.z, a.len * R)) if (b !== a && b.species === 'cory') { const x = a.x - b.x, z = a.z - b.z, d = Math.hypot(x, z) + 1e-3, w = (1 - d / (a.len * R)) * k; if (w > 0) { a.wx += (x / d) * w; a.wz += (z / d) * w; } } };
   const lie = () => { a.wx = f; a.wz = h; a.wy = 0; a.ws = 0; }; // keeps its heading: no turning while it lies
-  if (M.t < a.settleT) { lie(); a.spreadT = 1; return; } // sits for a moment
+  const stay = () => { // lies down, but not half under a leaf, against a stone or on somebody: then it creeps on into the open first
+    lie(); let x = 0, z = 0; const e = 0.1, R = M.nav.roofAt, u = 0.34 - R(a.x, a.z); if (u > 0) { x = R(a.x + e, a.z) - R(a.x - e, a.z); z = R(a.x, a.z + e) - R(a.x, a.z - e); const l = Math.hypot(x, z) || 1; x *= (u * 4) / l; z *= (u * 4) / l; }
+    for (const b of M.near(a.x, a.y, a.z, a.len * 0.75)) if (b !== a && b.species === 'cory' && b.low) { const p = a.x - b.x, q = a.z - b.z, d = Math.hypot(p, q) + 1e-3, w = 1.2 - d / (a.len * 0.75); x += (p / d) * w; z += (q / d) * w; }
+    const l = Math.hypot(x, z); if (l < 0.25) return; a.wx = x / l; a.wz = z / l; a.ws = 0.4; a.even = true; avoid(M, a, 0.3, 0.3); a.wy = 0;
+  };
+  if (M.t < a.settleT) { stay(); a.spreadT = 1; return; } // sits for a moment
   if (a.hopT > 0) { // over whatever keeps it from going on
-    a.hopT -= 1 / 12; a.low = false; if (!M.nav.wayOut(a.x, a.y, a.z, hop)) { M.gang.way.dir(a.x, a.z, step2); const l = Math.hypot(step2[0], step2[1]) || 1; hop[0] = step2[0] / l; hop[1] = a.hopT > 1.2 ? 0.8 : 0; hop[2] = step2[1] / l; }
+    a.hopT -= 1 / 12; a.low = false; if (!M.nav.wayOut(a.x, a.y, a.z, hop)) { M.gang.way.dir(a.x, a.z, step2); const l = Math.hypot(step2[0], step2[1]) || 1; hop[0] = step2[0] / l; hop[1] = a.hopT > 0.7 ? 0.45 : 0; hop[2] = step2[1] / l; }
     if (a.hopT < 0.1 && M.nav.roofAt(a.x, a.z) < 0.1 && (a.hops = (a.hops || 0) + 1) < 40) { a.hopT = 0.17; hop[1] = 0.1; } else if (a.hopT <= 0) a.hops = 0; // comes down on open ground, not on leaves
-    a.steep = 0.6; [a.wx, a.wy, a.wz] = hop; a.ws = 1.8; avoid(M, a, 0.25, 0); return;
+    a.steep = 0.6; [a.wx, a.wy, a.wz] = hop; a.ws = 1.3; avoid(M, a, 0.25, 0); return;
   }
   if (a.state === 'travel') { // along the floor with the others, each at its own gait
-    M.gang.way.dir(a.x, a.z, step2); const l = Math.hypot(step2[0], step2[1]) || 1; a.wx = step2[0] / l; a.wz = step2[1] / l; a.wy = 0; const left = Math.min(99, M.gang.way.dist(a.x, a.z)); if (a.wayOf !== M.gang.way || left < a.left - 0.2) { a.wayOf = M.gang.way; a.left = left; a.leftT = M.t; } else if (M.t - a.leftT > 7) { a.hopT = 2.5; a.leftT = M.t; }
-    const p = gait(M, a, true); if (!p) { lie(); return; }
+    M.gang.way.dir(a.x, a.z, step2); const l = Math.hypot(step2[0], step2[1]) || 1; a.wx = step2[0] / l; a.wz = step2[1] / l; a.wy = 0; const left = Math.min(99, M.gang.way.dist(a.x, a.z)); if (a.wayOf !== M.gang.way || left < a.left - 0.2) { a.wayOf = M.gang.way; a.left = left; a.leftT = M.t; } else if (M.t - a.leftT > 7) { a.hopT = 1.4; a.leftT = M.t; }
+    const p = gait(M, a, true); if (!p) { stay(); return; }
     apart(1.7, 1.6); a.ws = Math.min(3.6, (1.9 + a.active * 0.9) * p); avoid(M, a, 0.3, 0.6); a.wy = 0;
     if (a.speed > 1.2) M.grains.push(a.x - f * a.len * 0.3, a.z - h * a.len * 0.3, 0.07, 0.16); return;
   }
   if (a.state === 'dig') { if (a.pit) return digging(M, a, f, h, lie, apart); a.until = 0; }
-  if (a.state === 'perch') { lie(); a.nose = 0.17 + 0.03 * Math.sin(M.t * 0.7 + a.seed * 9); a.spreadT = 1; a.brake = 0.7; return; } // props itself up on its fins and looks about
+  if (a.state === 'perch') { stay(); a.nose = 0.17 + 0.03 * Math.sin(M.t * 0.7 + a.seed * 9); a.spreadT = 1; a.brake = 0.7; return; } // props itself up on its fins and looks about
   if (a.state === 'follow') { // on the heels of another one, wherever it goes
     const b = a.mate; if (!b || b.state === 'air dash' || dist(a, b) > 3.5) { a.until = 0; lie(); return; }
     const x = b.x - Math.cos(b.yaw) * a.len * 1.05 - Math.sin(b.yaw) * a.hand * 0.12 - a.x, z = b.z - Math.sin(b.yaw) * a.len * 1.05 + Math.cos(b.yaw) * a.hand * 0.12 - a.z, l = Math.hypot(x, z) || 1; if (l < 0.18 && b.speed < 0.3) { lie(); a.nose = -0.06; if (a.rand() < 0.02) a.until = 0; return; }
@@ -286,24 +297,26 @@ export function steerCory(M, a) {
   if (!a.goal) { a.goal = pick(M, a, 1); a.probe = 0; }
   const dx = a.goal[0] - a.x, dz = a.goal[2] - a.z, l = Math.hypot(dx, dz);
   if (!a.probe && l > (a.state === 'pile rest' ? 0.35 : 0.2)) {
-    const p = a.state === 'scurry' ? 1 : gait(M, a, false); if (!p) { lie(); return; }
-    a.wx = dx / l; a.wz = dz / l; a.wy = 0; apart(1.2, 1.3); a.ws = a.state === 'scurry' ? 3.4 : (a.state === 'pile rest' ? 1.5 : 1 + a.active * 0.6) * p; a.nose = a.speed < 1.4 && a.state === 'forage' ? (a.even ? -0.17 : -0.08) : 0; a.chew = a.nose < -0.1;
+    const p = a.state === 'scurry' ? 1 : gait(M, a, false); if (!p) { stay(); return; }
+    a.wx = dx / l; a.wz = dz / l; a.wy = 0; apart(1.35, 1.8); a.ws = a.state === 'scurry' ? 3.4 : (a.state === 'pile rest' ? 1.5 : 1 + a.active * 0.6) * p; a.nose = a.speed < 1.4 && a.state === 'forage' ? (a.even ? -0.12 : -0.06) : 0; a.chew = a.nose < -0.1;
+    if (a.chew && (a.nod -= 1 / 12) <= 0) { a.nod = 1.5 + a.rand() * 4; const x = a.x + f * a.len * 0.44, z = a.z + h * a.len * 0.44, s = a.rand() < 0.5 ? 1 : -1; digAt(M, x, z, -h * s, f * s, 0.11, 0.005, a.rand() < 0.3 ? 1 : 0); if (a.rand() < 0.5) M.world.silt?.puff?.(x, M.nav.live(x, z) + 0.02, z, 0.08, 0, 0); } // the barbels sift as it slides along
     a.stuckT = (a.stuckT || 0) + 1 / 12; if (a.stuckT > 4) { a.stuckT = 0; a.goal = pick(M, a, 2); } avoid(M, a, 0.35, 0.8); a.wy = 0; return;
   }
-  a.stuckT = 0; if (!a.probe && a.even && a.state === 'forage' && a.rand() < 0.75) { a.searched[patch(a.x + f * 0.2, a.z + h * 0.2)] = M.t; a.goal = ahead(); return; } // the snout stays on the sand, on it goes
-  lie();
+  a.stuckT = 0; if (!a.probe && a.even && a.state === 'forage' && a.rand() < 0.88) { a.searched[patch(a.x + f * 0.2, a.z + h * 0.2)] = M.t; a.goal = ahead(); return; } // the snout stays on the sand, on it goes
+  stay();
   if (a.state === 'pile rest') { if (a.lieYaw != null && Math.abs(wrap(a.lieYaw - a.yaw)) > 0.12) { a.wx = Math.cos(a.lieYaw); a.wz = Math.sin(a.lieYaw); } if (a.rand() < 0.003) { const t = a.rand() * 6.28; a.goal = [a.goal[0] + Math.cos(t) * 0.24, 0, a.goal[2] + Math.sin(t) * 0.24]; a.lieYaw = null; } return; } // lies along its neighbour, shifts its seat now and then
   if (!a.probe) { a.probe = 0.8 + a.rand() * 1.8; a.nod = 0; a.lull = 0; a.searched[patch(a.x + f * 0.2, a.z + h * 0.2)] = M.t; }
   if (a.lull > 0) { if ((a.lull -= 1 / 12) <= 0) { a.probe = 0; next(); } return; }
   // Snout into the ground, shoving and shaking; stones and dust fly to the sides.
-  a.probe -= 1 / 12; a.digging = true; a.chew = true; const beat = M.t * (6 + 5 * a.seed) + 1.7 * Math.sin(M.t * (1.1 + a.seed)), shove = Math.max(0, Math.sin(beat)); a.nose = -0.34 - 0.12 * shove; a.shove = 0.28 * shove; a.wx += -h * 0.25 * Math.sin(beat * 1.45); a.wz += f * 0.25 * Math.sin(beat * 1.45);
+  a.probe -= 1 / 12; a.digging = true; a.chew = true; const beat = M.t * (6 + 5 * a.seed) + 1.7 * Math.sin(M.t * (1.1 + a.seed)), shove = Math.max(0, Math.sin(beat)); a.nose = -0.2 - 0.05 * shove; a.shove = 0.12 * shove; a.wx += -h * 0.25 * Math.sin(beat * 1.45); a.wz += f * 0.25 * Math.sin(beat * 1.45);
   if ((a.nod -= 1 / 12) <= 0) { a.nod = 0.26 + a.rand() * 0.3; const s = a.rand() < 0.5 ? 1 : -1, x = a.x + f * a.len * 0.42, z = a.z + h * a.len * 0.42; digAt(M, x, z, -h * s + f * 0.3, f * s + h * 0.3, 0.2, 0.012, 1 + ((a.rand() * 2.4) | 0)); }
   if (a.probe <= 0) { a.hunger = clamp(a.hunger - 0.003, 0, 1); if (a.rand() < 0.3) { a.probe = 1; a.lull = 0.8 + a.rand() * 3; } else { a.probe = 0; next(); } }
   function next() { // mostly a hop to the next grain or two, now and then a proper swim
     a.goal = a.rand() < 0.24 ? pick(M, a, 1.9) : ahead();
   }
   function ahead() {
-    const t = a.yaw + (a.rand() - 0.5) * 1.8, r = 0.28 + a.rand() * 0.4, x = a.x + Math.cos(t) * r, z = a.z + Math.sin(t) * r; return M.nav.hard(x, M.nav.bedAt(x, z) + 0.2, z) > 0.26 && Math.abs(x) < HALF.x - 0.5 && Math.abs(z) < HALF.z - 0.5 && M.nav.leaf(x, M.nav.bedAt(x, z) + 0.2, z) < 0.6 ? [x, 0, z] : pick(M, a, 1.2);
+    const t = homeward(M, a) + (a.rand() - 0.5) * 1.8, r = 0.28 + a.rand() * 0.4, x = a.x + Math.cos(t) * r, z = a.z + Math.sin(t) * r; const free = (k) => { const u = a.x + Math.cos(t) * k, v = a.z + Math.sin(t) * k, y = M.nav.bedAt(u, v) + 0.2; return M.nav.hard(u, y, v) > 0.3 && M.nav.roofAt(u, v) > 0.2 && M.nav.leaf(u, y, v) < 0.6; };
+    return Math.abs(x) < HALF.x - 0.5 && Math.abs(z) < HALF.z - 0.6 && free(r) && free(r * 0.5 + 0.15) && !M.by.cory.some((b) => b !== a && Math.hypot(b.x - x, b.z - z) < 0.45) ? [x, 0, z] : pick(M, a, 1.2);
   }
 }
 /** A real pit: the snout goes in up to the eyes, sand comes out at the gills, it backs out, chews and goes in again a little further on, until there is nothing more to find. */

@@ -39,7 +39,7 @@ export function createFrame({ renderer, scene, camera, tier, water, lights, cull
   const uInvVP = uniform(new Matrix4()), uVP = uniform(new Matrix4()), uPrevVP = uniform(new Matrix4()), uNorm = uniform(new Matrix4()), uCam = uniform(new Vector3()), uSize = uniform(new Vector2(1, 1)), uCamWet = uniform(0), uSplit = uniform(0);
   const uFrame = uniform(0), uReset = uniform(1);
   const ui = {
-    focus: uniform(44), aperture: uniform(4), maxBlur: uniform(12), exposure: uniform(1), vignette: uniform(0.55), grain: uniform(0.012), ao: uniform(1), contact: uniform(0.92), headroom: uniform(0), night: uniform(0), dof: uniform(0), balance: uniform(new Color(1, 1, 1)), scale: tier.scale,
+    focus: uniform(44), aperture: uniform(4), maxBlur: uniform(12), exposure: uniform(1), vignette: uniform(0.55), grain: uniform(0.012), ao: uniform(1), contact: uniform(0.92), headroom: uniform(0), night: uniform(0), vivid: uniform(0), dof: uniform(0), balance: uniform(new Color(1, 1, 1)), scale: tier.scale,
   };
 
   const tOut = texture(main.textures[0]), tNrm = texture(main.textures[1]), tVel = texture(main.textures[2]), tDepth = texture(main.depthTexture), tMirrorDepth = texture(mirror.depthTexture);
@@ -302,7 +302,7 @@ export function createFrame({ renderer, scene, camera, tier, water, lights, cull
       const t = agxToneMapping(c.mul(ui.balance), ui.exposure).toVar();
       // Gentle contrast and saturation: AgX alone is flat.
       const l = luminance(t);
-      t.assign(mix(vec3(l).mul(mix(vec3(1), vec3(0.9, 1, 1.14), ui.night)), t, mix(float(1.22), 0.65, ui.night)));
+      t.assign(mix(vec3(l).mul(mix(vec3(1), vec3(0.9, 1, 1.14), ui.night)), t, mix(float(1.22), 0.65, ui.night).add(ui.vivid)));
       t.assign(mix(t, t.mul(t).mul(float(3).sub(t.mul(2))), 0.42).max(0));
       // Shadows a breath cooler, lights a breath warmer: the depth of a graded film, too little to notice as colour.
       t.mulAssign(mix(vec3(0.965, 1.0, 1.03), vec3(1.025, 1.0, 0.96), smoothstep(0.08, 0.6, l)));
@@ -379,7 +379,7 @@ export function createFrame({ renderer, scene, camera, tier, water, lights, cull
       renderer.setMRT(sceneMRT);
       renderer.autoClear = true;
       (skip.main ? [] : paths.main).forEach((p, i) => {
-        culler.prepare(i, p, camera, vp, H);
+        culler.prepare(i, p, camera, vp, h, H);
         setPath(p, paths.camWet, paths.split);
         layerOnly(...(p.wet ? [LAYER.WET] : [LAYER.DRY, LAYER.DEFAULT]));
         renderer.render(scene, camera);

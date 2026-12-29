@@ -8,6 +8,7 @@ import { giveOf, packRoom, perchAt, placeMatrix, turner, SHAPE, V } from './leaf
 import { pressedAt, roomOf } from './pane.js';
 import { cushionField, onCoat } from './em_moss.js';
 import * as S from './aq_species.js';
+import { prepareSkin } from './skin.js';
 
 const MOSS_AT = 0.0044; // pixel size from which moss sprigs are drawn with fewer, broader fronds
 const clamp = (x, a = 0, b = 1) => Math.max(a, Math.min(b, x));
@@ -148,6 +149,7 @@ const cuts = (a, b) => {
 export function buildAquatic(world) {
   const { ground, tier, layout } = world, D = tier.density, P2 = layout.plant;
   const report = {};
+  prepareSkin(world.renderer);
   world.onUpdate(() => { U.frame.value = (U.frame.value + 1) % 1024; }); // drives the noise of see-through leaves
   let total = 0;
 
@@ -365,6 +367,10 @@ export function buildAquatic(world) {
       if (opts.shadow !== false && (!opts.shadow || opts.shadow(i))) casters.push({ m, list, h });
       tris += f.tris * list.length; n += list.length;
     });
+    if (opts.rim) { // the mirrors leave this plant out, except this close to a pane, where the reflection has to go on. One shape for all of it: one draw.
+      const near = items.filter((q) => Math.abs(q.m.elements[12]) > HALF.x - opts.rim || Math.abs(q.m.elements[14]) > HALF.z - opts.rim), f = variants[0];
+      if (near.length) world.place(Object.assign(world.instances((opts.shade === false ? f : f.shade(opts.shade)).build(opts.shortAt), material, near.map((q) => q.m), packed(near)), { name: `aq_${name}_rim` }), 'wet', { shadow: false }).layers.disable(LAYER.WET);
+    }
     baked.forEach((l, k) => { if (l.length) world.place(Object.assign(new Mesh(bakeCopies(l, opts.shortAt ?? 0.0028), material), { name: `aq_${name}_${k}` }), opts.where || 'wet', { mirror: k === 1, shadow: false }); });
     if (opts.pearl) pearl(variants, items, opts.pearl * D, opts.motion);
     report[name] = [n, tris]; total += tris;
@@ -400,7 +406,7 @@ export function buildAquatic(world) {
       const n = ground.normal(ground.bed, p.x, p.z), mound = clamp(0.5 + drift(p.x, p.z, 2.2) * 1.4) * (1 - 0.85 * sight(p.x, p.z)), lift = r() * 0.09 * mound;
       world.occ.splat(p.x, p.y + 0.05, p.z, 0.12, 0.02, [0.12, 0.22, 0.03]);
       return { m: placeMatrix([p.x, p.y + lift - 0.01, p.z], [n[0] + (r() - 0.5) * 0.4, n[1], n[2] + (r() - 0.5) * 0.4], r() * 6.28, 0.8 - 0.15 * sight(p.x, p.z) + mound * 0.45 + r() * 0.2), v: Math.floor(r() * 5), s: seeds(r, 0.35 + mound * 0.3, 0.5 + drift(p.x, p.z, 0.6)) };
-    }), { shadow: false, shortAt: 0.0019, mirror: () => false, carpet: 1 });
+    }), { shadow: false, shortAt: 0.0019, mirror: () => false, rim: 1.5, carpet: 1 });
   }
   // ---- Hairgrass ----
   {
@@ -411,7 +417,7 @@ export function buildAquatic(world) {
       const tall = clamp(0.42 + drift(p.x, p.z, 1.1) * 0.9 - p.z * 0.06) * step(0, 0.9, ground.pathEdge(p.x, p.z)) * (1 - sight(p.x, p.z)), k = clamp(Math.floor(tall * 4 + r() * 0.8), 0, 3);
       world.occ.splat(p.x, p.y + 0.12, p.z, 0.18, 0.02, [0.1, 0.2, 0.03]);
       return { m: placeMatrix([p.x, p.y, p.z], [(r() - 0.5) * 0.3 + 0.06, 1, (r() - 0.5) * 0.3 + 0.05], r() * 6.28, 0.85 + r() * 0.3), v: k * 2 + (r() < 0.5 ? 1 : 0), s: seeds(r, 0.5, 0.5 + drift(p.x, p.z, 0.7)) };
-    }), { shadow: false, shortAt: 0.0018, mirror: () => false, carpet: 0.7 }); // shrimp sink a little into grass
+    }), { shadow: false, shortAt: 0.0018, mirror: () => false, rim: 1.5, carpet: 0.7 }); // shrimp sink a little into grass
   }
   }
 
@@ -491,7 +497,7 @@ export function buildAquatic(world) {
       if (r() < 0.42) items.push({ m: placeMatrix([x, y + top * 0.25, z], [0, 1, 0], 0, [0.85 + r() * 0.3, 0.8 + r() * 0.4, 1]), v: r() < 0.1 ? 6 : Math.min(2, Math.floor(h * 2.2 + r() * 1.1)) * 2 + (r() < 0.5 ? 1 : 0), s: seeds(r, 0.5) });
     }
     report.frontReach = +((reach * 0.11) / Math.sqrt(D) / (2 * HALF.x)).toFixed(2);
-    carpet('bank', many(3, (i) => S.makeMonteCarlo(120 + i)), S.MAT.monteCarlo(), bank, { shadow: false, shortAt: 0.0019, mirror: () => false, carpet: 1 });
+    carpet('bank', many(3, (i) => S.makeMonteCarlo(120 + i)), S.MAT.monteCarlo(), bank, { shadow: false, shortAt: 0.0019, mirror: () => false, rim: 1.5, carpet: 1 });
     plant('spill', vs, S.MAT.spill(), items, { shade: false, shadow: false, mirror: () => false });
   }
   // Staurogyne: low bushes stitching stones, crypts and sand together.

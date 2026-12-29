@@ -16,7 +16,7 @@
 import { BufferGeometry, BufferAttribute, Matrix4, Vector3, Quaternion, Color } from 'three/webgpu';
 import {
   Fn, If, attribute, positionLocal, normalLocal, tangentLocal, varying, cameraProjectionMatrix, screenSize, exp, pow, positionWorld, normalWorldGeometry, cameraPosition, uniform, vec2, vec3, vec4, float, mix, smoothstep, sin, cos,
-  fract, fwidth, dFdx, dFdy, cross, dot, normalize, abs, sign, min, max, floor, mx_noise_float, property, screenCoordinate, interleavedGradientNoise,
+  fract, fwidth, dFdx, dFdy, cross, dot, texture, bool, normalize, abs, sign, min, max, floor, mx_noise_float, property, screenCoordinate, interleavedGradientNoise,
 } from 'three/tsl';
 import { tankMaterial } from '../core/material.js';
 import { mirrorPoint, path } from '../core/optics.js';
@@ -25,6 +25,7 @@ import { touchAt } from '../core/touch.js';
 import { current } from '../life/brain.js';
 import { U } from '../core/env.js';
 import { WATER_Y } from '../config.js';
+import { skin } from './skin.js';
 import { DYING, FILM, dusty, living, natural, shaded, through } from './natural.js';
 import { GAP, KNEE, pressed, pressedAt, slack } from './pane.js';
 
@@ -43,9 +44,10 @@ export const V = {
 };
 
 /** Outlines: relative half width at t = 0 (base) .. 1 (tip). */
+const crest = (a, b) => { const p = a / (a + b); return p ** a * (1 - p) ** b; };
 export const SHAPE = {
   /** Pointed at both ends, widest at a / (a + b). */
-  lance: (a = 0.6, b = 1.1) => { const p = a / (a + b), k = p ** a * (1 - p) ** b; return (t) => (Math.max(0, t) ** a * Math.max(0, 1 - t) ** b) / k; },
+  lance: (a = 0.6, b = 1.1) => { const k = crest(a, b); return (t) => (Math.max(0, t) ** a * Math.max(0, 1 - t) ** b) / k; },
   round: (t) => Math.sqrt(Math.max(0, 4 * t * (1 - t))),
   strap: (tip = 0.2, base = 0.04) => (t) => Math.min(1, 0.55 + (0.45 * t) / base) * Math.min(1, ((1 - t) / tip) ** 0.75),
 };
@@ -68,14 +70,17 @@ export class Foliage {
    * curl: radians the blade bends towards its underside along its length, curlPow > 1 moves the bend to the tip.
    * bend: sideways radians.  twist: radians about the midrib.  ruffle: edge wave height, waves: count (keep ny above 5 per wave).  cord: heart-shaped base, 0..0.4.
    * steer(dir, at, t) -> dir: optional path control.
+   * trim: rows a little too wide, so that the material (skin.lance) can cut the true curve between them.
    * age, rnd, ao: [base, tip], flex: [base, tip].  walk: remember the midrib in `ribs`, for animals that walk on it (nx even).
    */
   blade(o) {
     const { L, W, nx = 2, shape = SHAPE.round, fold = 0.2, camber = 0, curl = 0, curlPow = 1.3, bend = 0, twist = 0,
-      ruffle = 0, waves = 5, phase = 0, cord = 0, age = 0.5, rnd = 0.5, ao = [1, 1], flex = [0, 0], round = false, steer, ts = null, far = 1, walk = false } = o, rows = ts ? ts.length - 1 : o.ny ?? 4;
+      ruffle = 0, waves = 5, phase = 0, cord = 0, age = 0.5, rnd = 0.5, ao = [1, 1], flex = [0, 0], round = false, steer, ts = null, far = 1, walk = false, trim = false } = o, rows = ts ? ts.length - 1 : o.ny ?? 4;
     const ny = rows, rowT = (j) => (ts ? ts[j] : j / ny + ((1 - Math.cos((Math.PI * j) / ny)) / 2 - j / ny) * round);
     let at = o.at || [0, 0, 0], T = V.norm(o.dir), N = V.norm(V.add(o.up, T, -V.dot(o.up, T)));
     const v0 = this.p.length / 3, g = [], rail = [], ups = [], cols = nx + 1, asp = (far ? W : -W) / (2 * L);
+    // How far the true curve rises above the straight line from row j to the next.
+    const over = (j) => { if (!trim || j < 0 || j >= ny) return 0; let m = 0; for (const e of [0.25, 0.5, 0.75]) { const a = rowT(j), b = rowT(j + 1); m = Math.max(m, shape(a + (b - a) * e) / Math.max(0.05, shape(a) + (shape(b) - shape(a)) * e) - 1); } return Math.min(0.16, m); };
     let last = 0;
     for (let j = 0; j <= ny; j++) {
       const t = rowT(j), dt = t - last; last = t;
@@ -89,7 +94,7 @@ export class Foliage {
         at = V.add(at, T, L * dt);
       }
       rail.push(at); ups.push(N);
-      const S = V.norm(V.cross(T, N)), hw = Math.max(0, shape(t)) * W * 0.5;
+      const S = V.norm(V.cross(T, N)), hw = Math.max(0, shape(t)) * W * 0.5 * (1 + Math.max(over(j - 1), over(j)));
       for (let i = 0; i <= nx; i++) {
         const u = (i / nx) * 2 - 1, au = Math.abs(u);
         const r = ruffle ? ruffle * au ** 2.5 * Math.min(1, hw / (W * 0.25)) * Math.sin((t + 0.12 * Math.sin(t * 5 + phase * 3)) * waves * 6.283 + phase + (u > 0 ? 1.9 : 0)) : 0;
@@ -357,14 +362,18 @@ export function perchAt(perch, u, t, out) {
  * broad: large leaves seen close: hue spread, tone gradients and veins that show against the light.
  * see: 0..1, how much of what lies behind shows through the thin parts.  fine: thread-like blades whose tips fade out instead of tapering below a pixel.
  * wide: how much broader the remaining blades get where the short mesh leaves many out.  The material's `shortAt` uniform must equal that of its geometry.
+ * skin: leaves worth a close look get the baked skin of skin.js: cells, a net of small veins, matt veins on a glossy blade, uneven margins. { lance: [a, b] of the outline, cut smooth between the rows of blades with `trim`,
+ *   bite, burn: share of leaves with a bitten margin or a dry tip, wavy: 0..1 unevenness of the margin, dust: 0..1 algae on old leaves }. All of it is gone where a leaf is less than 10 pixels wide.
  * sheen: optional hex, view-dependent tint (Bucephalandra).  extra: passed on to tankMaterial.
  */
 export function leafMaterial(o) {
   const { veins = 0, slope = 0.35, veinAmount = 0.35, blister = 0, parallel = 0, trans = 0.45, rough = 0.6, gloss = 0.1, dryGloss = 1, vary = 0.35,
-    damage = 0.03, holes = false, sway = true, flutter = 0.004, drag = 0, soft = 1, half = 0.02, ceiling = null, sheen = null, surf = null, whip = 0, drift = 0, depth = 0.78, algae = 0.5, comb = false, sori = false, edge = 0.3, leafVary = 0.3, broad = false, see = 0, fine = false, wide: spread = 1 } = o;
+    damage = 0.03, holes = false, sway = true, flutter = 0.004, drag = 0, soft = 1, half = 0.02, ceiling = null, sheen = null, surf = null, whip = 0, drift = 0, depth = 0.78, algae = 0.5, comb = false, sori = false, edge = 0.3, leafVary = 0.3, broad = false, see = 0, fine = false, wide: spread = 1, skin: own = null } = o;
   // Parts missing in the short mesh dissolve before it takes over: 0 all there .. 1 gone.
   const shortAt = uniform(0.0028), gone = (halfPx) => smoothstep(0.55, 1, halfPx.mul(2).div(shortAt));
-  const u = lfN.x, t = lfN.y, au = abs(u), asp = abs(lfN.w), age = auxN.y, stem = smoothstep(0.4, 0.6, auxN.w);
+  const t = lfN.y, asp = abs(lfN.w), age = auxN.y, stem = smoothstep(0.4, 0.6, auxN.w);
+  // Across the true outline, which lies a little inside the mesh.
+  const u = own ? lfN.x.mul(mix(varying(attribute('tangent', 'vec4').w).div(pow(t.max(1e-4), float(own.lance[0])).mul(pow(t.oneMinus().max(1e-4), float(own.lance[1]))).mul(asp).div(crest(...own.lance)).max(0.002)).clamp(1, 1.3), float(1), stem)).toVar() : lfN.x, au = abs(u);
   const pixels = float(2).div(vec2(dFdx(u), dFdy(u)).length().max(1e-4)).toVar(); // width of the blade on screen
   const face = dot(normalWorldGeometry, cameraPosition.sub(positionWorld)).greaterThanEqual(0);
 
@@ -372,9 +381,12 @@ export function leafMaterial(o) {
   const line = (s, w) => { const f = fwidth(s).max(1e-4); return smoothstep(w, w.add(f.mul(1.5)), s.abs()).oneMinus().mul(f.mul(1.2).clamp(0, 1).oneMinus()); };
   let vein = line(u, float(0.05).mul(t.mul(0.6).oneMinus())).mul(0.9), relief = float(0), slopeS = float(0);
   const side = varying(tangentLocal), sideL = side.length().max(1e-5), halfW = varying(attribute('tangent', 'vec4').w).mul(sideL).max(0.004);
+  const spot = own && vec2(auxN.z.mul(7.3).add(seedN.z.mul(3.1)), auxN.z.mul(4.7).add(seedN.z.mul(1.9))), at = own && vec2(lfN.x.mul(halfW), t.mul(sideL)).toVar();
+  const low = own && texture(skin, at.mul(2).add(spot)).toVar(), near = own && texture(skin, at.mul(10).add(spot)).toVar(), close = own && smoothstep(10, 26, pixels).mul(stem.oneMinus()).toVar();
   if (veins) {
     const s = t.mul(veins).sub(au.pow(1.25).mul(slope * veins));
-    const c = fract(s).sub(0.5), fade = fwidth(s).mul(1.6).clamp(0, 1).oneMinus();
+    // Side veins leave the midrib in turn, and none runs quite straight.
+    const c = fract(own ? s.add(u.greaterThan(0).select(0.37, 0)).add(low.w.sub(0.5).mul(0.3)) : s).sub(0.5), fade = fwidth(s).mul(1.6).clamp(0, 1).oneMinus();
     vein = max(vein, line(c, float(0.045)).mul(au.mul(0.8).oneMinus()).mul(0.75).mul(fade));
     slopeS = sin(c.mul(6.2832)).mul(Math.PI * veins).mul(au.mul(3).clamp(0, 1)).mul(au.oneMinus().mul(3).clamp(0, 1)).mul(fade);
     relief = cos(c.mul(6.2832)).negate().mul(0.5).add(0.5).mul(au.mul(3).clamp(0, 1)).mul(au.oneMinus().mul(3).clamp(0, 1)).mul(fade);
@@ -394,7 +406,11 @@ export function leafMaterial(o) {
   // Few old leaves have holes: nearly round, with a thin brown rim and a yellow halo.
   const pr2 = fract(pr.mul(17.3)), torn = holes ? pr.greaterThan(0.9).and(pr2.greaterThan(0.45)).and(age.lessThan(0.4)).and(auxN.w.lessThan(0.5)).and(fwidth(t).lessThan(0.035)) : null;
   const hole = holes ? noiseIf(torn, vec3(u.mul(1.5), t.div(asp.max(0.02)).mul(1.5), pr.mul(90))) : null;
-  const film = algae || holes ? noiseIf(pixels.greaterThan(4), vec3(u.mul(4.5), t.mul(4.5).div(asp.max(0.02)).mul(0.5), pr.mul(37))).mul(smoothstep(4, 9, pixels)) : float(0);
+  const film = own ? low.z.sub(0.5).mul(2.4).mul(smoothstep(4, 9, pixels)) : algae || holes ? noiseIf(pixels.greaterThan(4), vec3(u.mul(4.5), t.mul(4.5).div(asp.max(0.02)).mul(0.5), pr.mul(37))).mul(smoothstep(4, 9, pixels)) : float(0);
+  // Fate of this leaf: a bite (radius, 0 for none) at the margin, a dry tip (length, 0 for none).
+  const p3 = own && fract(pr.mul(91.7)), p4 = own && fract(pr.mul(57.3)), R = own && age.lessThan(0.8).and(p3.lessThan(own.bite || 0)).select(p4.mul(0.022).add(0.014).min(asp.mul(sideL).mul(0.55)), 0);
+  const bitten = own && (() => { const q = vec2(float(1).sub(u.mul(p4.greaterThan(0.5).select(1, -1))).mul(halfW), t.sub(p4.mul(0.55).add(0.2)).mul(sideL)); return min(q.length().sub(R), vec2(q.x, q.y.sub(R)).length().sub(R.mul(0.62))); })();
+  const burnt = own && smoothstep(-0.05, 0.04, t.add(film.mul(0.06)).add(au.mul(0.04)).sub(1).add(p4.mul(0.09).add(0.02))).mul(p3.greaterThan(1 - (own.burn || 0)).select(0.9, 0)).mul(age.lessThan(0.75).select(1, 0)).mul(stem.oneMinus()).toVar();
   if (algae) c = mix(c, vec3(0.036, 0.052, 0.018), smoothstep(0.05, 0.5, film.add(t.mul(0.15))).mul(smoothstep(0.5, 0.05, age)).mul(algae));
   if (sori) {
     const N = 15, q = vec2(fract(t.mul(N)).sub(0.5).div(asp.mul(N)), au.sub(0.48)), on = smoothstep(0.24, 0.15, q.length()).mul(fwidth(t).mul(N * 1.5).clamp(0, 1).oneMinus()).mul(smoothstep(0.75, 0.6, age)).mul(smoothstep(0.4, 0.45, pr2)).mul(smoothstep(0.12, 0.2, t)).mul(smoothstep(0.93, 0.85, t));
@@ -414,6 +430,14 @@ export function leafMaterial(o) {
   if (broad) { // no two leaves share a hue, and no leaf is one flat tone
     c = c.mul(mix(vec3(0.84, 0.98, 1.08), vec3(1.18, 1.04, 0.76), fract(auxN.z.mul(9.1).add(seedN.z.mul(5.3)))));
     c = c.mul(film.mul(0.28).add(t.sub(0.5).mul(0.3)).add(relief.sub(0.5).mul(0.22)).add(1));
+  }
+  if (own) {
+    c = c.mul(near.x.sub(0.62).mul(close).mul(0.16).add(1)).mul(near.y.sub(0.12).mul(close).mul(0.18).add(1));
+    const worn = smoothstep(0.5, 0.15, age); // old leaves carry a dusty film of algae between the veins, and small dead spots
+    if (own.dust) c = mix(c, FILM.mul(film.mul(0.35).add(0.9)), smoothstep(0.35, 0.8, low.w.add(film.mul(0.25))).mul(vein.mul(-0.6).add(1)).mul(worn).mul(close).mul(own.dust));
+    c = mix(c, vec3(0.05, 0.03, 0.013), smoothstep(0.76, 0.82, low.z).mul(worn).mul(close).mul(0.7));
+    c = mix(c, vec3(0.075, 0.046, 0.02).mul(film.mul(0.5).add(1)), burnt);
+    c = mix(c, vec3(0.07, 0.042, 0.018), smoothstep(0.006, 0.001, bitten).mul(R.greaterThan(0.001).select(0.8, 0)).mul(close));
   }
   c = c.mul(rim.mul(edge).add(1));
   c = mix(c, hex(o.stem ?? o.mid), stem.mul(0.9));
@@ -445,12 +469,12 @@ export function leafMaterial(o) {
   // Light through the blade: pigment absorbs along the path, so the thin web between the veins is bright and saturated,
   // midrib, veins, base and old thick leaves are dark.
   const wide = fwidth(u).mul(1.6).clamp(0, 1), peak = max(c.x, max(c.y, c.z)).max(0.004);
-  const thick = mix(mix(exp(au.mul(au).mul(-22)).mul(t.mul(-0.65).add(1)), float(0.24), wide).mul(0.9).add(vein.mul(0.7)).add(t.oneMinus().mul(0.3)).add(age.oneMinus().mul(0.55)).sub(relief.sub(0.4).mul(broad ? 0.35 : 0.15)).add(film.mul(0.15)).max(0.05), float(0.65), calm.mul(0.7)).toVar();
+  const thick = mix(mix(exp(au.mul(au).mul(-22)).mul(t.mul(-0.65).add(1)), float(0.24), wide).mul(0.9).add(vein.mul(0.7)).add(t.oneMinus().mul(0.3)).add(age.oneMinus().mul(0.55)).sub(relief.sub(0.4).mul(broad ? 0.35 : 0.15)).add(film.mul(0.15)).add(own ? near.y.mul(0.45).sub(near.x.sub(0.62).mul(0.2)).add(vein.mul(0.6)).mul(close).add(burnt) : 0).max(0.05), float(0.65), calm.mul(0.7)).toVar();
   const glow = mix(pow(c.div(peak).mul(vec3(0.95, 1.03, 0.62)).max(0.02), vec3(thick.mul(0.9).add(0.75))).mul(peak).mul(exp(thick.mul(-1.25))).mul(2.7), through(c, thick).mul(2.3), natural).mul(stem.mul(0.85).oneMinus()).mul(max(float(trans), sickly.mul(0.6)));
   const dry = smoothstep(WATER_Y - 0.02, WATER_Y + 0.04, positionWorld.y);
   const opts = {
     name: o.name || 'leaf', color: c, translucency: glow, ao: mix(pow(cav, float(0.65)), float(0.8), calm.mul(0.5)),
-    roughness: float(rough).add(face.select(0, 0.25)).add(vein.mul(0.1)).add(auxN.z.sub(0.5).mul(0.1)).sub(rim.mul(0.12)), specular: face.select(1, 0.35).mul(mix(float(gloss).mul(rim.mul(1.5).add(1)), float(dryGloss), dry)),
+    roughness: float(rough).add(face.select(0, 0.25)).add(vein.mul(0.1)).add(auxN.z.sub(0.5).mul(0.1)).sub(rim.mul(0.12)).add(own ? vein.mul(0.22).add(near.y.mul(0.1)).sub(near.x.sub(0.62).mul(0.12)).mul(close).add(burnt.mul(0.3)) : 0), specular: face.select(1, 0.35).mul(mix(float(gloss).mul(rim.mul(1.5).add(1)), float(dryGloss), dry)),
     ...o.extra,
   };
   if (blister) { // slope of the quilted surface, worked out directly: screen derivatives would leave a row of dots along every vein
@@ -459,6 +483,7 @@ export function leafMaterial(o) {
     const relieved = N.sub(A.mul(du.div(halfW)).add(cross(N, A).mul(dt.div(sideL))).mul(stem.oneMinus()).mul(blister));
     opts.normal = normalize(sway && drag ? relieved.sub(A.mul(varying(leafTurn))) : relieved);
   }
+  if (own) opts.normal = (opts.normal ?? normalize(normalWorldGeometry)).add(bumpNormal(near.x.mul(0.00014).sub(near.y.mul(0.00028))).sub(normalize(normalWorldGeometry)).mul(close));
   {
     const clump = normalize(normalize(cameraPosition.sub(positionWorld)).mul(0.8).add(vec3(0, 0.3, 0))).mul(face.select(1, -1)); // tankMaterial turns it back
     opts.normal = normalize(mix(opts.normal ?? normalize(normalWorldGeometry), clump, comb ? calm.mul(0.75) : thin.mul(0.75)));
@@ -468,6 +493,10 @@ export function leafMaterial(o) {
     opts.mask = hole.lessThan(0.46);
   }
   if (teeth) opts.mask = teeth;
+  if (own) { // the outline between the rows, uneven as grown margins are, and the bites
+    const f = t.mul(sideL).mul(34).add(auxN.z.mul(40)).add(u.greaterThan(0).select(2, 0)), whole = au.lessThan(sin(f).add(sin(f.mul(2.3))).mul(0.25).add(0.5).mul(close).mul(-0.07 * (own.wavy ?? 0.5)).add(1)).and(bitten.greaterThan(0).or(R.lessThan(0.001))).or(stem.greaterThan(0.5));
+    opts.mask = opts.mask ? opts.mask.and(whole) : whole;
+  }
   if (sway) {
     const blade = auxN.w.oneMinus().max(0), along = lfN.y.mul(blade), size = tangentLocal.length(), arm = lfN.x.mul(blade).mul(attribute('tangent', 'vec4').w); // arm: from the midrib to here, in blade lengths
     const calm = (a) => smoothstep(0.5, 2, float(a).div(leafPixel)); // a flutter smaller than a pixel would only make it flicker
@@ -495,6 +524,7 @@ export function leafMaterial(o) {
   if (!sway) opts.position = Fn(() => { leafPixel.assign(halfPixel(positionLocal)); return pressed(positionLocal.add(swell(gone(leafPixel), spread, fine)).toVar(), leafRoom); })();
   const m = tankMaterial(opts);
   m.shortAt = shortAt;
+  if (own) m.maskShadowNode = bool(true); // nobody sees a bite in the shadow, and shadows without holes are cheaper
   // See-through by chance: a changing share of the pixels is left out and the temporal filter melts it into real transparency. Never in shadows.
   // Leaves that go do so one after the other, each within a short stretch, so that few are ever noisy.
   const turn = fract(auxN.z.mul(41.7).add(seedN.z.mul(13.3))).mul(0.85);
@@ -503,7 +533,7 @@ export function leafMaterial(o) {
     const against = smoothstep(0, 0.7, normalize(positionWorld.sub(cameraPosition)).y);
     kept = kept.mul(smoothstep(1.25, 0.2, thick).mul(against.mul(0.45).add(0.65)).mul(rim.mul(0.3).add(1)).mul(stem.oneMinus()).mul(see * 0.3).min(0.3).mul(smoothstep(8, 16, pixels)).oneMinus());
   }
-  const own = floor(vec2(auxN.z.mul(61), seedN.z.mul(83).add(auxN.z.mul(17)))), noise = fract(interleavedGradientNoise(screenCoordinate.xy.add(own)).add(U.frame.mul(0.61803)));
+  const shift = floor(vec2(auxN.z.mul(61), seedN.z.mul(83).add(auxN.z.mul(17)))), noise = fract(interleavedGradientNoise(screenCoordinate.xy.add(shift)).add(U.frame.mul(0.61803)));
   m.maskNode = m.maskNode.and(path.mirrorOn.greaterThan(0.5).select(kept.greaterThan(0.5), noise.lessThan(kept)));
   return m;
 }

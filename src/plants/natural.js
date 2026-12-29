@@ -7,7 +7,7 @@ export const natural = uniform(1);
 /** Film of algae and dust on old leaves, wet wood and stone. Linear light. */
 export const FILM = vec3(0.055, 0.06, 0.03);
 /** Brown of a dying leaf. */
-export const DYING = vec3(0.12, 0.08, 0.033);
+export const DYING = vec3(0.085, 0.062, 0.028);
 const light = (c) => dot(c, vec3(0.2126, 0.7152, 0.0722));
 
 /** Pulls a green to the hue of a real leaf at the same brightness. young 0..1: fresher.  Yellow, brown and grey stay, red gets a little deeper. */
