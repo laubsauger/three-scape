@@ -15,7 +15,7 @@
 // Flex should be 0 at the root and grow about quadratically with height, continuous between stem and leaf base.
 import { BufferGeometry, BufferAttribute, Matrix4, Vector3, Quaternion, Color } from 'three/webgpu';
 import {
-  Fn, attribute, positionLocal, normalLocal, tangentLocal, varying, cameraProjectionMatrix, screenSize, exp, pow, positionWorld, normalWorldGeometry, cameraPosition, uniform, vec2, vec3, vec4, float, mix, smoothstep, sin, cos,
+  Fn, If, attribute, positionLocal, normalLocal, tangentLocal, varying, cameraProjectionMatrix, screenSize, exp, pow, positionWorld, normalWorldGeometry, cameraPosition, uniform, vec2, vec3, vec4, float, mix, smoothstep, sin, cos,
   fract, fwidth, dFdx, dFdy, cross, dot, normalize, abs, sign, min, max, floor, mx_noise_float, property, screenCoordinate, interleavedGradientNoise,
 } from 'three/tsl';
 import { tankMaterial } from '../core/material.js';
@@ -48,13 +48,20 @@ export const SHAPE = {
   strap: (tip = 0.2, base = 0.04) => (t) => Math.min(1, 0.55 + (0.45 * t) / base) * Math.min(1, ((1 - t) / tip) ** 0.75),
 };
 
+/** Turns a leaf about its foot: yaw about the plant's axis, lift towards it, k its size. Without a mark it changes nothing. */
+export function turner(mark = null, yaw = 0, lift = 0, k = 1) {
+  if (!mark || (!yaw && !lift && k === 1)) return { at: (p) => p, dir: (d) => d, k: 1 };
+  const o = mark.at, e = mark.stalk ? mark.stalk.at(-1) : V.add(o, [1, 0, 0]), side = V.norm(V.cross(V.add(e, o, -1), [0, 1, 0])), Y = [0, 1, 0], dir = (d) => V.rot(V.rot(d, side, lift), Y, yaw);
+  return { at: (p) => V.add(o, dir(V.add(p, o, -1)), k), dir, k };
+}
+
 export class Foliage {
-  constructor() { this.p = []; this.n = []; this.l = []; this.a = []; this.s = []; this.i = []; this.far = []; this.ribs = []; }
+  constructor() { this.p = []; this.n = []; this.l = []; this.a = []; this.s = []; this.i = []; this.far = []; this.ribs = []; this.hard = []; this.marks = []; this.seg = []; this.mark = null; }
   get tris() { return this.i.length / 3; }
 
   /**
    * One leaf. at/dir/up: base point, growth direction, upper-side normal.
-   * L, W: length, full width.  shape: SHAPE.*  nx, ny: cells across (even keeps a midrib) and along.  round: bunch rows at the ends.
+   * L, W: length, full width.  shape: SHAPE.*  nx, ny: cells across (even keeps a midrib) and along.  round: bunch rows at the ends (0..1), which keeps the outline of base and tip round.
    * fold: radians each half rises from the midrib.  camber: downward cross-section bow, fraction of half width.
    * curl: radians the blade bends towards its underside along its length, curlPow > 1 moves the bend to the tip.
    * bend: sideways radians.  twist: radians about the midrib.  ruffle: edge wave height, waves: count (keep ny above 5 per wave).  cord: heart-shaped base, 0..0.4.
@@ -64,12 +71,12 @@ export class Foliage {
   blade(o) {
     const { L, W, nx = 2, shape = SHAPE.round, fold = 0.2, camber = 0, curl = 0, curlPow = 1.3, bend = 0, twist = 0,
       ruffle = 0, waves = 5, phase = 0, cord = 0, age = 0.5, rnd = 0.5, ao = [1, 1], flex = [0, 0], round = false, steer, ts = null, far = 1, walk = false } = o, rows = ts ? ts.length - 1 : o.ny ?? 4;
-    const ny = rows;
+    const ny = rows, rowT = (j) => (ts ? ts[j] : j / ny + ((1 - Math.cos((Math.PI * j) / ny)) / 2 - j / ny) * round);
     let at = o.at || [0, 0, 0], T = V.norm(o.dir), N = V.norm(V.add(o.up, T, -V.dot(o.up, T)));
-    const v0 = this.p.length / 3, g = [], cols = nx + 1, asp = (far ? W : -W) / (2 * L);
+    const v0 = this.p.length / 3, g = [], rail = [], ups = [], cols = nx + 1, asp = (far ? W : -W) / (2 * L);
     let last = 0;
     for (let j = 0; j <= ny; j++) {
-      const t = ts ? ts[j] : round ? (1 - Math.cos((Math.PI * j) / ny)) / 2 : j / ny, dt = t - last; last = t;
+      const t = rowT(j), dt = t - last; last = t;
       if (j) {
         let S = V.cross(T, N);
         const m = t - dt / 2;
@@ -79,6 +86,7 @@ export class Foliage {
         if (steer) { T = V.norm(steer(T, at, t)); N = V.norm(V.add(N, T, -V.dot(N, T))); }
         at = V.add(at, T, L * dt);
       }
+      rail.push(at); ups.push(N);
       const S = V.norm(V.cross(T, N)), hw = Math.max(0, shape(t)) * W * 0.5;
       for (let i = 0; i <= nx; i++) {
         const u = (i / nx) * 2 - 1, au = Math.abs(u);
@@ -100,6 +108,9 @@ export class Foliage {
       if (V.dot(nor[j * cols + i], N) < 0 && Math.abs(curl) < 1.2) nor[j * cols + i] = V.add([0, 0, 0], nor[j * cols + i], -1);
       if (nx === 1) { const q = (v0 + j * cols + i) * 4; nor[j * cols + i] = V.norm(V.add(nor[j * cols + i], [this.s[q] / L, this.s[q + 1] / L, this.s[q + 2] / L], i ? 0.5 : -0.5)); } // two-row blades are lit as if arched
     }
+    // What a fish bumps into: the midrib and the half width along it.
+    if (W > 0.03 && L > 0.1) this.hard.push({ pts: rail, up: ups, w: rail.map((_, j) => Math.max(0, shape(rowT(j))) * W * 0.5), chain: L > 2, rows: [0, 1, 2, 3, 4].map((k) => { const j = Math.round((k / 4) * ny) * cols; return [g[j], g[j + (nx >> 1)], g[j + nx]]; }) });
+    this.seg.push([rail[0], rail[ny >> 1], rail[ny]]);
     for (let k = 0; k < g.length; k++) { this.p.push(...g[k]); this.n.push(...nor[k]); }
     if (walk) {
       const m = (k) => { const e = (k / 4) * ny, a = Math.min(ny - 1, Math.floor(e)), i = nx / 2; return [V.mix(g[a * cols + i], g[(a + 1) * cols + i], e - a), V.norm(V.mix(nor[a * cols + i], nor[(a + 1) * cols + i], e - a))]; }, q = [0, 1, 2, 3, 4].map(m);
@@ -113,7 +124,7 @@ export class Foliage {
     }
     // Far version over the same vertices: outline only. far: 0 leaves the blade out, 1 decides by size, -1 keeps all rows, or a list of rows.
     if (far) {
-      const w = (j) => shape(ts ? ts[j] : round ? (1 - Math.cos((Math.PI * j) / ny)) / 2 : j / ny), E = (j) => [v0 + j * cols, v0 + j * cols + nx];
+      const w = (j) => shape(rowT(j)), E = (j) => [v0 + j * cols, v0 + j * cols + nx];
       let pick;
       if (Array.isArray(far)) pick = far;
       else if (far === -1) pick = Array.from({ length: ny + 1 }, (_, i) => i);
@@ -133,6 +144,7 @@ export class Foliage {
   /** Round stem through pts. flex: number per point (array) or [base, tip]; sides 3 is enough for thin stems. */
   tube({ pts, r0, r1 = r0, sides = 3, age = 0.5, rnd = 0.5, ao = [1, 1], flex = [0, 0], cap = false, far = 1, root = false }) {
     const n = pts.length, v0 = this.p.length / 3;
+    if (this.mark && !this.mark.stalk) this.mark.stalk = pts;
     let N = null;
     for (let j = 0; j < n; j++) {
       const T = V.norm(V.add(pts[Math.min(n - 1, j + 1)], pts[Math.max(0, j - 1)], -1)), t = j / (n - 1);
@@ -152,6 +164,26 @@ export class Foliage {
     // From afar two sides of the tube are enough (one alone vanishes when seen edge on), with every other bend.
     if (far) for (let j = 0; j < n - 1; j += 2) { const a = v0 + j * (sides + 1), c = v0 + Math.min(n - 1, j + 2) * (sides + 1); for (const k of [0, 1]) this.far.push(a + k, a + k + 1, c + k, a + k + 1, c + k + 1, c + k); }
   }
+
+  /** Everything built between open and close is one leaf with its stalk, which `refit` can turn about `at` or leave out. */
+  open(at) { this.mark = { at, p: this.p.length / 3, hard: this.hard.length, ribs: this.ribs.length, stalk: null }; }
+  close() { const m = this.mark; m.p1 = this.p.length / 3; m.hard1 = this.hard.length; m.ribs1 = this.ribs.length; this.marks.push(m); this.mark = null; }
+  /** Copy with single leaves turned or left out. turns: per mark null (gone) or what `turner` gives. */
+  refit(turns) {
+    const f = new Foliage(), n = this.p.length / 3, to = new Int32Array(n).fill(-1), who = new Int16Array(n).fill(-1), here = (list, a, b) => list.flatMap((q, i) => { const k = this.marks.findIndex((m) => i >= m[a] && i < m[b]); return k < 0 ? [q] : turns[k] ? [this.turned(q, turns[k])] : []; });
+    this.marks.forEach((m, k) => who.fill(k, m.p, m.p1));
+    for (let i = 0, c = 0; i < n; i++) {
+      const T = who[i] < 0 ? turner() : turns[who[i]]; if (!T) continue;
+      to[i] = c++;
+      f.p.push(...T.at([this.p[i * 3], this.p[i * 3 + 1], this.p[i * 3 + 2]])); f.n.push(...T.dir([this.n[i * 3], this.n[i * 3 + 1], this.n[i * 3 + 2]]));
+      for (let e = 0; e < 4; e++) { f.l.push(this.l[i * 4 + e]); f.a.push(this.a[i * 4 + e]); }
+      const s = T.dir([this.s[i * 4], this.s[i * 4 + 1], this.s[i * 4 + 2]]); f.s.push(s[0] * T.k, s[1] * T.k, s[2] * T.k, this.s[i * 4 + 3]);
+    }
+    for (const k of ['i', 'far']) for (let i = 0; i < this[k].length; i += 3) { const [a, b, c] = [to[this[k][i]], to[this[k][i + 1]], to[this[k][i + 2]]]; if (a >= 0) f[k].push(a, b, c); }
+    f.hard = here(this.hard, 'hard', 'hard1'); f.ribs = here(this.ribs, 'ribs', 'ribs1');
+    return f;
+  }
+  turned(q, T) { return { ...q, pts: q.pts.map(T.at), ...(q.n && { n: q.n.map(T.dir), L: q.L * T.k }), ...(q.up && { up: q.up.map(T.dir) }), w: Array.isArray(q.w) ? q.w.map((x) => x * T.k) : q.w * T.k, ...(q.rows && { rows: q.rows.map((r) => r.map(T.at)) }) }; }
 
   /** One-triangle leaflet from p along dir; `side` is its half-width direction. */
   scrap(p, dir, side, L, W, { age = 0.5, rnd = 0.5, ao = 1, flex = 0, up = null, near = true, far = true } = {}) {
@@ -228,6 +260,9 @@ const giveNode = (f, soft, half) => f.mul(soft).div(f.add(half));
 const hex = (h) => uniform(new Color(h));
 const lfN = attribute('lf', 'vec4'), auxN = attribute('aux', 'vec4'), seedN = attribute('iSeed', 'vec4');
 export const leafAttributes = { lf: lfN, aux: auxN, seed: seedN };
+
+/** Noise worked out only where `on` holds, else 0. It costs more than the rest of a leaf, and most pixels do not need it. */
+export const noiseIf = (on, p) => Fn(() => { const n = float(0).toVar(); If(on, () => { n.assign(mx_noise_float(p)); }); return n; })().toVar();
 
 /** World-space normal bent by a height field h (world units), from screen derivatives. */
 export const bumpNormal = (h) => {
@@ -321,6 +356,7 @@ export function leafMaterial(o) {
   // Parts missing in the short mesh dissolve before it takes over: 0 all there .. 1 gone.
   const shortAt = uniform(0.0028), gone = (halfPx) => smoothstep(0.55, 1, halfPx.mul(2).div(shortAt));
   const u = lfN.x, t = lfN.y, au = abs(u), asp = abs(lfN.w), age = auxN.y, stem = smoothstep(0.4, 0.6, auxN.w);
+  const pixels = float(2).div(vec2(dFdx(u), dFdy(u)).length().max(1e-4)).toVar(); // width of the blade on screen
   const face = dot(normalWorldGeometry, cameraPosition.sub(positionWorld)).greaterThanEqual(0);
 
   // Veins, antialiased and faded out before they alias.
@@ -341,9 +377,12 @@ export function leafMaterial(o) {
   const front = mix(mix(hex(o.old), hex(o.mid), smoothstep(0.0, 0.42, age)), hex(o.young), smoothstep(0.55, 1.0, age));
   let sickly = float(0);
   let c = mix(front, hex(o.rib ?? o.back), vein.mul(veinAmount));
-  c = mix(c, hex(o.back).mul(vein.mul(-0.25).add(1)), face.select(0, 0.6));
+  c = mix(c, hex(o.back).mul(vein.mul(-0.25).add(1)), face.select(0, 0.75));
   const rim = smoothstep(0.8, 1, au).mul(fwidth(u).mul(2.5).clamp(0, 1).oneMinus()).mul(stem.oneMinus());
-  const pr2 = fract(pr.mul(17.3)), film = algae || holes ? mx_noise_float(vec3(u.mul(4.5), t.mul(4.5).div(asp.max(0.02)).mul(0.5), pr.mul(37))) : float(0);
+  // Few old leaves have holes: nearly round, with a thin brown rim and a yellow halo.
+  const pr2 = fract(pr.mul(17.3)), torn = holes ? pr.greaterThan(0.9).and(pr2.greaterThan(0.45)).and(age.lessThan(0.4)).and(auxN.w.lessThan(0.5)).and(fwidth(t).lessThan(0.035)) : null;
+  const hole = holes ? noiseIf(torn, vec3(u.mul(1.5), t.div(asp.max(0.02)).mul(1.5), pr.mul(90))) : null;
+  const film = algae || holes ? noiseIf(pixels.greaterThan(4), vec3(u.mul(4.5), t.mul(4.5).div(asp.max(0.02)).mul(0.5), pr.mul(37))).mul(smoothstep(4, 9, pixels)) : float(0);
   if (algae) c = mix(c, vec3(0.036, 0.052, 0.018), smoothstep(0.05, 0.5, film.add(t.mul(0.15))).mul(smoothstep(0.5, 0.05, age)).mul(algae));
   if (sori) {
     const N = 15, q = vec2(fract(t.mul(N)).sub(0.5).div(asp.mul(N)), au.sub(0.48)), on = smoothstep(0.24, 0.15, q.length()).mul(fwidth(t).mul(N * 1.5).clamp(0, 1).oneMinus()).mul(smoothstep(0.75, 0.6, age)).mul(smoothstep(0.4, 0.45, pr2)).mul(smoothstep(0.12, 0.2, t)).mul(smoothstep(0.93, 0.85, t));
@@ -351,8 +390,8 @@ export function leafMaterial(o) {
     c = mix(c, vec3(0.075, 0.045, 0.016), smoothstep(0.84, 0.97, t.add(film.mul(0.12))).mul(smoothstep(0.55, 0.65, pr2))); // dying tips
   }
   if (damage) {
-    const spots = mx_noise_float(vec3(u.mul(2.2), t.mul(5), pr.mul(50))).mul(0.5).add(0.5);
     const sick = smoothstep(1 - damage * 1.6, 1 - damage * 0.7, pr);
+    const spots = noiseIf(sick.greaterThan(0), vec3(u.mul(2.2), t.mul(5), pr.mul(50))).mul(0.5).add(0.5);
     sickly = sick;
     c = mix(c, mix(vec3(0.3, 0.25, 0.07), vec3(0.19, 0.14, 0.04), smoothstep(0.45, 0.7, spots.add(t.mul(0.25)))), sick.mul(smoothstep(0.1, 0.5, spots.add(t.mul(0.4)))));
   }
@@ -378,8 +417,9 @@ export function leafMaterial(o) {
     c = c.mul(mix(f.mul(-1.5).add(1.35), float(0.95), far)).mul(h.mul(0.5).add(0.75)).mul(au.mul(0.55).add(0.65));
   }
   // Blades only a few pixels wide: no noise, no shine, and the light of the whole clump instead of their own, or they flicker when the camera moves.
-  const pixels = float(2).div(vec2(dFdx(u), dFdy(u)).length().max(1e-4)), thin = comb ? float(0) : smoothstep(3, 1.2, pixels).mul(stem.oneMinus()).toVar();
+  const thin = comb ? float(0) : smoothstep(3, 1.2, pixels).mul(stem.oneMinus()).toVar();
   if (fine) c = c.mul(varying(leafTip).mul(smoothstep(0.7, 1, t)).mul(stem.oneMinus()).mul(-0.65).add(1)).mul(thin.mul(-0.15).add(1));
+  if (holes) c = mix(mix(c, vec3(0.2, 0.17, 0.045), smoothstep(0.26, 0.37, hole).mul(0.4)), vec3(0.075, 0.038, 0.012), smoothstep(0.37, 0.42, hole).mul(0.9));
   c = c.toVar();
 
   if (sheen) {
@@ -398,7 +438,7 @@ export function leafMaterial(o) {
     ...o.extra,
   };
   if (blister) { // slope of the quilted surface, worked out directly: screen derivatives would leave a row of dots along every vein
-    const N = normalize(normalWorldGeometry), A = side.div(sideL), rib = exp(au.mul(-14)).mul(5).mul(fwidth(u).mul(6).clamp(0, 1).oneMinus());
+    const N = normalize(normalWorldGeometry), A = side.div(sideL), rib = exp(au.mul(-14)).mul(broad ? 6.5 : 5).sub(broad ? smoothstep(0.74, 1, au).mul(4) : 0).mul(fwidth(u).mul(6).clamp(0, 1).oneMinus()); // a groove along the midrib, and a rim that rolls under
     const du = sign(u).mul(slopeS.mul(au.max(0.01).pow(0.25)).mul(-1.25 * slope).add(rib)), dt = slopeS;
     const relieved = N.sub(A.mul(du.div(halfW)).add(cross(N, A).mul(dt.div(sideL))).mul(stem.oneMinus()).mul(blister));
     opts.normal = normalize(sway && drag ? relieved.sub(A.mul(varying(leafTurn))) : relieved);
@@ -409,9 +449,7 @@ export function leafMaterial(o) {
     opts.roughness = mix(opts.roughness, float(0.95), thin); opts.specular = opts.specular.mul(thin.oneMinus());
   }
   if (holes) {
-    const h = mx_noise_float(vec3(u.mul(1.6), t.mul(4), pr.mul(90)));
-    const pin = film.lessThan(0.56).or(fwidth(t).greaterThan(0.035)).or(age.greaterThan(0.4)).or(pr2.lessThan(0.45));
-    opts.mask = h.lessThan(0.34).or(pr.lessThan(0.9)).and(pin).or(auxN.w.greaterThan(0.5));
+    opts.mask = hole.lessThan(0.46);
   }
   if (teeth) opts.mask = teeth;
   if (sway) {
@@ -427,12 +465,15 @@ export function leafMaterial(o) {
       leafMoved.assign(s.d); if (drag) leafTurn.assign(s.turn);
       let q = leafRest.add(leafMoved);
       const wave = surf ? surf(q.xz).x : float(0);
-      if (ceiling !== null) q = vec3(q.x, min(q.y, wave.add(ceiling).sub(auxN.z.mul(0.05))), q.z);
+      if (ceiling !== null) { // near the surface it rides on the ripples, and what would break through is bent under softly
+        const roof = wave.add(ceiling), y = q.y.add(wave.mul(smoothstep(WATER_Y - 0.8, WATER_Y - 0.12, q.y))), h = max(float(0.06).sub(abs(y.sub(roof))), 0).toVar();
+        q = vec3(q.x, min(y, roof).sub(h.mul(h).div(0.24)), q.z);
+      }
       else if (surf) q = q.add(vec3(0, wave, 0));
       return q.add(swell(gone(leafPixel), spread, fine));
     })();
-    // Last frame's place keeps moving leaves sharp in the temporal filter.
-    opts.prevWorld = positionWorld.sub(leafMoved).add(at(U.time.sub(U.dt), true).d);
+    // Last frame's place keeps moving leaves sharp in the temporal filter. From afar the sway of one frame is a small part of a pixel.
+    opts.prevWorld = positionWorld.sub(leafMoved).add(Fn(() => { const d = leafMoved.toVar(); If(leafPixel.lessThan(0.0035), () => { d.assign(at(U.time.sub(U.dt), true).d); }); return d; })());
   }
   if (!sway) opts.position = Fn(() => { leafPixel.assign(halfPixel(positionLocal)); return positionLocal.add(swell(gone(leafPixel), spread, fine)); })();
   const m = tankMaterial(opts);

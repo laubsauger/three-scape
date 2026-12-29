@@ -4,11 +4,11 @@ import { HALF, LAYER, TANK, WATER_Y } from '../config.js';
 import { VOL } from '../core/medium.js';
 import { U } from '../core/env.js';
 import { rng, fbm3 } from '../core/noise.js';
-import { giveOf, perchAt, placeMatrix, V } from './leaf.js';
+import { giveOf, perchAt, placeMatrix, turner, V } from './leaf.js';
 import { cushionField, onCoat } from './em_moss.js';
 import * as S from './aq_species.js';
 
-const MOSS_AT = 0.0036; // pixel size from which moss sprigs are drawn with fewer, broader fronds
+const MOSS_AT = 0.0044; // pixel size from which moss sprigs are drawn with fewer, broader fronds
 const clamp = (x, a = 0, b = 1) => Math.max(a, Math.min(b, x));
 const step = (a, b, x) => { const t = clamp((x - a) / (b - a)); return t * t * (3 - 2 * t); };
 
@@ -81,6 +81,69 @@ function mossBody(hard, spots, ok) {
   return g;
 }
 
+/** Bakes copies of several plants into one mesh. A species with few copies of each variant is drawn by one call that way instead of two per variant. */
+function bakeCopies(meshes, shortAt) {
+  let nv = 0, ni = 0, nf = 0; for (const { geometry: g, count: c } of meshes) { nv += g.attributes.position.count * c; ni += g.index.count * c; nf += (g.userData.short ?? g.index.array).length * c; }
+  const out = { position: 3, normal: 3, tangent: 4, lf: 4, aux: 4, iSeed: 4 }, A = Object.fromEntries(Object.entries(out).map(([k, n]) => [k, new Float32Array(nv * n)])), I = new Uint32Array(ni), F = new Uint32Array(nf), m = new Matrix4(), v = new Vector3();
+  let at = 0, i0 = 0, f0 = 0;
+  for (const { geometry: g, instanceMatrix, count } of meshes) {
+    const a = g.attributes, n = a.position.count, seed = a.iSeed.array;
+    for (let c = 0; c < count; c++) {
+      m.fromArray(instanceMatrix.array, c * 16); const e = m.elements, q = [0, 4, 8].map((k) => e[k] ** 2 + e[k + 1] ** 2 + e[k + 2] ** 2);
+      for (let i = 0; i < n; i++) {
+        const o = at + i; v.fromBufferAttribute(a.position, i).applyMatrix4(m).toArray(A.position, o * 3);
+        const [x, y, z] = [a.normal.getX(i) / q[0], a.normal.getY(i) / q[1], a.normal.getZ(i) / q[2]], [s, t, u] = [a.tangent.getX(i), a.tangent.getY(i), a.tangent.getZ(i)];
+        for (let k = 0; k < 3; k++) { A.normal[o * 3 + k] = e[k] * x + e[4 + k] * y + e[8 + k] * z; A.tangent[o * 4 + k] = e[k] * s + e[4 + k] * t + e[8 + k] * u; }
+        A.tangent[o * 4 + 3] = a.tangent.getW(i);
+        for (let k = 0; k < 4; k++) A.iSeed[o * 4 + k] = seed[c * 4 + k];
+      }
+      A.lf.set(a.lf.array, at * 4); A.aux.set(a.aux.array, at * 4);
+      for (const k of g.index.array) I[i0++] = k + at;
+      for (const k of g.userData.short ?? g.index.array) F[f0++] = k + at;
+      at += n;
+    }
+  }
+  const g = new BufferGeometry(); for (const k in out) g.setAttribute(k, new BufferAttribute(A[k], out[k]));
+  g.setIndex(new BufferAttribute(I, 1)); g.userData.short = F; g.userData.shortAt = shortAt;
+  return g;
+}
+
+/** Whether the segment p-q goes through the triangle at offset o of T. */
+function pierces(S, i, T, o) {
+  const px = S[i], py = S[i + 1], pz = S[i + 2], dx = S[i + 3] - px, dy = S[i + 4] - py, dz = S[i + 5] - pz, ax = T[o], ay = T[o + 1], az = T[o + 2];
+  const ux = T[o + 3] - ax, uy = T[o + 4] - ay, uz = T[o + 5] - az, vx = T[o + 6] - ax, vy = T[o + 7] - ay, vz = T[o + 8] - az, hx = dy * vz - dz * vy, hy = dz * vx - dx * vz, hz = dx * vy - dy * vx, det = ux * hx + uy * hy + uz * hz;
+  if (Math.abs(det) < 1e-12) return false;
+  const sx = px - ax, sy = py - ay, sz = pz - az, a = (sx * hx + sy * hy + sz * hz) / det; if (a < 0 || a > 1) return false;
+  const kx = sy * uz - sz * uy, ky = sz * ux - sx * uz, kz = sx * uy - sy * ux, b = (dx * kx + dy * ky + dz * kz) / det; if (b < 0 || a + b > 1) return false;
+  const t = (vx * kx + vy * ky + vz * kz) / det; return t > 0.02 && t < 0.98;
+}
+/** Buckets of things by place. */
+function buckets(size) {
+  const map = new Map(), key = (i, j, k) => (i + 512) * 1048576 + (j + 512) * 1024 + k + 512, f = (x) => Math.floor(x / size);
+  const each = (lo, hi, fn) => { for (let i = f(lo[0]); i <= f(hi[0]); i++) for (let j = f(lo[1]); j <= f(hi[1]); j++) for (let k = f(lo[2]); k <= f(hi[2]); k++) if (fn(key(i, j, k))) return true; return false; };
+  return { add: (lo, hi, q) => each(lo, hi, (k) => { const l = map.get(k); if (l) l.push(q); else map.set(k, [q]); }), some: (lo, hi, fn) => each(lo, hi, (k) => map.get(k)?.some(fn)) };
+}
+const box3 = (S) => { const lo = [1e9, 1e9, 1e9], hi = [-1e9, -1e9, -1e9]; for (let i = 0; i < S.length; i++) { const k = i % 3; if (S[i] < lo[k]) lo[k] = S[i]; if (S[i] > hi[k]) hi[k] = S[i]; } return [lo, hi]; };
+const apart = (a, b) => a.lo[0] > b.hi[0] || a.hi[0] < b.lo[0] || a.lo[1] > b.hi[1] || a.hi[1] < b.lo[1] || a.lo[2] > b.hi[2] || a.hi[2] < b.lo[2];
+/** Whether any line of a goes through a leaf face of b. */
+const cuts = (a, b) => {
+  const T = b.tri; let P = b.planes;
+  if (!P) { // most lines stay on one side of a face, which its plane tells quickly
+    P = b.planes = new Float64Array((T.length / 9) * 4);
+    for (let t = 0, i = 0; t < T.length; t += 9, i += 4) {
+      const ux = T[t + 3] - T[t], uy = T[t + 4] - T[t + 1], uz = T[t + 5] - T[t + 2], vx = T[t + 6] - T[t], vy = T[t + 7] - T[t + 1], vz = T[t + 8] - T[t + 2], x = uy * vz - uz * vy, y = uz * vx - ux * vz, z = ux * vy - uy * vx;
+      P[i] = x; P[i + 1] = y; P[i + 2] = z; P[i + 3] = x * T[t] + y * T[t + 1] + z * T[t + 2];
+    }
+  }
+  for (let i = 0; i < a.seg.length; i += 6) {
+    let out = false; for (let k = 0; k < 3; k++) if (Math.max(a.seg[i + k], a.seg[i + 3 + k]) < b.lo[k] || Math.min(a.seg[i + k], a.seg[i + 3 + k]) > b.hi[k]) { out = true; break; }
+    if (out) continue;
+    const S = a.seg, x = S[i], y = S[i + 1], z = S[i + 2], X = S[i + 3], Y = S[i + 4], Z = S[i + 5];
+    for (let k = 0, t = 0; t < T.length; t += 9, k += 4) if ((P[k] * x + P[k + 1] * y + P[k + 2] * z > P[k + 3]) !== (P[k] * X + P[k + 1] * Y + P[k + 2] * Z > P[k + 3]) && pierces(S, i, T, t)) return true;
+  }
+  return false;
+};
+
 export function buildAquatic(world) {
   const { ground, tier } = world, D = tier.density;
   const report = {};
@@ -148,6 +211,91 @@ export function buildAquatic(world) {
       q.score = Math.min(q.w, 0.12) * Math.min(q.size, 0.7) * flat * (m[2] > -1.5 ? 1 : 0.6); leaves.push(q);
     }
   };
+  // What a fish must not swim through: broad leaves in 1 to 3 pieces, stems and ribbons as chains.
+  const hard = [], hardUp = [], _a = new Vector3();
+  const bar = (f, it) => {
+    const k = _k.setFromMatrixColumn(it.m, 0).length();
+    for (const { pts, w, chain, up } of f.hard) {
+      if (!chain && 2 * k * Math.max(...w) < 0.11) continue;
+      const q = pts.map((x) => _a.set(...x).applyMatrix4(it.m).toArray()); let long = 0; for (let i = 1; i < q.length; i++) long += Math.hypot(q[i][0] - q[i - 1][0], q[i][1] - q[i - 1][1], q[i][2] - q[i - 1][2]);
+      for (const x of q) x[1] = Math.min(x[1], WATER_Y - 0.04);
+      const n = Math.min(q.length - 1, chain ? Math.ceil(long / 0.45) : Math.max(1, Math.min(3, Math.round(long / 0.16)))), at = (i) => Math.round((i / n) * (q.length - 1));
+      for (let i = 0; i < n; i++) {
+        hard.push(...q[at(i)], ...q[at(i + 1)], k * Math.max(...w.slice(at(i), at(i + 1) + 1)));
+        if (!up) { hardUp.push(0, 0, 0); continue; }
+        const e = V.norm(V.add(q[at(i + 1)], q[at(i)], -1)), u = _a.set(...up[Math.round((at(i) + at(i + 1)) / 2)]).transformDirection(it.m).toArray();
+        hardUp.push(...V.norm(V.add(u, e, -V.dot(u, e)))); // square to the segment
+      }
+    }
+  };
+  // Leaves do not grow through wood, stone, moss cushions or each other, and nothing small sticks through a broad leaf.
+  const skins = buckets(0.16), blades = buckets(0.4), cross = { leaves: 0, before: 0, turned: 0, gone: 0, after: 0 };
+  const taken3 = new Set(), press = (p, n) => { const k = p.map((x) => Math.round(x / 0.05)).join(); if (!taken3.has(k)) { taken3.add(k); skins.add(p, p, [p, n]); } };
+  const beds = new Map(), bedNear = (x, z) => { const i = Math.round(x * 16), k = Math.round(z * 16), q = i * 4096 + k; let y = beds.get(q); if (y === undefined) beds.set(q, (y = ground.bed(i / 16, k / 16))); return y; };
+  const buried = (p) => {
+    if (p[1] < bedNear(p[0], p[2]) - 0.02) return true;
+    let d = 0.0144, side = 1; const lo = p.map((x) => x - 0.12), hi = p.map((x) => x + 0.12);
+    skins.some(lo, hi, ([q, n]) => { const x = p[0] - q[0], y = p[1] - q[1], z = p[2] - q[2], e = x * x + y * y + z * z; if (e < d) { d = e; side = x * n[0] + y * n[1] + z * n[2]; } return false; });
+    return side < -0.02;
+  };
+  const leafAt = (f, mark, T, m) => {
+    const w = (p) => _a.set(...T.at(p)).applyMatrix4(m).toArray(), seg = [], tri = [], spots = [];
+    for (let h = mark.hard; h < mark.hard1; h++) {
+      const R = f.hard[h].rows.map((r) => r.map(w));
+      for (let j = 0; j < 4; j++) for (const c of [0, 1, 2]) { seg.push(...R[j][c], ...R[j + 1][c]); if (c < 2) tri.push(...R[j][c], ...R[j + 1][c], ...R[j][c + 1], ...R[j][c + 1], ...R[j + 1][c], ...R[j + 1][c + 1]); }
+      if (h === mark.hard) spots.push(...R.slice(1).flat());
+    }
+    const s = mark.stalk.map(w); for (let j = 1; j < s.length; j++) seg.push(...(j === 1 ? V.mix(s[0], s[1], 0.3) : s[j - 1]), ...s[j]);
+    const [lo, hi] = box3(seg); return { seg, tri, spots, lo, hi };
+  };
+  const TRIES = [[0, 0.2], [0.3, 0.1], [-0.3, 0.1], [0, 0.4], [0.55, 0.2], [-0.55, 0.2], [0, -0.2], [0.9, 0.3], [-0.9, 0.3], [0, 0.6], [1.3, 0.2], [-1.3, 0.2], [0, 0.15, 0.75], [0.4, 0.35, 0.75], [-0.4, 0.35, 0.75]];
+  /** How badly a leaf cuts into things; stops counting at `enough`. */
+  const wrong = (q, enough = 1e9) => {
+    let n = 0; const seen = new Set();
+    for (const s of q.spots) if (buried(s) && (n += 2) >= enough) return n;
+    blades.some(q.lo, q.hi, (b) => { if (!seen.has(b)) { seen.add(b); if (!apart(q, b) && (cuts(q, b) || cuts(b, q))) n++; } return n >= enough; });
+    return n;
+  };
+  /** Gives every plant its own mesh in which leaves that cut into something are turned, else left out, but never more than 3 in 10. */
+  const fit = (variants, items, shade) => {
+    variants.forEach((f) => f.shade(shade));
+    const fs = [], its = [];
+    for (const it of items) {
+      const f = variants[it.v]; let spare = Math.floor(f.marks.length * 0.3);
+      const turns = f.marks.map((mark) => {
+        let T = turner(), q = leafAt(f, mark, T, it.m), bad = wrong(q); cross.leaves++;
+        if (bad) {
+          cross.before++;
+          for (const t of TRIES) { const T2 = turner(mark, ...t), q2 = leafAt(f, mark, T2, it.m), b2 = wrong(q2, bad); if (b2 < bad) { T = T2; q = q2; bad = b2; if (!bad) break; } }
+          if (bad && spare > 0) { spare--; cross.gone++; return null; }
+          if (bad) cross.after++; else cross.turned++;
+        }
+        blades.add(q.lo, q.hi, q);
+        return T;
+      });
+      fs.push(f.refit(turns)); its.push({ ...it, from: it.v, v: fs.length - 1 });
+    }
+    return [fs, its];
+  };
+  /** Small stuff that would stick through a broad leaf is turned, pressed down, else left out. Returns what stays. */
+  const tuck = (name, variants, items, tries) => {
+    const c = (cross[name] = { before: 0, gone: 0 }), _t = new Matrix4(), _r = new Matrix4();
+    const hits = (f, m) => {
+      const reach = (f.reach ??= Math.max(...f.seg.flat().map((p) => Math.hypot(...p)))) * _a.setFromMatrixScale(m).x, o = _a.setFromMatrixPosition(m).toArray(), q = { lo: o.map((x) => x - reach), hi: o.map((x) => x + reach) }, near = new Set();
+      blades.some(q.lo, q.hi, (b) => { if (!apart(q, b)) near.add(b); return false; });
+      if (!near.size) return false;
+      const seg = f.seg.flatMap((s) => { const [a, b, d] = s.map((p) => _a.set(...p).applyMatrix4(m).toArray()); return [...a, ...b, ...b, ...d]; });
+      for (const b of near) if (cuts({ seg }, b)) return true;
+      return false;
+    };
+    return items.filter((it) => {
+      const f = variants[it.v]; if (!hits(f, it.m)) return true;
+      c.before++;
+      for (const [yaw, k, flat] of tries) { _t.copy(it.m).multiply(_r.makeRotationY(yaw)).scale(_a.set(k, k * flat, k)); if (!hits(f, _t)) { it.m = _t.clone(); return true; } }
+      c.gone++; return false;
+    });
+  };
+  const wait = (...a) => late.push(() => plant(...a)), late = []; // plants that wait until wood, stone and moss are known
   // Oxygen beads: some leaf edges of some plants, bound to the sway of the leaf they sit on.
   const beads = [], beadRng = rng(77);
   const pearl = (variants, items, count, motion) => {
@@ -166,41 +314,47 @@ export function buildAquatic(world) {
     }
   };
   // mirror(i): whether variant i also shows in reflections, where fine and dense species are left out or thinned. shadow: false or (i) => whether variant i casts.
-  // Shadows come from separate meshes: the short index, without plants that stand in shade already.
+  // Shadows come from separate meshes, one per species: the short index, without plants that stand in shade already.
   const casters = [];
   const cast = () => {
     const D = world.occ.dens, sx = VOL.x / TANK.w, sy = VOL.y / TANK.h, sz = VOL.z / TANK.d, top = Math.floor(WATER_Y * sy);
     const shaded = (x, y, z) => { const i = clamp(Math.floor((x + HALF.x) * sx), 0, VOL.x - 1), k = clamp(Math.floor((z + HALF.z) * sz), 0, VOL.z - 1); let s = 0; for (let j = Math.floor(y * sy) + 2; j <= top; j++) s += D[i + VOL.x * (j + VOL.y * k)]; return s > 0.9; };
-    let all = 0, kept = 0;
+    const kinds = new Map(); let all = 0, kept = 0;
     for (const { m, list, h } of casters) {
       const some = list.filter((q) => { _k.set(0, h, 0).applyMatrix4(q.m); return !shaded(_k.x, _k.y, _k.z); }), g = new BufferGeometry(), short = m.geometry.userData.short;
       all += (short.length / 3) * list.length; if (!some.length) continue;
-      for (const k of ['position', 'normal', 'lf', 'aux', 'tangent']) g.setAttribute(k, m.geometry.attributes[k]);
-      g.setAttribute('iSeed', new InstancedBufferAttribute(new Float32Array(some.flatMap((q) => q.s)), 4)); g.setIndex(new BufferAttribute(short, 1));
-      const c = new InstancedMesh(g, m.material, some.length); some.forEach((q, i) => c.setMatrixAt(i, q.m)); c.name = `${m.name}_shadow`;
-      world.place(c, 'wet', { mirror: false }); c.layers.set(LAYER.SHADOW); kept += (short.length / 3) * some.length;
+      const used = Uint32Array.from(new Set(short)), to = new Map(Array.from(used, (v, i) => [v, i])); // only the vertices the short index needs
+      for (const k of ['position', 'normal', 'lf', 'aux', 'tangent']) { const a = m.geometry.attributes[k], n = a.itemSize, b = new Float32Array(used.length * n); used.forEach((v, i) => { for (let j = 0; j < n; j++) b[i * n + j] = a.array[v * n + j]; }); g.setAttribute(k, new BufferAttribute(b, n)); }
+      g.setAttribute('iSeed', new InstancedBufferAttribute(new Float32Array(some.flatMap((q) => q.s)), 4)); g.setIndex(new BufferAttribute(short.map((v) => to.get(v)), 1));
+      const c = new InstancedMesh(g, m.material, some.length), name = m.name.replace(/_\d+$/, ''); some.forEach((q, i) => c.setMatrixAt(i, q.m));
+      if (!kinds.has(name)) kinds.set(name, []); kinds.get(name).push(c); kept += (short.length / 3) * some.length;
     }
+    for (const [name, l] of kinds) { const c = world.place(Object.assign(new Mesh(bakeCopies(l), l[0].material), { name: `${name}_shadow` }), 'wet', { mirror: false }); c.layers.set(LAYER.SHADOW); }
     report.casters = `${Math.round(kept / 1000)}k/${Math.round(all / 1000)}k`;
   };
   /** Splits placements over geometry variants. items: [{ m: Matrix4, v: variant index, s: seed vec4 }] */
   const plant = (name, variants, material, items, opts = {}) => {
     let tris = 0, n = 0;
+    if (opts.fit) { [variants, items] = fit(variants, items, opts.shade); opts = { ...opts, shade: false }; }
     material.shortAt.value = opts.shortAt ?? 0.0028;
+    const few = opts.fit || variants.length > 5 && items.reduce((s, q) => s + variants[q.v].tris, 0) < 115000 && items.length < 22 * variants.length, baked = [[], []];
     variants.forEach((f, i) => {
       const list = items.filter((q) => q.v === i);
       if (!list.length) return;
       let h = 0; for (let k = 1; k < f.p.length; k += 3) h = Math.max(h, f.p[k]);
-      for (const q of list) { _k.set(0, h * 0.6, 0).applyMatrix4(q.m); q.s[3] = shelter(_k.x, _k.y, _k.z); if (opts.tread) tread(name, opts.motion, f, q); }
+      for (const q of list) { _k.set(0, h * 0.6, 0).applyMatrix4(q.m); q.s[3] = shelter(_k.x, _k.y, _k.z); if (opts.tread) tread(name, opts.motion, f, q); if (opts.hard) bar(f, q); }
       if (opts.carpet) for (const q of list) {
         const y0 = q.m.elements[13], N = f.p.length / 3, hop = Math.max(1, Math.floor(N / 40));
         for (let k = 0; k < N; k += hop) { _k.set(f.p[k * 3], f.p[k * 3 + 1], f.p[k * 3 + 2]).applyMatrix4(q.m); raise(top, _k.x, y0 + (_k.y - y0) * opts.carpet, _k.z); }
       }
       const m = world.instances((opts.shade === false ? f : f.shade(opts.shade)).build(opts.shortAt), material, list.map((q) => q.m), list[0].s ? list.map((q) => q.s) : null, 11 + i * 7 + name.length);
       m.name = `aq_${name}_${i}`;
-      world.place(m, opts.where || 'wet', { mirror: opts.mirror ? opts.mirror(i) : true, shadow: false });
+      const mirror = opts.mirror ? opts.mirror(list[0].from ?? i) : true;
+      if (few) baked[mirror ? 1 : 0].push(m); else world.place(m, opts.where || 'wet', { mirror, shadow: false });
       if (opts.shadow !== false && (!opts.shadow || opts.shadow(i))) casters.push({ m, list, h });
       tris += f.tris * list.length; n += list.length;
     });
+    baked.forEach((l, k) => { if (l.length) world.place(Object.assign(new Mesh(bakeCopies(l, opts.shortAt ?? 0.0028), material), { name: `aq_${name}_${k}` }), opts.where || 'wet', { mirror: k === 1, shadow: false }); });
     if (opts.pearl) pearl(variants, items, opts.pearl * D, opts.motion);
     report[name] = [n, tris]; total += tris;
   };
@@ -222,13 +376,15 @@ export function buildAquatic(world) {
     return step(0.42, 0.62, front + drift(x + 9, z, 0.9) * 0.75);
   };
 
+  const carpet = (name, vs, mat, items, opts) => late.push(Object.assign(() => plant(name, vs, mat, tuck(name, vs, items, [[1.3, 1, 1], [2.6, 1, 1], [4, 1, 1], [0, 0.7, 1], [2, 0.6, 1], [0, 0.45, 1]]), opts), { carpet: 1 })); // after the broad leaves above it
+
   // ---- Monte Carlo ----
   const box = [-HALF.x, HALF.x, -HALF.z, HALF.z];
   {
     const r = rng(3);
     const vs = many(5, (i) => S.makeMonteCarlo(100 + i));
     const pts = sow(box, 0.13, 1, (x, z) => (z > -1.8 ? soil(x, z) * gaps(x, z) * (1 - 0.15 * sight(x, z)) * Math.max(mcShare(x, z), sight(x, z)) * (1 - thick(x, z)) * (1 - 0.55 * cryptArea(x, z)) : rear(x, z) * step(-0.05, 0.25, drift(x + 31, z, 1.5)) * 0.8), 0.07);
-    plant('monteCarlo', vs, S.MAT.monteCarlo(), pts.map((p) => {
+    carpet('monteCarlo', vs, S.MAT.monteCarlo(), pts.map((p) => {
       const n = ground.normal(ground.bed, p.x, p.z), mound = clamp(0.5 + drift(p.x, p.z, 2.2) * 1.4) * (1 - 0.85 * sight(p.x, p.z)), lift = r() * 0.09 * mound;
       world.occ.splat(p.x, p.y + 0.05, p.z, 0.12, 0.02, [0.12, 0.22, 0.03]);
       return { m: placeMatrix([p.x, p.y + lift - 0.01, p.z], [n[0] + (r() - 0.5) * 0.4, n[1], n[2] + (r() - 0.5) * 0.4], r() * 6.28, 0.8 - 0.15 * sight(p.x, p.z) + mound * 0.45 + r() * 0.2), v: Math.floor(r() * 5), s: seeds(r, 0.35 + mound * 0.3, 0.5 + drift(p.x, p.z, 0.6)) };
@@ -239,7 +395,7 @@ export function buildAquatic(world) {
     const r = rng(4), H = [0.32, 0.46, 0.62, 0.8];
     const vs = H.flatMap((h, i) => [S.makeHairgrass(200 + i, h, 17, 0.09), S.makeHairgrass(210 + i, h, 15, 0.13)]);
     const pts = sow(box, 0.157, 2, (x, z) => soil(x, z) * (0.35 + 0.65 * gaps(x, z)) * (1 - mcShare(x, z) * 0.93) * (1 - thick(x, z) * (1 - rear(x, z) * 0.7)) * (1 - 0.5 * cryptArea(x, z)) * (1 - 0.6 * meadow(x, z)) * (1 - 0.8 * sight(x, z)));
-    plant('hairgrass', vs, S.MAT.hairgrass(), pts.map((p) => {
+    carpet('hairgrass', vs, S.MAT.hairgrass(), pts.map((p) => {
       const tall = clamp(0.42 + drift(p.x, p.z, 1.1) * 0.9 - p.z * 0.06) * step(0, 0.9, ground.pathEdge(p.x, p.z)) * (1 - sight(p.x, p.z)), k = clamp(Math.floor(tall * 4 + r() * 0.8), 0, 3);
       world.occ.splat(p.x, p.y + 0.12, p.z, 0.18, 0.02, [0.1, 0.2, 0.03]);
       return { m: placeMatrix([p.x, p.y, p.z], [(r() - 0.5) * 0.3 + 0.06, 1, (r() - 0.5) * 0.3 + 0.05], r() * 6.28, 0.85 + r() * 0.3), v: k * 2 + (r() < 0.5 ? 1 : 0), s: seeds(r, 0.5, 0.5 + drift(p.x, p.z, 0.7)) };
@@ -272,7 +428,7 @@ export function buildAquatic(world) {
       const from = 0.15;
       for (let t = from; t < 1; t += 0.2 / h) world.occ.splat(p.x + u[0] * h * t, p.y + h * t, p.z + u[2] * h * t, 0.24, (opts.occ ?? 0.09) * (0.5 + t), opts.col || [0.12, 0.22, 0.04]);
     }
-    plant(name, vs, mat, items, { shadow: (i) => i % per !== per - 1, shortAt: HS.at(-1) > 2.1 ? 0.0018 : 0.0016, mirror: (i) => !/mist|staurogyne|rearBush/.test(name) && i % per === 0, pearl: opts.pearl, motion: S.MOTION.rotala });
+    plant(name, vs, mat, items, { shadow: (i) => i % per !== per - 1, shortAt: HS.at(-1) > 2.1 ? 0.0021 : 0.0019, mirror: (i) => !/mist|staurogyne|rearBush/.test(name) && i % per === 0, pearl: opts.pearl, motion: S.MOTION.rotala, hard: true });
   };
   // Canopy of the thicket: low towards the open middle and the front, nearly at the surface at the right rear.
   const canopy = (x, z) => {
@@ -320,7 +476,7 @@ export function buildAquatic(world) {
       if (r() < 0.42) items.push({ m: placeMatrix([x, y + top * 0.25, z], [0, 1, 0], 0, [0.85 + r() * 0.3, 0.8 + r() * 0.4, 1]), v: r() < 0.1 ? 6 : Math.min(2, Math.floor(h * 2.2 + r() * 1.1)) * 2 + (r() < 0.5 ? 1 : 0), s: seeds(r, 0.5) });
     }
     report.frontReach = +((reach * 0.11) / Math.sqrt(D) / (2 * HALF.x)).toFixed(2);
-    plant('bank', many(3, (i) => S.makeMonteCarlo(120 + i)), S.MAT.monteCarlo(), bank, { shadow: false, shortAt: 0.0019, mirror: () => false, carpet: 1 });
+    carpet('bank', many(3, (i) => S.makeMonteCarlo(120 + i)), S.MAT.monteCarlo(), bank, { shadow: false, shortAt: 0.0019, mirror: () => false, carpet: 1 });
     plant('spill', vs, S.MAT.spill(), items, { shade: false, shadow: false, mirror: () => false });
   }
   // Staurogyne: low bushes stitching stones, crypts and sand together.
@@ -358,8 +514,8 @@ export function buildAquatic(world) {
       if (free(x, y + 0.15, z, 0.1)) items.push({ green: x < -1, foot: [x, y, z], m: placeMatrix([x, y - 0.01, z], [x < -1 ? -0.12 : 0.12, 1, 0.15], r() * 6.28, s), v: 4 + Math.floor(r() * 3), s: seeds(r) });
     }
     const vs = [...big, ...small];
-    plant('cryptBrown', vs, S.MAT.cryptBrown(), items.filter((q) => !q.green), { tread: true, motion: S.MOTION.crypt, shortAt: 0.0028, mirror: (i) => i % 3 === 0 });
-    plant('cryptGreen', vs, S.MAT.cryptGreen(), items.filter((q) => q.green), { tread: true, motion: S.MOTION.crypt, shortAt: 0.0028, mirror: (i) => i % 3 === 0 });
+    wait('cryptBrown', vs, S.MAT.cryptBrown(), items.filter((q) => !q.green), { tread: true, fit: true, hard: true, motion: S.MOTION.crypt, shortAt: 0.0028, mirror: (i) => i % 3 === 0 });
+    wait('cryptGreen', vs, S.MAT.cryptGreen(), items.filter((q) => q.green), { tread: true, fit: true, hard: true, motion: S.MOTION.crypt, shortAt: 0.0028, mirror: (i) => i % 3 === 0 });
   }
 
   // ---- Vallisneria: a few separate crowns behind the valley, fountains that lie down and trail along the surface ----
@@ -373,7 +529,7 @@ export function buildAquatic(world) {
       for (let t = 0.1; t < 1; t += 0.05) world.occ.splat(p.x + t * t * 0.4, p.y + h * t, p.z, 0.3, 0.05, [0.1, 0.2, 0.04]);
       const w = 0.85 + r() * 0.35;
       return { m: placeMatrix([p.x, p.y, p.z], [0, 1, 0], (r() - 0.5) * 0.7, [w, h / HS[k], 1]), v: k * 3 + (i % 3), s: seeds(r) };
-    }));
+    }), { hard: true });
   }
 
   // ---- Epiphytes and moss on whatever hardscape is registered ----
@@ -440,11 +596,11 @@ export function buildAquatic(world) {
     for (const q of pool) if (wall.has(q.id) && q.p.x < -2 && r() < low(q) * 0.3) world.occ.splat(q.p.x + q.n.x * 0.25, q.p.y, q.p.z + q.n.z * 0.25, 0.4, 0.05, [0.04, 0.06, 0.03]); // the foot of the wall lies in shade
     splat(bolb, 0.3, 0.5, 0.16, [0.04, 0.12, 0.03]); splat(anub, 0.18, 0.32, 0.25, [0.04, 0.1, 0.02]); splat(buce, 0.14, 0.26, 0.2, [0.04, 0.06, 0.03]);
     const seq = (n) => Math.floor(r() * n);
-    plant('javaFern', many(4, (i) => S.makeJavaFern(600 + i)), S.MAT.javaFern(), fern.map((q) => sit(q, 0.62, 0.75 + r() * 0.5, seq(4))), { shortAt: 0.0028, mirror: (i) => i % 2 === 0, tread: true, motion: S.MOTION.javaFern });
-    plant('javaFernSmall', many(3, (i) => S.makeJavaFern(610 + i, { size: 0.45, slim: 0.5, lobes: 0.15, n: 15, ny: 7 })), S.MAT.javaFern(), fernS.map((q) => shade(sit(q, 0.7, 0.7 + r() * 0.5, seq(3)), q)), { mirror: (i) => i < 1, tread: true, motion: S.MOTION.javaFern });
-    plant('bolbitis', many(5, (i) => S.makeBolbitis(620 + i)), S.MAT.bolbitis(), bolb.map((q) => shade(sit(q, 0.6, 0.65 + r() * 0.5, seq(5)), q)), { shortAt: 0.0024, mirror: (i) => i % 2 === 0 });
-    plant('anubias', many(4, (i) => S.makeAnubias(640 + i)), S.MAT.anubias(), anub.map((q) => sit(q, 0.8, 0.48 + r() * 0.4, seq(4))), { shortAt: 0.0028, mirror: (i) => i % 2 === 0, pearl: 60, tread: true, motion: S.MOTION.anubias });
-    plant('bucephalandra', many(5, (i) => S.makeBuce(660 + i, i > 2 ? 1.5 : 1)), S.MAT.buce(), buce.map((q) => sit(q, 0.8, 0.65 + r() * 0.55, seq(5))), { shortAt: 0.0028, mirror: (i) => i % 4 === 1, tread: true, motion: S.MOTION.buce });
+    wait('javaFern', many(4, (i) => S.makeJavaFern(600 + i)), S.MAT.javaFern(), fern.map((q) => sit(q, 0.62, 0.75 + r() * 0.5, seq(4))), { shortAt: 0.0028, mirror: (i) => i % 2 === 0, tread: true, fit: true, hard: true, motion: S.MOTION.javaFern });
+    wait('javaFernSmall', many(3, (i) => S.makeJavaFern(610 + i, { size: 0.45, slim: 0.5, lobes: 0.15, n: 15, ny: 7 })), S.MAT.javaFern(), fernS.map((q) => shade(sit(q, 0.7, 0.7 + r() * 0.5, seq(3)), q)), { mirror: (i) => i < 1, tread: true, fit: true, hard: true, motion: S.MOTION.javaFern });
+    wait('bolbitis', many(5, (i) => S.makeBolbitis(620 + i)), S.MAT.bolbitis(), bolb.map((q) => shade(sit(q, 0.6, 0.65 + r() * 0.5, seq(5)), q)), { hard: true, shortAt: 0.0024, mirror: (i) => i % 2 === 0 });
+    wait('anubias', many(4, (i) => S.makeAnubias(640 + i)), S.MAT.anubias(), anub.map((q) => sit(q, 0.8, 0.48 + r() * 0.4, seq(4))), { shortAt: 0.0028, mirror: (i) => i % 2 === 0, pearl: 60, tread: true, fit: true, hard: true, motion: S.MOTION.anubias });
+    wait('bucephalandra', many(5, (i) => S.makeBuce(660 + i, i > 2 ? 1.5 : 1)), S.MAT.buce(), buce.map((q) => sit(q, 0.8, 0.65 + r() * 0.55, seq(5))), { shortAt: 0.0028, mirror: (i) => i % 4 === 1, tread: true, fit: true, hard: true, motion: S.MOTION.buce });
     // Moss: cushions with real thickness on wood tops and stone, plus tufts hanging under the wood.
     const wood = world.hard.filter((h) => h.kind === 'wood').map((h) => h.id);
     const bark = world.scatterOnHard(Math.round(30000 * D), 19, (p) => p.y < WATER_Y - 0.12 && p.y > 0.6 && ground.inside(p.x, p.z, 0.12) && !ground.isLand(p.x, p.z), wood);
@@ -478,6 +634,11 @@ export function buildAquatic(world) {
     report.mossBody = body.index.count / 3; total += report.mossBody;
     const { points, area } = onCoat(body, Math.round(2900 * D), r);
     report.mossArea = +area.toFixed(1);
+    // Now that every hard surface is known: broad leaves first, then the carpets under them.
+    for (const q of pool) press(q.p.toArray(), q.n.toArray()); for (const q of bark) press(q.p.toArray(), q.n.toArray()); for (const q of points) if (q.t > 0.4) press([...q.p], [...q.n]);
+    const t0 = performance.now();
+    late.sort((a, b) => (a.carpet ?? 0) - (b.carpet ?? 0)).forEach((f) => f());
+    report.fit = Math.round(performance.now() - t0); report.cross = cross;
     for (const q of points) {
       if (q.t < 0.05) continue;
       const up = V.norm([q.n[0] + (r() - 0.5) * 0.5, q.n[1] + 0.2, q.n[2] + (r() - 0.5) * 0.5]);
@@ -501,8 +662,14 @@ export function buildAquatic(world) {
       tufts.push(q);
       for (const k of under.filter((k) => k.p.distanceTo(q.p) < 0.2).slice(0, 20)) moss.push({ m: placeMatrix([k.p.x, k.p.y + 0.02, k.p.z], [k.n.x * 0.3 + (r() - 0.5) * 0.5, -1, k.n.z * 0.3 + (r() - 0.5) * 0.5], r() * 6.28, 0.6 + r() * 0.7), v: 5 + seq(3), s: seeds(r, 0.45) });
     }
-    plant('moss', vs, S.MAT.moss(), moss, { shade: { foot: 0.04, dark: 0.5, floor: 0.62 }, shortAt: MOSS_AT, mirror: () => false, shadow: (i) => i < 8 && i % 2 === 0, pearl: 90, motion: S.MOTION.moss });
+    plant('moss', vs, S.MAT.moss(), tuck('moss', vs, moss, [[0, 1, 0.55], [1.5, 0.8, 0.5], [3, 0.6, 0.6], [0, 0.45, 0.7], [2, 0.3, 0.7]]), { shade: { foot: 0.04, dark: 0.5, floor: 0.62 }, shortAt: MOSS_AT, mirror: () => false, shadow: (i) => i < 8 && i % 2 === 0, pearl: 90, motion: S.MOTION.moss });
   }
+
+  /**
+   * world.leaves: broad leaves, ribbons and stems as capsules at rest, for swimming. 7 floats each: ax, ay, az, bx, by, bz, r (half the width there).
+   * world.leafUp: 3 floats each in the same order, the unit normal of the blade, 0 for round stems.
+   */
+  world.leaves = Float32Array.from(hard); world.leafUp = Float32Array.from(hardUp); report.leaves = hard.length / 7;
 
   // ---- What animals walk on ----
   /**
