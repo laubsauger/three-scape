@@ -176,7 +176,7 @@ export function thinkShrimp(M, a) {
   // Feeding: food on the ground is smelt, not seen, so it takes a while.
   if (!a.prey && M.t > (a.gaveUp || 0) && a.state !== 'moult' && M.foods.length && a.hunger > 0.15) {
     let best = null, bd = amano ? 7 : 3.5; for (const f of M.foods) if (!f.gone && f.rest && f.age > 6 + a.seed * 40 * (amano ? 0.6 : 1.4)) { const l = Math.hypot(f.x - a.x, f.y - a.y, f.z - a.z); if (l < bd) { bd = l; best = f; } }
-    if (best) { a.prey = best; setState(M, a, 'go to food', 30); if (bd > 1.6 && amano) { const n = M.nav.nearest(best.x, best.y, best.z, (k) => shrimpOk(k), 1); if (n) takeOff(M, a, n, 1); } else if (a.leafOn) { const n = M.nav.nearest(a.x, a.y, a.z, shrimpOk, 3); if (n) takeOff(M, a, n, 0.8); } return; }
+    if (best) { a.prey = best; setState(M, a, 'go to food', 30); if (bd > 1.6 && amano) { const n = M.nav.nearest(best.x, best.y, best.z, (k) => shrimpOk(k) && !M.by.amano.some((b) => b !== a && (b.fly?.to === k || Math.hypot(b.x - k.x, b.y - k.y, b.z - k.z) < 0.45)), 2); /* nobody lands on another's back */ if (n) takeOff(M, a, n, 1); } else if (a.leafOn) { const n = M.nav.nearest(a.x, a.y, a.z, shrimpOk, 3); if (n) takeOff(M, a, n, 0.8); } return; }
   }
   if (a.leafOn) { // on a leaf: graze up and down, then on to the next one or down again
     if (M.t < a.until) return; const p = a.leafOn.p, r = a.rand(), next = p.link.filter((i) => typeof i === 'number' && fits(a, M.world.perch[i]));
@@ -201,12 +201,11 @@ export function thinkShrimp(M, a) {
 export function moveShrimp(M, a, dt) {
   const amano = a.species === 'amano'; let flexT = 0.09, swimT = 0, walkT = 0, pickT = 1, archT = 0, tailT = 0, groom = 0; const s0 = a.anim;
   if (a.pend > 0 && (a.pend -= dt) <= 0) { a.pend = 0; if (a.attached) flick(M, a, a.pendX, a.pendZ); }
-  if (a.attached && a.state !== 'moult' && a.rand() < dt * 1.5) for (const b of M.near(a.x, a.y + 0.1, a.z, 0.3)) if (b.swims && b.speed > 0.8 && b.species !== 'oto') { flick(M, a, b.x, b.z); break; }
   if (a.fly?.flick) { // tail flip: shoots backwards, then sinks with legs spread
     const w = a.fly, was = w.t; w.t += dt; const k = Math.exp(-dt / 0.22), each = 0.21, end = each * w.n; if (w.t < end && Math.floor(w.t / each) > Math.floor(was / each)) { a.vx += w.dir[0] * 0.75; a.vy += w.dir[1] * 0.75; a.vz += w.dir[2] * 0.75; } /* one to three flips in a row */ a.vx *= k; a.vy = a.vy * k - dt * 0.25; a.vz *= k; a.x += a.vx * dt; a.y += a.vy * dt; a.z += a.vz * dt;
     a.x = clamp(a.x, -HALF.x + 0.05, HALF.x - 0.05); a.z = clamp(a.z, -HALF.z + 0.05, HALF.z - 0.05); a.y = Math.min(a.y, WATER_Y - 0.08);
     const c = M.nav.clear(a.x, a.y, a.z); if (c < 0.12) { M.nav.grad(a.x, a.y, a.z, g); const m = Math.min(0.12 - c, dt * 3); a.x += g[0] * m; a.y += g[1] * m; a.z += g[2] * m; }
-    flexT = w.t < end ? (w.t % each < 0.075 ? 1 : 0.12) : 0.1; tailT = w.t < end ? 0 : 0.35; archT = w.t < end ? 0 : 0.2; /* then it uncurls and drifts */ a.nx += -a.nx * ease(4, dt); a.ny += (1 - a.ny) * ease(4, dt); a.nz += -a.nz * ease(4, dt); pose(a, dt, 5);
+    flexT = w.t < end ? (w.t % each < 0.075 ? 1 : 0.12) : 0.1; tailT = w.t < end ? 0 : 0.35; archT = w.t < end ? 0 : 0.2; /* then it uncurls and drifts */ { const h = a.h, k = ease(9, dt), l = Math.hypot(w.dir[0], w.dir[2]) || 1; h[0] += (-w.dir[0] / l - h[0]) * k; h[1] += -h[1] * k; h[2] += (-w.dir[2] / l - h[2]) * k; const m = Math.hypot(...h) || 1; h[0] /= m; h[1] /= m; h[2] /= m; } a.nx += -a.nx * ease(4, dt); a.ny += (1 - a.ny) * ease(4, dt); a.nz += -a.nz * ease(4, dt); pose(a, dt, 5);
     if (w.t > end + 0.35) { const n = M.nav.nearest(a.x, a.y, a.z, shrimpOk, 3); if (n) { a.fly = { to: n, v: 0.55, t: 0, back: false }; } else a.vy -= dt; }
   } else if (a.fly) {
     swimT = 1; flexT = 0.04; pickT = 0.15; archT = 0.12 + 0.1 * Math.sin(s0.beat * 0.5); tailT = clamp(-a.vy * 0.45, -0.4, 0.4) + 0.14 * Math.sin(s0.beat * 0.5 - 1.2); /* stretched out, a slow wave runs through the tail with the strokes */ if (fly(M, a, dt)) setState(M, a, a.prey ? 'go to food' : 'graze', 6 + a.rand() * 10);
@@ -214,7 +213,8 @@ export function moveShrimp(M, a, dt) {
     const st = a.state;
     // A few steps, then a stop to pick with the claws.
     if ((a.boutT = (a.boutT || 0) - dt) <= 0) { a.step = !a.step; a.pace = 0.55 + a.rand() * 0.95; a.boutT = a.step ? 0.5 + a.rand() * 1.3 : ({ walk: 0.25, 'go to food': 0.2, search: 0.1, hide: 9 }[st] ?? 1.4) * (0.4 + a.rand() * 1.8); }
-    const v = !a.step || a.rest > M.t ? 0 : a.pace * a.len * ({ walk: 0.7, 'go to food': 0.95, search: 1.6, graze: 0.42, eat: 0, moult: 0, hide: 0.3 }[st] ?? 0.3);
+    let v = !a.step || a.rest > M.t ? 0 : a.pace * a.len * ({ walk: 0.7, 'go to food': 0.95, search: 1.6, graze: 0.42, eat: 0, moult: 0, hide: 0.3 }[st] ?? 0.3);
+    if (M.t < a.asideT) { v = a.len * FEEL.pace; tailT = 0.2; }
     a.going = 0; a.turning = 0;
     if (st === 'go to food' && a.prey) {
       const f = a.prey, l = Math.hypot(f.x - a.x, f.y - a.y, f.z - a.z); a.goal = [f.x, f.y, f.z];
@@ -224,6 +224,7 @@ export function moveShrimp(M, a, dt) {
     if (M.t - (a.bump ?? -9) < 0.1 && M.t > (a.bumpT || 0)) { // someone is in the way: waits, or goes round
       a.bumpT = M.t + 1.5 + a.rand() * 2; if (a.leafOn) a.leafOn.to = -1; else if (a.rand() < 0.4) a.rest = M.t + 0.5 + a.rand() * 1.5; else { const h = a.h, s = a.hand; nextNode(M, a, shrimpOk, [a.x - h[0] + (a.ny * h[2] - a.nz * h[1]) * 2 * s, a.y, a.z - h[2] + (a.nx * h[1] - a.ny * h[0]) * 2 * s], 0.1); a.hand = -s; }
     }
+    if (M.t - (a.bump ?? -9) < 0.1 && M.t > a.asideT) v *= 0.25; // nobody shoves
     if (a.leafOn) a.going = walkLeaf(M, a, dt, v); else if (v > 0 && crawl(a, dt, v, 5)) {
       if (st === 'graze') { a.node.algae *= 0.85; a.hunger = clamp(a.hunger - 0.002, 0, 1); if (a.rand() < 0.5) a.rest = M.t + a.rand() * 6; }
       if (a.goal && Math.hypot(a.goal[0] - a.x, a.goal[1] - a.y, a.goal[2] - a.z) < 0.2 && st === 'walk') a.until = 0;
@@ -248,12 +249,36 @@ export function moveShrimp(M, a, dt) {
   spring('arch', archT, a.fly ? 9 : 5, 0.45); spring('tail', tailT + clamp((archT - s.arch) * 0.5, -0.3, 0.3), a.fly ? 11 : 7, 0.35); spring('side', clamp(yr * 0.24, -0.6, 0.6), 8, 0.4); s.groom = (s.groom || 0) + (groom - (s.groom || 0)) * ease(5, dt);
   a.light += (M.day ** 0.6 - a.light) * ease(1 / 40, dt);
 }
-export function flick(M, a, fx, fz) {
+/** What a shrimp makes of a fish close to it. Lengths in units, speeds in units a second, times in seconds. */
+const FEEL = { fast: 1.1, brush: 0.03, pace: 1.7, aside: [0.7, 1.5], calm: [2, 5], sit: [2.5, 7] };
+const some = (a, [p, q]) => p + a.rand() * (q - p);
+/** Some part of a fish comes near: d how deep it touches (negative: how far off), x y z the way it pushes, v how fast it comes, fin whether it is only the tail fin. */
+export function felt(M, a, f, d, x, y, z, v, fin) {
+  if (a.species === 'snail') { if (d > 0) { a.tuck = Math.max(a.tuck, 0.3); a.tuckT = Math.max(a.tuckT || 0, M.t + 2 + a.rand() * 3); } return; } // draws in its feelers and waits
+  if (a.gone || a.state === 'moult' || a.fly?.flick || !a.attached || (f.species === 'oto' && f.attached)) return;
+  const px = a.x - x, pz = a.z - z, calm = M.t < (a.calmT || 0);
+  if (d > -0.02 - v * 0.05 && v > FEEL.fast) { flick(M, a, px, pz, 1); start(f, x, z); } // hit, or about to be: away at once
+  else if (d > (fin ? FEEL.brush : 0.012) && !calm) hop(M, a, x, z);
+  else if (!calm && v > 0.06 && M.t > (a.asideT || 0) + 0.8) { // something slow comes up: the feelers go up, and it steps out of the way
+    a.flare = M.t + 0.8; a.groomTo = 0; a.asideT = M.t + some(a, FEEL.aside); a.rest = 0;
+    if (a.leafOn) a.leafOn.to = (x * a.h[0] + z * a.h[2]) * a.leafOn.dir > 0 ? 0.95 : 0.05; else nextNode(M, a, shrimpOk, [a.x + x * 2, a.y, a.z + z * 2], 0);
+  }
+}
+/** The fish has felt it too: a small twitch away. */
+function start(f, x, z) { if (f.esc > 0 || f.shoal || f.attached) return; f.yr += clamp(-(-Math.sin(f.yaw) * x + Math.cos(f.yaw) * z) * 3, -1.4, 1.4); f.stop = Math.max(f.stop || 0, 0.12); }
+/** One short flap of the tail to a free spot a little further on. */
+function hop(M, a, x, z) {
+  let best = null, bs = -9; M.nav.around(a.x + x * 0.45, a.y, a.z + z * 0.45, 0.5, (n) => { if (!shrimpOk(n) || n.user) return; const u = n.x - a.x, w = n.z - a.z, l = Math.hypot(u, n.y - a.y, w); if (l < 0.25 || l > 0.9) return; const s = (u * x + w * z) / l - Math.abs(l - 0.5) + a.rand() * 0.3; if (s > bs) { bs = s; best = n; } });
+  if (!best || bs < 0) return flick(M, a, a.x - x, a.z - z, 1);
+  a.prey = null; takeOff(M, a, best, 1.5); a.vx += x * 0.6; a.vy += 0.5; a.vz += z * 0.6; a.anim.flex = Math.max(a.anim.flex, 0.5); a.calmT = M.t + some(a, FEEL.calm); a.rest = M.t + some(a, FEEL.sit);
+}
+export function flick(M, a, fx, fz, most = 3) {
   if (a.node?.sand) { M.grains.push(a.x, a.z, 0.07, 0.3); M.puff(a.x, a.z, 2); }
   const h = a.h, s = 1.9 + a.rand() * 1.6; if (a.node?.user === a) a.node.user = null;
   if (a.attached) { a.x += a.nx * a.ride; a.y += a.ny * a.ride; a.z += a.nz * a.ride; }
-  let ax = a.x - fx, az = a.z - fz; const l = Math.hypot(ax, az) || 1; ax /= l; az /= l; const bx = -h[0] * 0.75 + ax * 0.45, bz = -h[2] * 0.75 + az * 0.45;
-  a.vx = bx * s + a.nx * 0.8; a.vy = 1.1 + a.rand() * 0.6 + a.ny * 0.4; a.vz = bz * s + a.nz * 0.8; leaveLeaf(a); a.attached = false; { const l = Math.hypot(a.vx, a.vy, a.vz) || 1; a.fly = { flick: true, t: 0, n: 1 + ((a.rand() * 2.6) | 0), dir: [a.vx / l * s, a.vy / l * s * 0.5, a.vz / l * s] }; } a.prey = null; setState(M, a, 'tail-flip', 1);
+  let ax = a.x - fx, az = a.z - fz; const l = Math.hypot(ax, az) || 1; ax /= l; az /= l; const back = Math.max(0, -h[0] * ax - h[2] * az + 0.3), bx = -h[0] * 0.75 * back + ax * (1.1 - 0.6 * back), bz = -h[2] * 0.75 * back + az * (1.1 - 0.6 * back); // backwards, as long as that leads away; the calm afterwards is long
+  a.calmT = M.t + some(a, FEEL.calm) + 1.5; a.rest = M.t + some(a, FEEL.sit) + 1.5;
+  a.vx = bx * s + a.nx * 0.8; a.vy = 1.1 + a.rand() * 0.6 + a.ny * 0.4; a.vz = bz * s + a.nz * 0.8; leaveLeaf(a); a.attached = false; { const l = Math.hypot(a.vx, a.vy, a.vz) || 1; a.fly = { flick: true, t: 0, n: Math.min(most, 1 + ((a.rand() * 2.6) | 0)), dir: [a.vx / l * s, a.vy / l * s * 0.5, a.vz / l * s] }; } a.prey = null; setState(M, a, 'tail-flip', 1);
 }
 export function writeShrimp(a, d) {
   let o = a.slot * STRIDE * 4; const s = a.anim, r = a.attached ? a.ride : 0;
