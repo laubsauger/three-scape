@@ -20,7 +20,7 @@ export function litterOf(world) {
     /** Once everything has fallen: which leaves are free to move, and what the ground is for whoever walks on it. */
     lay(limit = 260) {
       const seen = new Uint16Array(leaves.length); for (const o of owner) if (o >= 0) seen[o]++;
-      const free = leaves.map((f, i) => [f, (Math.sin(i * 91.7) * 9973) % 1, seen[i] / Math.max(1, f.cells.length / 2)]).filter(([f, , part]) => f.b.loose && part > 0.8 && f.s.x > 0.2 && f.p.y < 7 && world.solid(f.p.x, f.p.y + 0.05, f.p.z) > 0.1 + f.s.x * 0.2).sort((a, b) => a[1] - b[1]).slice(0, limit);
+      const free = leaves.map((f, i) => [f, (Math.sin(i * 91.7) * 9973) % 1, seen[i] / Math.max(1, f.cells.length / 2)]).filter(([f, , part]) => f.b.loose && part > 0.6 && f.s.x > 0.2 && f.p.y < 7 && world.solid(f.p.x, f.p.y + 0.05, f.p.z) > 0.1 + f.s.x * 0.2).sort((a, b) => a[1] - b[1]).slice(0, limit);
       for (const [f] of free) { f.free = true; f.id = loose.push(f) - 1; }
       still = ground.slice(); for (const f of leaves) if (!f.free) for (let i = 0; i < f.cells.length; i += 2) still[f.cells[i]] = Math.max(still[f.cells[i]], f.cells[i + 1]);
       soft = still.slice(); // nobody trips over the edge of a leaf
