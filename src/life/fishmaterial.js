@@ -5,7 +5,7 @@ import {
 } from 'three/tsl';
 import { PIVOT, PART, DOME, eyeFrame, tailEnd } from './fishmesh.js';
 import { multi } from './rig.js';
-import { ambientAt } from '../core/medium.js';
+import { ambientAt, skyDown } from '../core/medium.js';
 import { U } from '../core/env.js';
 import { platelets, spectrum } from './guanine.js';
 import { n3 } from './noise.js';
@@ -347,7 +347,7 @@ export function bodySurface(name, sp, rig, base) {
       const oper = smoothstep(sp.eye[0] + sp.eye[2] * 0.45, sp.eye[0] + sp.eye[2] * 0.8, s).mul(headMask.oneMinus()).mul(smoothstep(-0.13, -0.07, y)).mul(smoothstep(sp.U[3] * 0.75, sp.U[3] * 0.2, y)).mul({ rummynose: 0.35, kuhli: 0, cory: 0.25 }[name] ?? 1);
       const GP = mix(vec4(k.gp).add(vec4(0, 0, oper.mul(0.05), oper.mul(0.35))), vec4(mot.mul(45).add(name === 'cardinal' ? 540 : 720), 0.5, inner.mul(0.1).add(0.12).mul(metal), metal.mul(0.7)), eye).toVar(); GP.w.addAssign(smoothstep(0.08, 0.5, N.y).mul(mix(float(0.4), sc.raw.mul(0.45).add(0.18), sc.keep)).mul(body).mul({ cory: 0.5, oto: 0.3, kuhli: 0.3 }[name] ?? 1.3)); GP.zw.mulAssign(root.oneMinus()); // single scales of the back flash under the lamps
       GP.zw.mulAssign(gape.max(nostril).max(smoothstep(1.3, 1.05, socket).mul(body)).mul(0.9).oneMinus());
-      const sky = ambientAt(positionWorld, vec3(0, 1, 0)).max(U.skyColor.mul(0.5)).toVar(), // in the shade of a leaf a wet skin still mirrors the bright surface further off
+      const sky = ambientAt(positionWorld, vec3(0, 1, 0)).max(U.skyColor.mul(skyDown(positionWorld)).mul(0.5)).toVar(), // in the shade of a leaf a wet skin still mirrors the bright surface further off
         sheen = platelets(GN0(k, N), GP, V, vec3(0, 1, 0)).mul(sky).toVar();
       e2.addAssign(sheen.mul(1.6).mul(root.oneMinus()));
       // The wet coat carries a soft light along the back. Under it every scale is tilted its own way, and the back is curved from head to tail:

@@ -1,5 +1,6 @@
 import { WebGPURenderer, Scene, PerspectiveCamera, PCFShadowMap, NoToneMapping, LinearSRGBColorSpace, HalfFloatType } from 'three/webgpu';
-import { pmremTexture } from 'three/tsl';
+import { pmremTexture, positionWorld } from 'three/tsl';
+import { skyDown } from './core/medium.js';
 import { TIERS, LAYER } from './config.js';
 import { U, setWater } from './core/env.js';
 import { createWater } from './core/water.js';
@@ -58,7 +59,7 @@ const lights = createLights(renderer, tier);
 scene.add(lights.group);
 setWater(layout.chemistry); layout.look?.(U, lights); lights.setHour(Number(q.get('hour') ?? layout.hour ?? 13));
 const env = (dir, rough) => pmremTexture(lights.env, dir, rough);
-scene.environment = lights.env;
+scene.environment = lights.env; scene.environmentNode = pmremTexture(lights.env).mul(skyDown(positionWorld)); // mirrored light has come down through the water as well
 scene.environmentIntensity = 0.35;
 
 const water = createWater(renderer, tier);

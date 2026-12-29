@@ -63,6 +63,9 @@ export const lampAt = LAMPS.x.map((_, i) => Fn(([p]) => {
 }).setLayout({ name: `lampAt${i}`, type: 'vec3', inputs: [{ name: 'p', type: 'vec3' }] }));
 export const windowAt = Fn(([p]) => select(inFootprint(p), transmit(depthBelow(p).mul(1.7).add(select(p.y.lessThan(WATER_Y), float(HALF.x).sub(p.x).max(0).mul(0.5), 0))), vec3(1)));
 
+/** What the water leaves of light from the open top on its way down to p. */
+export const skyDown = (p) => select(inFootprint(p), transmit(depthBelow(p).mul(1.25)), vec3(1));
+
 /** Diffuse light arriving at a surface point with world normal n. */
 export const ambientAt = Fn(([p, n]) => {
   const v = sampleVolume(p.add(n.mul(0.22))).toVar();
@@ -74,8 +77,9 @@ export const ambientAt = Fn(([p, n]) => {
   // Taken a little way out along the normal, so a face picks up the colour of what it looks at.
   const lamp = U.keyColor.mul(sampleLampBounce(p.add(n.mul(0.4)))).mul(U.gi).mul(0.6 / Math.PI);
   // The room lights what stands close behind a pane and faces it, so the tank can be looked at from every side.
-  const pane = n.x.abs().mul(exp(p.x.mul(n.x.sign()).sub(HALF.x).div(2.5))).add(n.z.abs().mul(exp(p.z.mul(n.z.sign()).sub(HALF.z).div(2.5))));
-  return sky.add(bounce).add(lamp).add(inScatter).add(U.roomColor.mul(float(1).sub(up.mul(0.4)).add(pane.mul(24))));
+  const gx = p.x.mul(n.x.sign()).sub(HALF.x), gz = p.z.mul(n.z.sign()).sub(HALF.z), wetTo = (g) => select(d.greaterThan(0), transmit(g.negate().max(0)), vec3(1)); // the way from the pane to here, through water below the surface
+  const pane = wetTo(gx).mul(n.x.abs().mul(exp(gx.div(2.5)))).add(wetTo(gz).mul(n.z.abs().mul(exp(gz.div(2.5)))));
+  return sky.add(bounce).add(lamp).add(inScatter).add(U.roomColor.mul(skyDown(p).mul(float(1).sub(up.mul(0.4))).add(pane.mul(24))));
 }).setLayout({ name: 'ambientAt', type: 'vec3', inputs: [{ name: 'p', type: 'vec3' }, { name: 'n', type: 'vec3' }] });
 
 /** Light scattered towards the eye along a stretch of water that ends at p, without the shafts (those come from the volumetric pass).
