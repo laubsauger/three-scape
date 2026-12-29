@@ -307,14 +307,14 @@ export function buildWood(world) {
   for (const w of limbs) {
     const R = w.pts[0][3], trunk = w.id === 'W1', L = w.pts.slice(1).reduce((a, b, i) => a + Math.hypot(b[0] - w.pts[i][0], b[1] - w.pts[i][1], b[2] - w.pts[i][2]), 0);
     const others = main.includes(w) ? main.filter((m) => m !== w).flatMap((m) => capsules(m.pts)) : null;
-    const knots = N2 ? [{ at: V(w.pts[Math.min(1, w.pts.length - 1)]).add(new Vector3(0.1, 0.1, 0.5)), r: Math.max(0.1, R * 0.4), hole: 0.4 }] : trunk ? [
+    const knots = w.coarse ? [] : N2 ? [{ at: V(w.pts[Math.min(1, w.pts.length - 1)]).add(new Vector3(0.1, 0.1, 0.5)), r: Math.max(0.1, R * 0.4), hole: 0.4 }] : trunk ? [
       { at: new Vector3(knot[0], knot[1], knot[2] + 0.3), r: 0.36, hole: 1.5 }, { at: new Vector3(-4.6, 7.6, -0.2), r: 0.42, hole: 0.35 },
       { at: new Vector3(3.6, 3.4, 1.4), r: 0.24, hole: 0.5 }, { at: new Vector3(-1.6, 6.5, 0.4), r: 0.3, hole: 0.1 },
       { at: new Vector3(2.6, 4.2, 1.2), r: 0.15, hole: 0.7 }, { at: new Vector3(4.5, 2.6, 1.7), r: 0.17, hole: -0.5 }, { at: new Vector3(4.2, 2.9, 0.6), r: 0.13, hole: 0.8 }, { at: new Vector3(0.2, 5.2, 0.8), r: 0.18, hole: 0.4 },
     ] : [{ at: V(w.pts[Math.min(1, w.pts.length - 1)]).add(new Vector3(0.1, 0.1, 0.5)), r: Math.max(0.12, R * 0.4), hole: 0.3 }];
     const part = makeLimb({ buried: world.buried,
       pts: w.pts, seed: layout.seed + w.i * 3 + 1, rings: Math.round(w.coarse ? L / 0.4 : trunk ? L / 0.046 : L / 0.06), segs: w.coarse ? 16 : trunk ? 164 : Math.round(24 + R * 84),
-      tip: w.tip === 'splintered' ? 'splintered' : w.tip === 'open' ? 'open' : 'taper', cap: trunk || w.id === 'W5', gnarl: w.gnarl ?? (trunk ? 1 : 1.15), wander: w.wander ?? (trunk ? 0.5 : 0.8), flare: trunk || w.id === 'W5' ? 0 : 0.45,
+      tip: w.tip === 'splintered' ? 'splintered' : w.tip === 'open' ? 'open' : 'taper', cap: trunk || w.id === 'W5', gnarl: w.gnarl ?? (trunk ? 1 : 1.15), wander: w.wander ?? (trunk ? 0.5 : 0.8), flare: trunk || w.coarse || w.id === 'W5' ? 0 : 0.45,
       twist: trunk ? 0.13 : 0.32, knots, others, damp, blend: trunk ? 0.5 : 0.42,
     });
     out[w.id] = part; parts.push(part);

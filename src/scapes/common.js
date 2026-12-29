@@ -12,7 +12,7 @@ const views = (w) => ({
 const onUp = (w) => {
   const [a, b] = w.pts.slice(-2); if (b[1] < 150) return [];
   const k = Math.min(0.25, Math.hypot(b[0] - a[0], b[2] - a[2]) / (b[1] - a[1])) / Math.max(1e-6, Math.hypot(b[0] - a[0], b[2] - a[2])), on = (h, r) => [b[0] + (b[0] - a[0]) * k * h, b[1] + h, b[2] + (b[2] - a[2]) * k * h, b[3] * r];
-  return [{ id: `${w.id}^`, solo: true, coarse: true, gnarl: 0.8, wander: 0.45, pts: [on(-5, 0.98), on(20, 0.97), on(110, 0.9), on(240, 0.8)] }];
+  return [{ id: `${w.id}^`, solo: true, coarse: true, gnarl: 0.4, wander: 0, pts: [on(-14, 0.9), on(20, 0.93), on(110, 0.9), on(240, 0.8)] }];
 };
 export const base = (o) => ({
   openFloor: true, seed: 7,
