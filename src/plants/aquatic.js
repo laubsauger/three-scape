@@ -4,7 +4,7 @@ import { HALF, LAYER, TANK, WATER_Y } from '../config.js';
 import { VOL } from '../core/medium.js';
 import { U } from '../core/env.js';
 import { rng, fbm3 } from '../core/noise.js';
-import { giveOf, packRoom, perchAt, placeMatrix, turner, V } from './leaf.js';
+import { giveOf, packRoom, perchAt, placeMatrix, turner, SHAPE, V } from './leaf.js';
 import { pressedAt, roomOf } from './pane.js';
 import { cushionField, onCoat } from './em_moss.js';
 import * as S from './aq_species.js';
@@ -443,7 +443,7 @@ export function buildAquatic(world) {
     }
     plant(name, vs, mat, items, { shadow: (i) => i % per !== per - 1, shortAt: HS.at(-1) > 2.1 ? 0.0021 : 0.0019, mirror: (i) => !/mist|staurogyne|rearBush/.test(name) && i % per === 0, pearl: opts.pearl, motion: S.MOTION.rotala, hard: true });
   };
-  if (P2) P2({ sow, stems, plant, many, seeds, drift, step, clamp, ground, world, S, placeMatrix, free, WATER_Y, HALF, box, rng, fbm3, V, inner: (make, o = {}) => (s, h, strip) => make(s, h, strip ? { ...o, strip, shoots: 0.5 } : o) });
+  if (P2) P2({ SHAPE, sow, stems, plant, many, seeds, drift, step, clamp, ground, world, S, placeMatrix, free, WATER_Y, HALF, box, rng, fbm3, V, inner: (make, o = {}) => (s, h, strip) => make(s, h, strip ? { ...o, strip, shoots: 0.5 } : o) });
   else {
   // Canopy of the thicket: low towards the open middle and the front, nearly at the surface at the right rear.
   const canopy = (x, z) => {

@@ -10,27 +10,44 @@ G.forEach(([x, z, r, bow, y1], i) => {
   if (i < 10) { const p = pts[2 + (i % 2)], e = pts[4 + (i % 2)]; wood.push({ id: `H${i}`, pts: [[...p.slice(0, 3), p[3] * 0.75], [(p[0] + e[0]) / 2 + (q() - 0.5) * 26, (p[1] + e[1]) / 2 + 5 * q(), (p[2] + e[2]) / 2 + (q() - 0.5) * 24, p[3] * 0.5], [Math.max(-114, Math.min(114, e[0] + (q() - 0.5) * 50)), 3, Math.max(-40, Math.min(41, e[2] + (q() - 0.5) * 34)), p[3] * 0.18]] }); }
 });
 wood.push({ id: 'C1', wander: 0.3, gnarl: 0.9, pts: [[60, 66, -19, 15], [68, 82, -22, 13.5], [79, 102, -26, 12], [90, 126, -29, 11], [99, 160, -32, 10]] });
+// Behind it the flooded forest goes on: thin trunks, paler the further off. In front, close to the glass, one that is only a dark shape.
+[[-101, -36, 3.4, 0.06], [-79, -41, 2.2, -0.05], [-58, -33, 2.8, 0.1], [-35, -41, 1.8, 0.02], [-17, -38, 3.0, -0.07], [12, -42, 2.1, 0.05], [101, -40, 2.6, -0.04]].forEach(([x, z, r, lean], i) => wood.push({ id: `B${i}`, wander: 0.5, gnarl: 0.8, pts: [4, 32, 62, 96, 165].map((y, k) => [x + lean * y + (q() - 0.5) * 5, y, z + (q() - 0.5) * 3, r * (1.25 - 0.14 * k)]) }));
+wood.push({ id: 'D1', wander: 0.5, gnarl: 1, pts: [[108, -2, 34, 6.2], [104, 24, 35, 5.2], [106, 58, 34, 4.8], [101, 100, 33, 4.5], [104, 165, 31, 4.2]] });
+wood.push({ id: 'L1', wander: 0.4, gnarl: 1.1, pts: [[-122, 27, 6, 6], [-96, 21, 10, 5.6], [-70, 15, 17, 5], [-47, 12, 21, 4.2], [-33, 9, 22, 2.6]] }); // a fallen one, propped up, with a hollow under it
 export default base({
   name: 'Black Tea', water: 7.0, hour: 13,
   views: { near: { p: [-30, 26, 185], t: [-38, 26, 15], mm: 56, f: 165 } },
-  bed: { x: [-120, -80, -40, 0, 40, 80, 120], z: [45, 20, 0, -22, -45], y: [[4, 3.5, 3.5, 4, 4, 4.5, 5], [6, 5, 5, 6, 7, 8, 8], [9, 7, 7, 9, 11, 13, 13], [13, 11, 10, 13, 16, 19, 20], [18, 16, 14, 17, 21, 25, 27]] },
+  bed: { x: [-120, -80, -40, 0, 40, 80, 120], z: [45, 20, 0, -22, -45], y: [[1, 1.2, 1, 1.2, 1, 1.2, 1.5], [6, 5, 5, 5, 6, 7, 8], [9, 7, 7, 9, 11, 13, 13], [13, 11, 10, 13, 16, 19, 20], [18, 16, 14, 17, 21, 25, 27]] },
   path: [[-119, 0, 70], [119, 0, 70]],
-  rocks: [], wood, sand: true, rubble: 0, litter: 60, leaves: 1, floaters: 40, frogbit: 0, pearls: 0, woodTint: [0.8, 0.62, 0.5],
+  rocks: [], wood, sand: true, rubble: 0, litter: 60, leaves: 1, floaters: 40, frogbit: 0, pearls: 0, woodTint: [0.58, 0.47, 0.38], bark: 1.8, soft: 0.75,
   flood: 2.3, zones: { floaters: [[20, -44], [118, -44], [118, 10], [40, 6]] },
   epi: { anub: 0, buce: 0, bolb: 0, wood: 0, stone: 0, tufts: 0, up: 0.4, gap: 0.6, moss: 0, sprigs: 0 }, noEpi: true,
-  chemistry: { absorb: [0.02, 0.11, 0.5], scatter: 0.0034, haze: [0.24, 0.115, 0.03] },
-  look: kelvinLook(0.1, 1.5, (U) => { U.godray.value = 1.0; U.backWash.value.setRGB(0.05, 0.0175, 0.002); U.halo.value = 0.35; U.backPool.value.setRGB(0.12, 0.03, 0.002); U.backAt.value.set(-5, 2.4, 0); U.backReach.value.set(8, 3, 0); }),
+  chemistry: { absorb: [0.02, 0.11, 0.5], scatter: 0.0034, haze: [0.3, 0.29, 0.24] },
+  look: kelvinLook(0.1, 1.5, (U) => { U.godray.value = 1.3; U.backWash.value.setRGB(0.34, 0.31, 0.24); U.halo.value = 0.35; U.backPool.value.setRGB(0.2, 0.17, 0.11); U.backAt.value.set(-3.5, 6.8, 0); U.backReach.value.set(5, 2.2, 0); }),
   rig: { lamps: [
-    { x: 12, z: -4.5, power: 3.0, aim: [0, 1, 1], cone: [9, 27], tint: [1.04, 1, 0.9] }, // the low sun behind the tree
-    { x: -10, z: 1, power: 1.7, aim: [-6.2, 0, 2], cone: [6, 15], tint: [1.04, 1, 0.9] }, // one pool on the open sand
-    { x: 4, z: 6, power: 0.75, aim: [2, 2, 0], cone: [18, 36], tint: [1, 1, 0.96] }] },
+    { x: -3, z: -10, power: 4.2, aim: [-4.5, 2, 1], cone: [10, 26], tint: [1.04, 1, 0.9] }, // the sun, high behind the trees: everything in front of it is a shape with a lit edge
+    { x: 12, z: -6, power: 2.0, aim: [4, 2, 1], cone: [8, 22], tint: [1.04, 1, 0.9] },
+    { x: 4, z: 7, power: 0.5, aim: [0, 1, 1], cone: [20, 40], tint: [1, 1, 0.96] }] }, // barely enough from the front to read the leaves
   plant() {},
   async dry(world) {
     const P = await import('./parts.js'), r = P.rng(12), g = world.ground;
-    const vs = ['ovate', 'broad', 'oak', 'ovate', 'broad', 'oak', 'lance', 'broad'].map((s) => P.deadLeaf(s, r)), mat = P.litterMaterial([0x1f140d, 0x4a3220, 0x7a5a38, 0xa88a58]);
+    const vs = ['ovate', 'broad', 'lance', 'ovate', 'lance', 'ovate', 'lance', 'broad'].map((s) => P.deadLeaf(s, r)), mat = P.litterMaterial([0x2a221a, 0x54463a, 0x7c6a52, 0x9a5c2c]);
     // Drifts gather where roots break the current; a pale river of sand stays open between them.
     const river = (x) => 2.3 + 1.1 * Math.sin(x * 0.33 + 1.2), open = (x, z) => P.ss(0.35, 1.7, Math.abs(z - river(x)) + (P.noise3(x * 0.7, z * 0.7, 3) - 0.5) * 1.3 + P.ss(-2, 7, x) * 1.3);
-    P.fall(world, { count: 1600, variants: vs, material: mat, seed: 21, size: (r) => 0.38 + 0.95 * r() ** 1.7, density: (x, z) => { const d = world.solid(x, g.bed(x, z) + 0.2, z), heap = P.ss(1.7, 0.1, d); return P.cl(open(x, z) * (0.12 + 0.35 * P.ss(0.42, 0.66, P.noise3(x * 0.42, z * 0.5, 9)) + 0.75 * heap) + 0.012); } });
+    P.fall(world, { count: 1600, variants: vs, material: mat, seed: 21, size: (r) => 0.35 + 1.0 * r() ** 1.9 + (r() < 0.04 ? 0.7 : 0), tilt: 0.7, density: (x, z) => { const d = world.solid(x, g.bed(x, z) + 0.2, z), heap = P.ss(1.7, 0.1, d); return P.cl(open(x, z) * (0.12 + 0.35 * P.ss(0.42, 0.66, P.noise3(x * 0.42, z * 0.5, 9)) + 0.75 * heap + 0.55 * P.ss(3.0, 4.1, z)) + 0.05); } });
+    { // Some never lay down: they stand on edge between the others, most of them against wood or the front pane
+      const up = vs.map(() => []), Q = new P.Quaternion(), Q2 = new P.Quaternion(), X = new P.Vector3(1, 0, 0), Y = new P.Vector3(0, 1, 0);
+      for (let i = 0, t = 0; i < 150 && t < 6000; t++) { const x = (r() * 2 - 1) * 11.3, z = r() < 0.4 ? 3.5 + r() * 0.75 : (r() * 2 - 1) * 4, y = g.bed(x, z), d = world.solid(x, y + 0.3, z); if (d < 0.12 || z < 3.4 && d > 0.7) continue; const L = 0.5 + 0.75 * r(); Q.setFromAxisAngle(Y, r() * 6.283).multiply(Q2.setFromAxisAngle(X, (r() < 0.5 ? 1 : -1) * (0.7 + r() * 0.75))); up[(r() * vs.length) | 0].push(new P.Matrix4().compose(new P.Vector3(x, y + L * 0.12, Math.min(z, 4.32 - L * 0.2)), Q, new P.Vector3(L, L, L))); i++; }
+      vs.forEach((v, i) => up[i].length && world.place(world.instances(v, mat, up[i], null, 40 + i), 'wet'));
+    }
+    { // One green note: a living branch that the flood has reached dips in from above, the light behind it
+      const pts = [...Array(15)].map((_, i) => { const t = i / 14; return [-10.6 + t * 5.6, 10.6 - t * 5.9 + Math.sin(t * 9) * 0.1, -0.9 + t * 1.3 + Math.sin(t * 5) * 0.2, 0.085 * (1 - 0.85 * t)]; }), side = [], L = [], leaf = ['ovate', 'ovate', 'ovate'].map((k) => P.deadLeaf(k, r, { curl: 0.35, cup: 0.5 })), ms = leaf.map(() => []), rr = P.rng(5);
+      for (let i = 3; i < 14; i += 1) { const a = pts[i], sgn = i % 2 ? 1 : -1, len = 0.9 + rr() * 1.0, tw = [...Array(6)].map((_, k) => [a[0] + k / 5 * len * (0.55 + 0.2 * sgn), a[1] - k / 5 * len * 0.75 - (k / 5) ** 2 * 0.25, a[2] + sgn * k / 5 * len * 0.55, 0.022 * (1 - k / 7)]); side.push(tw); L.push(...tw.slice(1).map((p, k) => [p, k])); }
+      for (const [p, k] of L) for (const sg of [1, -1]) { if (rr() < 0.18) continue; const z = 0.5 + rr() * 0.35, e = new P.Quaternion().setFromAxisAngle(new P.Vector3(0, 1, 0), sg * (0.5 + rr() * 0.8) + (rr() - 0.5)).multiply(new P.Quaternion().setFromAxisAngle(new P.Vector3(0, 0, 1), -0.35 - rr() * 0.6)), o = new P.Vector3(0.44 * z, 0, 0).applyQuaternion(e); ms[(rr() * 3) | 0].push(new P.Matrix4().compose(new P.Vector3(p[0] + o.x, p[1] + o.y, p[2] + o.z), e, new P.Vector3(z, z, z * 0.9))); }
+      const stalk = P.merge([P.tube(pts, 8, () => P.hex(0x3a2c20)), ...side.map((t) => P.tube(t, 5, () => P.hex(0x4a3a24)))]);
+      world.place(world.instances(stalk, P.painted('branch', { rough: 0.7, spec: 0.3 }), [new P.Matrix4()], null, 3), 'both');
+      const alive = P.litterMaterial([0x2f4a18, 0x446424, 0x5c7a30, 0x6f7a34], 'living leaves'); leaf.forEach((v, i) => ms[i].length && world.place(world.instances(v, alive, ms[i], null, 20 + i), 'both'));
+    }
     P.perch(world, { count: 95, seed: 5, variants: vs, material: mat, size: (r) => 0.35 + 0.5 * r(), accept: (p, n) => n.y > 0.72 && p.y < 6.4 && Math.abs(p.z) < 4 });
     { // Air plants above the mark of the high water, where the bark stays dry
       const E = await import('../plants/em_plants.js'), { plantMaterial } = await import('../plants/em_mat.js'), r = P.rng(77), dryBark = (p, n) => p.y > 9.7 && n.y > 0.05 && p.x < 9.5;
@@ -45,6 +62,10 @@ export default base({
     world.place(world.instances(cone, P.painted('cones', { rough: 0.7, spec: 0.2 }), at, null, 9), 'wet');
   },
   twigs({ twig, from, out, r, ground, Vector3 }) {
+    // Fine wood hangs into the upper half from both sides
+    const keepIn = (v) => { v.x = Math.max(-11.6, Math.min(11.6, v.x)); v.z = Math.max(-4.25, Math.min(4.25, v.z)); };
+    for (let i = 0; i < 16; i++) { const k = i % 2 ? 1 : -1, x = k * (11.2 - 5.5 * r()), z = -3.6 + r() * 5.4; twig(new Vector3(x, 7.6 + r() * 1.6, z), new Vector3(-k * (0.5 + r() * 0.5), -0.75 - r() * 0.4, (r() - 0.5) * 0.7), 2.6 + r() * 2.8, 0.03 + 0.05 * r(), { depth: 2, fork: 0.42, kink: 0.24, flare: 0, stay: keepIn }); }
+
     for (let i = 0, t = 0; i < 34 && t < 400; t++) { const x = (r() * 2 - 1) * 10, z = (r() * 2 - 1) * 3.8, a = r() * 6.28, R = 0.035 + 0.09 * r() ** 2; twig(new Vector3(x, ground.bed(x, z) + R, z), new Vector3(Math.cos(a), 0, Math.sin(a) * 0.6), 1.4 + r() * 3.4, R, { depth: 2, fork: 0.35, kink: 0.2, flare: 0, stay: (v) => { v.x = Math.max(-11.6, Math.min(11.6, v.x)); v.z = Math.max(-4.25, Math.min(4.25, v.z)); v.y = Math.max(ground.bed(v.x, v.z) + R * 0.6, Math.min(v.y, ground.bed(v.x, v.z) + 0.55)); } }); i++; } for (const id of Object.keys(out)) if (id !== 'C1') for (let i = 0; i < 4; i++) { const [p, d, R] = from(id, 0.25 + 0.65 * r(), 0.8); d.y -= 0.5; twig(p, d, 0.8 + r() * 1.8, Math.min(R * 0.5, 0.07), { depth: 2, fork: 0.3, kink: 0.34, lift: -0.8, stay: (v) => { v.x = Math.max(-11.7, Math.min(11.7, v.x)); v.z = Math.max(-4.3, Math.min(4.3, v.z)); v.y = Math.max(0.5, v.y); } }); } },
   // The Rio Negro cast: cardinals in the light, pencilfish hanging nose up at the roots, a pair of checkerboard cichlids, Adolfo's corys in the leaves. No snails: this water would eat their shells.
   shoals: 3, amano: 9, cherry: 0, snails: 0,

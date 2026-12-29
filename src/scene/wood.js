@@ -188,7 +188,7 @@ function woodMaterial(renderer, feet) {
   const N = normalize(normalWorldGeometry), Tn = normalize(t.xyz.sub(N.mul(dot(t.xyz, N)))), Un = cross(Tn, N);
   const px = max(length(dFdx(positionWorld)), length(dFdy(positionWorld))), stout = smoothstep(0.03, 0.45, t.w).toVar(); // twigs carry little relief
   const kB = SC.bark ?? 1, aF = a.xy.mul(vec2(kB, 1)).toVar(), gx = dFdx(aF).toVar(), gy = dFdy(aF).toVar(), eN = dot(toEye, N).toVar(), eF = toEye.sub(N.mul(eN)), eT = vec2(dot(eF, attribute('aU', 'vec4').xyz), dot(eF, Tn).div(2.1)).mul(vec2(kB, 1)); // smooth across triangles, or the grain would break at every edge
-  const hit = march(aF, vec3(eT, eN.max(0)), stout.mul(FURROW / kB ** 0.5), mix(float(8), 18, smoothstep(0.005, 0.0015, px)), smoothstep(0.011, 0.004, px).mul(stout).mul(path.mirrorOn.oneMinus()), (p) => bark.a.sample(p).grad(gx, gy).w, 0.34).toVar();
+  const hit = march(aF, vec3(eT, eN.max(0)), stout.mul(FURROW / kB ** 0.5 * (1 - (SC.soft ?? 0) * 0.7)), mix(float(8), 18, smoothstep(0.005, 0.0015, px)), smoothstep(0.011, 0.004, px).mul(stout).mul(path.mirrorOn.oneMinus()), (p) => bark.a.sample(p).grad(gx, gy).w, 0.34).toVar();
   const P = aF.add(hit.xy).toVar(), k2 = vec2(3, 2);
   const s1 = bark.a.sample(P).grad(gx, gy).toVar(), n1 = bark.b.sample(P).grad(gx, gy).toVar(), s2 = bark.a.sample(P.mul(k2).add(0.4)).grad(gx.mul(k2), gy.mul(k2)).toVar(), n2 = bark.b.sample(P.mul(k2).add(0.4)).grad(gx.mul(k2), gy.mul(k2)).toVar();
   // Slow, isotropic patches for stains and films, and a fuzz-sized texture, borrowed from the stone tiles.
@@ -206,7 +206,7 @@ function woodMaterial(renderer, feet) {
   const lichen = s1.y.mul(smoothstep(0.54, 0.64, blot.x.add(blot2.x.sub(0.5).mul(0.8)))).mul(dry).mul(damp.oneMinus()).mul(smoothstep(-0.5, 0.1, up)).toVar();
   const cover = max(algae.mul(0.7), max(moss.mul(dry).mul(0.7), smoothstep(0.1, 0.5, lichen))).toVar();
   const keep = cover.oneMinus();
-  const nT = n1.xy.sub(0.5).mul(2).mul(stout.mul(0.8).add(0.2)).add(n2.xy.sub(0.5).mul(0.9)).mul(keep.mul(0.6).add(0.4));
+  const nT = n1.xy.sub(0.5).mul(2 * (1 - (SC.soft ?? 0) * 0.6)).mul(stout.mul(0.8).add(0.2)).add(n2.xy.sub(0.5).mul(0.9)).mul(keep.mul(0.6).add(0.4));
   const fz = fuzz.yx.sub(0.5).mul(cover).mul(1.6);
   const normal = normalize(N.add(Un.mul(nT.x.sub(fz.x))).add(Tn.mul(nT.y.sub(fz.y))));
 
@@ -228,7 +228,8 @@ function woodMaterial(renderer, feet) {
   c = mix(c, c.mul(1.6), smoothstep(0.3, 1.4, cav).mul(0.6));
   c = mix(c, mix(color(0x6b5236), color(0x9a855f), h).mul(mix(0.5, 1, dry)), torn.mul(smoothstep(-0.6, 0.3, cav)).mul(0.5));
   // Furrows are dark in the colour as well, or the shaded side of a trunk would show no bark at all.
-  c = c.mul(open.mul(1.05).add(0.1)).mul(crack.mul(-0.8).mul(keep.mul(0.6).add(0.4)).add(1));
+  const furrow = open.mul(1.05).add(0.1).mul(crack.mul(-0.8).mul(keep.mul(0.6).add(0.4)).add(1));
+  c = c.mul(SC.soft ? mix(furrow, float(0.8), SC.soft) : furrow); // soft: a smooth-barked tree, blotched instead of furrowed
   // Submerged: silt in the lows, short green-brown algae fuzz on top, pale biofilm in thin patches.
   c = mix(c, color(0x453a29).mul(0.65), smoothstep(0.3, 0.9, up).mul(smoothstep(0.72, 0.45, h)).mul(wet).mul(0.55));
   c = mix(c, mix(color(0x181b0e), color(0x454a24), smoothstep(0.35, 0.85, fuzz.x)), algae.mul(0.7));

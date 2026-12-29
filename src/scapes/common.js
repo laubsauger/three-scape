@@ -39,3 +39,14 @@ export function trunk(id, x, z, r, { bed = 8, top = 150, lean = [0, 0], n = 5, s
   }
   return out;
 }
+/** Swamp tree: a slim post that breaks up above the ground into many separate roots, which arch out, fork and dive into the mud. on: height where the post ends. */
+export function stilt(id, x, z, r, { bed = 8, on = 24, top = 165, lean = [0, 0], n = 9, spread = 3.4, seed = 1, bend = 3 } = {}) {
+  const q = rng(seed * 131 + 7), out = [], at = (y) => { const t = (y - bed) / 100; return [x + lean[0] * t * 100 + Math.sin(t * 3.4 + seed * 1.7) * bend, y, z + lean[1] * t * 100 + Math.cos(t * 2.6 + seed) * bend * 0.5]; }, lim = (v, m) => Math.max(-m, Math.min(m, v));
+  out.push({ id, pts: [on - r * 0.8, on + r, on + 24, on + 52, on + 84, top].map((y, i) => [...at(y), r * [0.72, 1.05, 0.98, 0.9, 0.84, 0.76][i]]), gnarl: 0.8, wander: 0.45 });
+  for (let i = 0; i < n; i++) {
+    const a = (i / n) * 6.283 + (q() - 0.5) * 0.7, c = Math.cos(a), s = Math.sin(a), l = r * spread * (0.6 + q() * 0.75) + 4, h = on + r * (0.2 + q() * 1.9), p = at(h), w = r * (0.2 + 0.14 * q()), kx = (q() - 0.5) * l * 0.35, kz = (q() - 0.5) * l * 0.35, e = [lim(x + c * l, 117), bed - 5, lim(z + s * l, 43)], m = [lim(p[0] + c * (r + l * 0.42) + kx, 117), bed + (h - bed) * 0.62, lim(p[2] + s * (r + l * 0.42) + kz, 43)];
+    out.push({ id: `${id}r${i}`, gnarl: 0.7, pts: [[p[0] + c * r * 0.45, h + r * 0.5, p[2] + s * r * 0.45, w * 1.1], [p[0] + c * r * 1.15, h - r * 0.05, p[2] + s * r * 1.15, w], [...m, w * 0.82], [lim((m[0] + e[0] * 2) / 3, 117), bed + (h - bed) * 0.16, lim((m[2] + e[2] * 2) / 3, 43), w * 0.66], [...e, w * 0.5]] });
+    if (q() < 0.55) { const b = a + (q() < 0.5 ? 1 : -1) * (0.4 + q() * 0.5), l2 = l * (0.8 + q() * 0.4); out.push({ id: `${id}f${i}`, gnarl: 0.6, pts: [[...m, w * 0.55], [lim(m[0] + Math.cos(b) * l2 * 0.35, 117), bed + (h - bed) * 0.34, lim(m[2] + Math.sin(b) * l2 * 0.35, 43), w * 0.45], [lim(m[0] + Math.cos(b) * l2 * 0.62, 117), bed - 4, lim(m[2] + Math.sin(b) * l2 * 0.62, 43), w * 0.3]] }); }
+  }
+  return out;
+}

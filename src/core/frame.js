@@ -173,10 +173,10 @@ export function createFrame({ renderer, scene, camera, tier, water, lights, cull
     const glowTint = U.keyColor.mul(0.35).add(U.skyColor.mul(1.5)).add(U.winColor.mul(0.2)).toVar();
     const bg = mix(vec3(luminance(glowTint)), glowTint, 0.6).mul(vec3(0.0030, 0.0028, 0.0026)).mul(halo.mul(0.55).add(exp(off.mul(-4.2)).mul(away).mul(1.3))).toVar();
     const tB = float(-HALF.z - 0.3).sub(uCam.z).div(ray.z.min(-1e-4)), hB = uCam.add(ray.mul(tB)).toVar(), dB = hB.sub(U.backAt).div(U.backReach.add(vec3(0, 0, 1))).xy.toVar();
-    const back = U.backPool.mul(exp(dB.dot(dB).negate())).mul(smoothstep(HALF.x + 0.2, HALF.x - 4, hB.x.abs())).add(U.backWash.mul(smoothstep(-0.5, WATER_Y, hB.y).pow(1.6).mul(0.93).add(0.07)).mul(smoothstep(HALF.x + 0.3, HALF.x - 3, hB.x.abs()).mul(0.4).add(0.6)).mul(step(hB.y, WATER_Y + 0.7)).mul(step(hB.x.abs(), HALF.x)));
-    bg.addAssign(back.mul(step(ray.z, 0)));
+    const back = U.backPool.mul(exp(dB.dot(dB).negate())).mul(smoothstep(HALF.x + 0.2, HALF.x - 4, hB.x.abs())).add(U.backWash.mul(transmit(float(WATER_Y).sub(hB.y).max(0))).mul(smoothstep(-0.5, WATER_Y, hB.y).pow(1.6).mul(0.93).add(0.07)).mul(smoothstep(HALF.x + 0.3, HALF.x - 3, hB.x.abs()).mul(0.4).add(0.6)).mul(step(hB.y, WATER_Y + 0.7)).mul(step(hB.x.abs(), HALF.x)));
     // What shines behind the tank crosses its water too. The back pane already dims it, so here it only takes on the colour.
-    const wet = waterEntry(uCam, ray).toVar(), dye = transmit(wet.w.sub(max(wet.x, max(wet.y, wet.z)).max(0)).max(0)).toVar();
+    const wet = waterEntry(uCam, ray).toVar(), way = wet.w.sub(max(wet.x, max(wet.y, wet.z)).max(0)).toVar(), dye = transmit(select(way.greaterThan(0), way.max(HALF.z * 2), 0)).toVar(); // bent at the front pane, a line of sight never leaves early through a side
+    bg.addAssign(back.mul(step(ray.z, 0)).mul(step(0, way)));
     bg.mulAssign(dye.div(dot(dye, vec3(0.3, 0.55, 0.15))));
     return vec4(c.rgb.mul(k).add(blurVol()).add(bg.mul(step(0.99999, tDepth.sample(screenUV).level(0).x))), 1);
   })(), { depthWrite: true, depthTest: true });
