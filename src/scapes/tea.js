@@ -69,8 +69,8 @@ export default base({
     for (let i = 0, t = 0; i < 34 && t < 400; t++) { const x = (r() * 2 - 1) * 10, z = (r() * 2 - 1) * 3.8, a = r() * 6.28, R = 0.035 + 0.09 * r() ** 2; twig(new Vector3(x, ground.bed(x, z) + R, z), new Vector3(Math.cos(a), 0, Math.sin(a) * 0.6), 1.4 + r() * 3.4, R, { depth: 2, fork: 0.35, kink: 0.2, flare: 0, stay: (v) => { v.x = Math.max(-11.6, Math.min(11.6, v.x)); v.z = Math.max(-4.25, Math.min(4.25, v.z)); v.y = Math.max(ground.bed(v.x, v.z) + R * 0.6, Math.min(v.y, ground.bed(v.x, v.z) + 0.55)); } }); i++; } for (const id of Object.keys(out)) if (id !== 'C1') for (let i = 0; i < 4; i++) { const [p, d, R] = from(id, 0.25 + 0.65 * r(), 0.8); d.y -= 0.5; twig(p, d, 0.8 + r() * 1.8, Math.min(R * 0.5, 0.07), { depth: 2, fork: 0.3, kink: 0.34, lift: -0.8, stay: (v) => { v.x = Math.max(-11.7, Math.min(11.7, v.x)); v.z = Math.max(-4.3, Math.min(4.3, v.z)); v.y = Math.max(0.5, v.y); } }); } },
   // The Rio Negro cast: cardinals in the light, pencilfish hanging nose up at the roots, a pair of checkerboard cichlids, Adolfo's corys in the leaves. No snails: this water would eat their shells.
   shoals: 3, amano: 9, cherry: 0, snails: 0,
-  shoalAt: [[-7, 2.4, 2.6], [-3, 2, 3], [4, 2.2, 2.8], [-6, 5.6, 1], [3, 5.6, 1.5]],
-  bands: { rummynose: [4.9, 6.1] },
+  shoalAt: [[-6.2, 3.8, 2.8], [-1.6, 4.1, 3], [6.8, 3.5, 3.2], [-6, 5.6, 1], [3, 5.6, 1.5]],
+  bands: { cardinal: [2.5, 5.2], rummynose: [4.9, 6.1] }, // in the open gold over the leaves, where a dark back and a red flank show
   spots: { archFloor: [-28, 5, 26], cave: [40, 10, 8], knot: [0, 40, 0], sun: [0, 20, 10], pool: [-62, 20, 20], roots: [-30, 40, 0] },
   places: [['the open sand', -6.2, 3.2], ['the left corner', -10, 2.6], ['the leaf drift', 1, 2.8], ['the roots', 4.6, 3.4], ['the back', -6, -2.4], ['the right front', 9.4, 3.4]],
   fish(F, MOTION, BODY, NAMES) {
