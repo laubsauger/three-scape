@@ -1,7 +1,7 @@
 import { WebGPURenderer, Scene, PerspectiveCamera, PCFShadowMap, NoToneMapping, LinearSRGBColorSpace, HalfFloatType } from 'three/webgpu';
 import { pmremTexture } from 'three/tsl';
 import { TIERS, LAYER } from './config.js';
-import { U } from './core/env.js';
+import { U, setWater } from './core/env.js';
 import { createWater } from './core/water.js';
 import { createGlass } from './core/glass.js';
 import { compileInBackground } from './core/pipelines.js';
@@ -56,7 +56,7 @@ const scene = new Scene();
 const camera = new PerspectiveCamera(27, 1, 0.12, 260);
 const lights = createLights(renderer, tier);
 scene.add(lights.group);
-layout.look?.(U, lights); lights.setHour(Number(q.get('hour') ?? layout.hour ?? 13));
+setWater(layout.chemistry); layout.look?.(U, lights); lights.setHour(Number(q.get('hour') ?? layout.hour ?? 13));
 const env = (dir, rough) => pmremTexture(lights.env, dir, rough);
 scene.environment = lights.env;
 scene.environmentIntensity = 0.35;

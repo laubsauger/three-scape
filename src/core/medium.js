@@ -79,11 +79,11 @@ export const ambientAt = Fn(([p, n]) => {
 }).setLayout({ name: 'ambientAt', type: 'vec3', inputs: [{ name: 'p', type: 'vec3' }, { name: 'n', type: 'vec3' }] });
 
 /** Light scattered towards the eye along a stretch of water that ends at p, without the shafts (those come from the volumetric pass).
- *  It gathers with the way, green and blue sooner than red, so far things turn paler and cooler. */
+ *  It gathers with the way and takes the colour of the tank's own water, so far things turn paler in clear water and darker and redder in brown water. */
 export const inscatter = Fn(([p, len]) => {
   const d = depthBelow(p);
   const src = mix(U.fogColor, vec3(0.28), 0.25).mul(U.skyColor.add(U.keyColor.mul(0.1))).mul(transmit(d.mul(0.8)));
-  return src.mul(vec3(1).sub(exp(vec3(0.0022, 0.0032, 0.0036).mul(len).negate())));
+  return src.mul(U.veil).mul(vec3(1).sub(transmit(len))).div(extinction); // haze far off has itself crossed the water in front of it
 }).setLayout({ name: 'inscatter', type: 'vec3', inputs: [{ name: 'p', type: 'vec3' }, { name: 'len', type: 'float' }] });
 /** What a mirror shows where nothing stands in it: the water up to the next wall, along R from the point p that lies `len` from the eye. w: that way. */
 export const openWater = Fn(([p, R, len]) => {
