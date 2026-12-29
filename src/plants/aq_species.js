@@ -156,7 +156,7 @@ export function makeHairgrass(seed, H, count, spread) {
 }
 
 // ---------------------------------------------------------------- rosettes
-export function makeCrypt(seed, { n = 13, L = 0.85, W = 0.2, lift = 0.95, ny = 18 } = {}) {
+export function makeCrypt(seed, { n = 13, L = 0.85, W = 0.2, lift = 0.95, ny = 18, shape = SHAPE.lance(0.45, 0.95) } = {}) {
   const f = new Foliage(), r = rng(seed);
   for (let i = 0; i < n; i++) {
     const y = i / (n - 1), yaw = i * GA + (r() - 0.5) * 0.5, k = lerp(1, 0.55, Math.max(0, y - 0.55) / 0.45) * (0.75 + r() * 0.4);
@@ -167,7 +167,7 @@ export function makeCrypt(seed, { n = 13, L = 0.85, W = 0.2, lift = 0.95, ny = 1
     f.open(base);
     f.tube({ pts: [base, m, e], r0: 0.013, r1: 0.009, flex: [0, fl(m), fl(e)], ao: [0.25, 0.8], age: y, rnd: r() });
     const a = V.cross(d1, [0, 1, 0]), up = V.norm(V.cross(V.norm(a), d1));
-    f.blade({ at: e, dir: d1, up, L: L * k, W: W * k * (0.85 + r() * 0.3), trim: true, shape: SHAPE.lance(0.45, 0.95), round: 0.4, nx: 4, ny, fold: 0.16 + r() * 0.12, camber: r() < 0.3 ? 0.25 : -0.28 - r() * 0.3, curl: lerp(1.35, 0.55, y) * (0.7 + r() * 0.5), curlPow: 1.6,
+    f.blade({ at: e, dir: d1, up, L: L * k, W: W * k * (0.85 + r() * 0.3), trim: true, shape, round: 0.4, nx: 4, ny, fold: 0.16 + r() * 0.12, camber: r() < 0.3 ? 0.25 : -0.28 - r() * 0.3, curl: lerp(1.35, 0.55, y) * (0.7 + r() * 0.5), curlPow: 1.6,
       bend: (r() - 0.5) * 0.6, twist: (r() - 0.5) * 0.9, ruffle: W * 0.1 * k, waves: ny * (0.13 + r() * 0.06), phase: r() * 6.28, walk: true, cord: 0.12, age: clamp(y * 0.95 + (r() - 0.5) * 0.15), rnd: r(), ao: [0.55, 1], flex: [fl(e), fl(e) + 0.05] });
     f.close();
   }
@@ -393,7 +393,7 @@ export const MOTION = {
 export const MAT = {
   pearl: pearlMaterial,
   monteCarlo: () => leafMaterial({ ...MOTION.monteCarlo, name: 'monteCarlo', see: 0.4, old: 0x5b6e2a, mid: 0x5f9034, young: 0x93b852, back: 0x94b272, stem: 0x7f9a45, veinAmount: 0.2, trans: 0.42, damage: 0.03, algae: 0 }),
-  hairgrass: () => leafMaterial({ ...MOTION.hairgrass, name: 'hairgrass', fine: true, wide: 1.2, whip: 0.012, old: 0xa98f55, mid: 0x557f31, young: 0x86ad4e, back: 0x7aa046, veinAmount: 0, trans: 0.45, damage: 0, vary: 0.4, algae: 0, edge: 0 }),
+  hairgrass: (o) => leafMaterial({ ...MOTION.hairgrass, name: 'hairgrass', fine: true, wide: 1.2, whip: 0.012, old: 0xa98f55, mid: 0x557f31, young: 0x86ad4e, back: 0x7aa046, veinAmount: 0, trans: 0.45, damage: 0, vary: 0.4, algae: 0, edge: 0 , ...o }),
   rotala: () => leafMaterial({ ...MOTION.rotala, name: 'rotala', see: 0.8, wide: 1.2, old: 0x4a5a26, mid: 0x55782a, young: 0x729430, back: 0x7d9058, stem: 0x8f8a45, veins: 4, slope: 0.6, veinAmount: 0.3, trans: 0.5, damage: 0.03, depth: 0.85, blister: 0.002, algae: 0.3, edge: 0.12 }),
   coral: () => leafMaterial({ ...MOTION.coral, name: 'coralRotala', see: 0.8, wide: 1.2, old: 0x55682c, mid: 0xb8702f, young: 0xb5301f, back: 0x9c5a58, stem: 0xa0503c, rib: 0xd09a6a, veins: 4, slope: 0.6, veinAmount: 0.35, trans: 0.42, damage: 0.03, depth: 0.82, blister: 0.002, algae: 0.3, edge: 0.12 }),
   pogostemon: () => leafMaterial({ ...MOTION.pogostemon, name: 'pogostemon', see: 0.7, fine: true, old: 0x586a30, mid: 0x6f9c3e, young: 0x9dbb58, back: 0x9dbb70, stem: 0x9aa65a, veinAmount: 0.2, trans: 0.55, damage: 0.02, depth: 0.75, algae: 0, edge: 0.1 }),
@@ -402,6 +402,7 @@ export const MAT = {
   spill: () => leafMaterial({ name: 'spill', old: 0x3b5220, mid: 0x4a7228, young: 0x7a9f42, back: 0x6f9440, stem: 0xa59472, veinAmount: 0.2, trans: 0.3, sway: null, damage: 0.03, algae: 0, edge: 0, depth: 0.75, vary: 0.5 }),
   staurogyne: () => leafMaterial({ ...MOTION.staurogyne, name: 'staurogyne', skin: { lance: [0.8, 0.9], bite: 0.06, burn: 0.08, wavy: 0.4 }, see: 0.5, wide: 1.2, old: 0x47602a, mid: 0x4f8a35, young: 0x8fbc4c, back: 0x8fae6c, stem: 0x7a8a48, veins: 5, veinAmount: 0.25, trans: 0.4, damage: 0.04, depth: 0.82, blister: 0.005 }),
   cryptBrown: () => leafMaterial({ ...MOTION.crypt, name: 'cryptBrown', skin: { lance: [0.45, 0.95], bite: 0.14, burn: 0.16, wavy: 0.8, dust: 0.3 }, see: 0.7, old: 0x5e5230, mid: 0x5c5530, young: 0x747c40, back: 0x6c5743, stem: 0x6b4030, rib: 0x77583c, veins: 6, slope: 0.5, veinAmount: 0.45, blister: 0.005, trans: 0.55, rough: 0.5, damage: 0.02, holes: true, algae: 0.25, broad: true }),
+  cryptDark: (lance = [0.45, 0.95]) => leafMaterial({ ...MOTION.crypt, name: 'cryptDark', skin: { lance, bite: 0.1, burn: 0.12, wavy: 0.8, dust: 0.2 }, see: 0.7, old: 0x3a2826, mid: 0x4a3430, young: 0x6a5a3a, back: 0x6e3c3e, stem: 0x5e302c, rib: 0x7a4a44, veins: 6, slope: 0.5, veinAmount: 0.45, blister: 0.005, trans: 0.5, rough: 0.48, damage: 0.02, algae: 0.2, broad: true }),
   cryptGreen: () => leafMaterial({ ...MOTION.crypt, name: 'cryptGreen', skin: { lance: [0.45, 0.95], bite: 0.14, burn: 0.16, wavy: 0.8, dust: 0.3 }, see: 0.7, old: 0x35401f, mid: 0x47632d, young: 0x728e40, back: 0x838a5c, stem: 0x6f5a38, rib: 0x7c8048, veins: 6, slope: 0.5, veinAmount: 0.45, blister: 0.005, trans: 0.45, rough: 0.5, damage: 0.025, holes: true, algae: 0.3, broad: true }),
   vallisneria: (surf) => leafMaterial({ ...MOTION.vallisneria, name: 'vallisneria', see: 0.5, old: 0x6a5a2c, mid: 0x4e7f33, young: 0x86b350, back: 0x79a548, parallel: 2.5, veinAmount: 0.3, trans: 0.68, rough: 0.45, ceiling: WATER_Y - 0.035, damage: 0.06, blister: 0.0015, leafVary: 0.75, vary: 0.5, holes: true, whip: 0.05, surf: surf, depth: 0.55, algae: 0.35 }),
   anubias: () => leafMaterial({ ...MOTION.anubias, name: 'anubias', skin: { lance: [0.55, 0.85], bite: 0.14, burn: 0.07, wavy: 0.3, dust: 0.75 }, old: 0x1c3d18, mid: 0x234f1f, young: 0x6fa544, back: 0x4d7a38, stem: 0x5f7a3a, rib: 0x5f8a42, veins: 7, slope: 0.45, veinAmount: 0.4, blister: 0.003, trans: 0.4, rough: 0.34, gloss: 0.15, damage: 0.012, holes: true, algae: 0.5, broad: true }),

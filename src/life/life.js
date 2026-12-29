@@ -191,6 +191,7 @@ export function buildLife(world) {
     rig.begin(); if (!POSED) step(dt); else M.clock = U.time.value; if (world.touch) touch(c); write(); rig.end(camera); cpu += (performance.now() - t0 - cpu) * 0.03;
   });
 
+  const moveLeaves = world.litter?.loose.length ? world.litter.start(M) : null; if (moveLeaves) world.onUpdate((dt) => { if (!paused && !POSED && dt > 0) moveLeaves(clamp(dt, 0, 0.04)); });
   let shown = null, shownT = -99;
   const life = world.life = {
     agents, M, sim, step, rig, max: MAX,

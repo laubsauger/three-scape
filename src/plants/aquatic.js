@@ -4,7 +4,7 @@ import { HALF, LAYER, TANK, WATER_Y } from '../config.js';
 import { VOL } from '../core/medium.js';
 import { U } from '../core/env.js';
 import { rng, fbm3 } from '../core/noise.js';
-import { giveOf, packRoom, perchAt, placeMatrix, turner, V } from './leaf.js';
+import { giveOf, packRoom, perchAt, placeMatrix, turner, SHAPE, V } from './leaf.js';
 import { pressedAt, roomOf } from './pane.js';
 import { cushionField, onCoat } from './em_moss.js';
 import * as S from './aq_species.js';
@@ -463,7 +463,7 @@ export function buildAquatic(world) {
     }
     plant(name, vs, mat, items, { shadow: (i) => i % per !== per - 1, shortAt: HS.at(-1) > 2.1 ? 0.0021 : 0.0019, mirror: (i) => !/mist|staurogyne|rearBush/.test(name) && i % per === 0, pearl: opts.pearl, motion: S.MOTION.rotala, hard: true });
   };
-  if (P2) P2({ sow, stems, plant, many, seeds, drift, step, clamp, ground, world, S, placeMatrix, free, WATER_Y, HALF, box, rng, fbm3, V, inner: (make, o = {}) => (s, h, strip) => make(s, h, strip ? { ...o, strip, shoots: 0.5 } : o) });
+  if (P2) P2({ SHAPE, sow, stems, plant, many, seeds, drift, step, clamp, ground, world, S, placeMatrix, free, WATER_Y, HALF, box, rng, fbm3, V, inner: (make, o = {}) => (s, h, strip) => make(s, h, strip ? { ...o, strip, shoots: 0.5 } : o) });
   else {
   // Canopy of the thicket: low towards the open middle and the front, nearly at the surface at the right rear.
   const canopy = (x, z) => {
@@ -652,7 +652,9 @@ export function buildAquatic(world) {
       for (const q of from) {
         if (n >= count) break;
         if (!up(q) || spots.some((c) => c.p.distanceTo(q.p) < gap)) continue;
-        const R = R0 * (0.6 + r() * 0.7), H = thick * (0.6 + r() * 0.6), near = from.filter((k) => k.id === q.id && k.p.distanceTo(q.p) < R * 3 && k.n.dot(q.n) > 0.2), A = V.perp(q.n.toArray()), B = V.cross(q.n.toArray(), A);
+        const high = E.mossFoot && wood.includes(q.id) ? clamp((q.p.y - E.mossFoot) / 4) : 0; // mossFoot: thick at the foot of a trunk, further up only a thin, broken fur
+        if (high && r() < high * 1.2) continue;
+        const R = R0 * (0.6 + r() * 0.7) * (1 - high * 0.45), H = thick * (0.6 + r() * 0.6) * (1 - high * 0.65), near = from.filter((k) => k.id === q.id && k.p.distanceTo(q.p) < R * 3 && k.n.dot(q.n) > 0.2), A = V.perp(q.n.toArray()), B = V.cross(q.n.toArray(), A);
         // Along the grain the surface turns least.
         let ax = A, least = 1e9; for (let i = 0; i < 8; i++) { const t = V.add(A.map((c) => c * Math.cos(i * 0.3927)), B, Math.sin(i * 0.3927)), e = near.reduce((s, k) => s + (k.n.x * t[0] + k.n.y * t[1] + k.n.z * t[2]) ** 2, 0); if (e < least) { least = e; ax = t; } }
         spots.push({ p: q.p, n: q.n, id: q.id, R, H, ax, k: 1.35 }); n++;
@@ -763,7 +765,7 @@ export function buildAquatic(world) {
   {
     const r = rng(18), items = [], f = [];
     for (let i = 0; i < 900 && items.length + f.length < (layout.floaters ?? 46); i++) {
-      const x = P2 ? (r() * 2 - 1) * 11.6 : 7.6 + r() * 4.2, z = P2 ? (r() * 2 - 1) * 4.2 : -4.2 + r() * 3.9, frog = r() < 0.3, rad = frog ? 0.62 : 0.3;
+      const x = P2 ? (r() * 2 - 1) * 11.6 : 7.6 + r() * 4.2, z = P2 ? (r() * 2 - 1) * 4.2 : -4.2 + r() * 3.9, frog = r() < (layout.frogbit ?? 0.3), rad = frog ? 0.62 : 0.3;
       if (Z.floaters(x, z) < 0.1 || drift(x, z, 1.4) < -0.12 || !ground.inside(x, z, rad * 0.75) || world.solid(x, WATER_Y, z) < rad * 0.6) continue;
       if ([...items, ...f].some((q) => Math.hypot(q.x - x, q.z - z) < (q.rad + rad) * 0.62)) continue;
       (frog ? f : items).push({ x, z, rad, m: placeMatrix([x, WATER_Y + 0.006, z], [(r() - 0.5) * 0.06, 1, (r() - 0.5) * 0.06], r() * 6.28, 0.8 + r() * 0.4), v: Math.floor(r() * 3), s: seeds(r) });

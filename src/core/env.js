@@ -30,7 +30,7 @@ export const U = {
   mist: uniform(0.0002), // light caught by the humid air under the lamps
   caustic: uniform(1.8),
   // A light behind the tank: a soft pool (rgb, centre, reach) and an even wash behind the water, brighter towards the surface.
-  backPool: uniform(new Color(0, 0, 0)), backAt: uniform(new Vector3(0, 5, 0)), backReach: uniform(new Vector3(8, 5, 0)), backWash: uniform(new Color(0, 0, 0)),
+  backPool: uniform(new Color(0, 0, 0)), backAt: uniform(new Vector3(0, 5, 0)), backReach: uniform(new Vector3(8, 5, 0)), backWash: uniform(new Color(0, 0, 0)), backSky: uniform(0), /* 1: the glow is a sky and stands over the water too */
   halo: uniform(1), // soft glow in the void behind the tank
   flow: uniform(1), // global current strength
   viewProj: uniform(new Matrix4()),

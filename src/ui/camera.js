@@ -89,7 +89,7 @@ export function createRig({ camera, canvas, world, layout, frame, veil }) {
     return s.t.clone().add(new Vector3(o.x * Math.cos(a) + o.z * Math.sin(a), o.y, -o.x * Math.sin(a) + o.z * Math.cos(a)).multiplyScalar(dolly));
   };
   // How the piece begins: low from the right corner, along the trunk. This view stays, and only breathes a little nearer.
-  const home = load('home'), OPENING = { name: 'home', a: home.p, b: new Vector3(12.9, 3.35, 25.9), ta: home.t, tb: new Vector3(-1.4, 5.1, 0), mm: home.mm, dur: 90 };
+  const home = load('home'), OPENING = { name: 'home', a: home.p, b: layout.openFloor ? home.p.clone().lerp(home.t, 0.055) : new Vector3(12.9, 3.35, 25.9), ta: home.t, tb: layout.openFloor ? home.t.clone() : new Vector3(-1.4, 5.1, 0), mm: home.mm, dur: 90 };
   // What the tour shows after that, and how often: mostly the calm views from the front and three quarters. The surface is a rare guest.
   // turn: degrees round the spot looked at, dur: seconds.
   const TOUR = {

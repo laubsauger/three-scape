@@ -16,8 +16,9 @@ export function createNav(world) {
     const u = clamp((x + HALF.x) * B, 0, BX - 1.001), v = clamp((z + HALF.z) * B, 0, BZ - 1.001), i = u | 0, k = v | 0, a = u - i, b = v - k, q = i + BX * k;
     return (f[q] * (1 - a) + f[q + 1] * a) * (1 - b) + (f[q + BX] * (1 - a) + f[q + BX + 1] * a) * b;
   };
+  const deep = world.litter?.deep; if (deep) for (let k = 0; k < BZ; k++) for (let i = 0; i < BX; i++) bed[i + BX * k] = Math.max(bed[i + BX * k], deep(i / B - HALF.x, k / B - HALF.z)); // still leaves are ground, see litter.js
   const bedAt = plane(bed), sandAt = plane(sand);
-  const live = (x, z) => (world.sand?.surface && sandAt(x, z) < 0.3 ? world.sand.surface(x, z) : bedAt(x, z)); // the sand moves once it can be dug
+  const live = (x, z) => (world.sand?.surface && sandAt(x, z) < 0.3 ? Math.max(world.sand.surface(x, z), deep ? deep(x, z) : -9) : bedAt(x, z)); // the sand moves once it can be dug
   const bedTop = (x, z) => live(x, z) + clamp(0.006 + sandAt(x, z) * 0.2, 0.006, 0.03); // on top of the grains
 
   // Real hardscape surface, sampled; it corrects the coarse solid model wherever the sculpted meshes differ from it.

@@ -96,7 +96,7 @@ scene.add(createGlass({ env, fresnel: water.fresnel, mirrorTex: water.uni.mirror
 
 frame.ui.headroom.value = hdr ? 1 : 0;
 const rig = createRig({ camera, canvas, world, layout, frame, veil: (on) => veil.classList.toggle('on', on) });
-createTanks();
+createTanks(sound);
 const ui = createUI({ rig, world, lights, camera, canvas, sound, tierName, auto: !chosen, frame });
 let manual = shotMode, scale = 1, ratio = 0;
 function setView(name) { rig.view(name, true); rig.update(0); }

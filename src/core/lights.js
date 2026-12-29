@@ -55,7 +55,7 @@ export function createLights(renderer, tier) {
     l.position.copy(p); l.target.position.set(...(LAMPS.aim?.[i] ?? [p.x * 0.96, 0, p.z]));
     l.castShadow = true;
     l.shadow.mapSize.set(tier.shadow, tier.shadow);
-    Object.assign(l.shadow.camera, { near: LAMPS.aim ? 0.6 : 4.6, far: LAMPS.aim ? 30 : 21 });
+    Object.assign(l.shadow.camera, { near: LAMPS.aim ? 0.6 : 4.6, far: LAMPS.aim ? 46 : 21 });
     l.shadow.camera.layers.set(LAYER.SHADOW);
     l.shadow.bias = -0.0002; l.shadow.normalBias = 0.012; l.shadow.radius = 1.7;
     l.shadow.filterNode = softEdge;

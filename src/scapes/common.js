@@ -8,6 +8,12 @@ const views = (w) => ({
   split: { p: [66, w + 0.4, 36], t: [-20, w - 1, -8], mm: 20, f: 95 }, high: { p: [190, w + 105, 235], t: [-5, w * 0.6, 0], mm: 40, f: 330 },
   macro: { p: [30, w * 0.3, 118], t: [8, w * 0.22, 14], mm: 70, f: 106 }, left: { p: [-150, w * 0.9, 260], t: [-25, w * 0.65, 0], mm: 50, f: 290 },
 });
+/** Trunks that leave the picture go on far above the tank and fade into the dark (wood.js), so that nobody who steps back sees sawn-off tops. */
+const onUp = (w) => {
+  const [a, b] = w.pts.slice(-2); if (b[1] < 150) return [];
+  const k = Math.min(0.25, Math.hypot(b[0] - a[0], b[2] - a[2]) / (b[1] - a[1])) / Math.max(1e-6, Math.hypot(b[0] - a[0], b[2] - a[2])), on = (h, r) => [b[0] + (b[0] - a[0]) * k * h, b[1] + h, b[2] + (b[2] - a[2]) * k * h, b[3] * r];
+  return [{ id: `${w.id}^`, solo: true, coarse: true, gnarl: 0.4, wander: 0, pts: [on(-20, 0.94), on(20, 0.94), on(110, 0.9), on(240, 0.8)] }];
+};
 export const base = (o) => ({
   openFloor: true, seed: 7,
   land: { poly: far, points: [[900, 900, 60], [910, 910, 60]] }, path: [[900, 900, 1], [901, 901, 1]], clearing: [[900, 900, 1], [901, 901, 1]],
@@ -15,6 +21,7 @@ export const base = (o) => ({
   spots: { archFloor: [0, 10, 0], cave: [30, 10, 0], knot: [0, 40, 0] },
   ...o, zones: { ...zones, ...(o.zones || {}) },
   views: { ...views((o.water ?? 6.6) * 10), ...(o.views || {}) },
+  ...(o.tall ? { wood: [...o.wood.map((w) => (w.pts.at(-1)[1] < 150 ? w : { ...w, tip: 'open' })), ...o.wood.flatMap(onUp)] } : {}),
 });
 export { rng };
 /** The light of a tank: its own warmth and level, on which the sliders of the visitor go on top, and glows that go out with the lamps. */
@@ -22,7 +29,7 @@ export const kelvinLook = (warmth, level, f) => (U, lights) => {
   f(U);
   const P = (k) => Object.getOwnPropertyDescriptor(lights, k), w = P('warmth'), l = P('level'), glow = [U.backPool, U.backWash].map((u) => [u.value, u.value.clone()]), setHour = lights.setHour;
   let own = 0, factor = 1;
-  lights.setHour = function (h) { setHour.call(lights, h); const d = Math.max(0.05, lights.daylight) * factor; for (const [c, full] of glow) c.copy(full).multiplyScalar(d); };
+  lights.setHour = function (h) { setHour.call(lights, h); const d = Math.max(0.03, lights.daylight) * factor; for (const [c, full] of glow) c.copy(full).multiplyScalar(d); };
   Object.defineProperty(lights, 'warmth', { get: () => own, set(v) { own = v; w.set.call(lights, Math.max(-1.3, Math.min(1.3, v + warmth))); } });
   Object.defineProperty(lights, 'level', { get: () => factor, set(v) { factor = v; l.set.call(lights, v * level); } });
   lights.warmth = 0; lights.level = 1;
@@ -36,6 +43,17 @@ export function trunk(id, x, z, r, { bed = 8, top = 150, lean = [0, 0], n = 5, s
     const a = (i / n) * 6.283 + q() * 0.7 + (front ? 0.4 : 0), l = r * spread * (0.75 + q() * 0.6), c = Math.cos(a), s = Math.sin(a), h = r * (1.5 + q() * 1.6), p = at(bed + h);
     const lim = (v, m) => Math.max(-m, Math.min(m, v));
     out.push({ id: `${id}r${i}`, pts: [[p[0], bed + h + r * 0.6, p[2], r * 0.62], [p[0] + c * r * 0.95, bed + h * 0.55, p[2] + s * r * 0.95, r * 0.46], [lim(x + c * l * 0.6, 117), bed + r * 0.22, lim(z + s * l * 0.6, 43), r * 0.28], [lim(x + c * l, 118), bed - 4, lim(z + s * l, 44), r * 0.1]] });
+  }
+  return out;
+}
+/** Swamp tree: a slim post that breaks up above the ground into many separate roots, which arch out, fork and dive into the mud. on: height where the post ends. */
+export function stilt(id, x, z, r, { bed = 8, on = 24, top = 165, lean = [0, 0], n = 9, spread = 3.4, seed = 1, bend = 3 } = {}) {
+  const q = rng(seed * 131 + 7), out = [], at = (y) => { const t = (y - bed) / 100; return [x + lean[0] * t * 100 + Math.sin(t * 3.4 + seed * 1.7) * bend, y, z + lean[1] * t * 100 + Math.cos(t * 2.6 + seed) * bend * 0.5]; }, lim = (v, m) => Math.max(-m, Math.min(m, v));
+  out.push({ id, pts: [on - r * 0.8, on + r, on + 24, on + 52, on + 84, top].map((y, i) => [...at(y), r * [0.72, 1.05, 0.98, 0.9, 0.84, 0.76][i]]), gnarl: 0.8, wander: 0.45 });
+  for (let i = 0; i < n; i++) {
+    const a = (i / n) * 6.283 + (q() - 0.5) * 0.7, c = Math.cos(a), s = Math.sin(a), l = r * spread * (0.6 + q() * 0.75) + 4, h = on + r * (0.2 + q() * 1.9), p = at(h), w = r * (0.2 + 0.14 * q()), kx = (q() - 0.5) * l * 0.35, kz = (q() - 0.5) * l * 0.35, e = [lim(x + c * l, 117), bed - 5, lim(z + s * l, 43)], m = [lim(p[0] + c * (r + l * 0.42) + kx, 117), bed + (h - bed) * 0.62, lim(p[2] + s * (r + l * 0.42) + kz, 43)];
+    out.push({ id: `${id}r${i}`, gnarl: 0.7, pts: [[p[0] + c * r * 0.45, h + r * 0.5, p[2] + s * r * 0.45, w * 1.1], [p[0] + c * r * 1.15, h - r * 0.05, p[2] + s * r * 1.15, w], [...m, w * 0.82], [lim((m[0] + e[0] * 2) / 3, 117), bed + (h - bed) * 0.16, lim((m[2] + e[2] * 2) / 3, 43), w * 0.66], [...e, w * 0.5]] });
+    if (q() < 0.55) { const b = a + (q() < 0.5 ? 1 : -1) * (0.4 + q() * 0.5), l2 = l * (0.8 + q() * 0.4); out.push({ id: `${id}f${i}`, gnarl: 0.6, pts: [[...m, w * 0.55], [lim(m[0] + Math.cos(b) * l2 * 0.35, 117), bed + (h - bed) * 0.34, lim(m[2] + Math.sin(b) * l2 * 0.35, 43), w * 0.45], [lim(m[0] + Math.cos(b) * l2 * 0.62, 117), bed - 4, lim(m[2] + Math.sin(b) * l2 * 0.62, 43), w * 0.3]] }); }
   }
   return out;
 }

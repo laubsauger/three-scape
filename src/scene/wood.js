@@ -199,7 +199,7 @@ function woodMaterial(renderer, feet) {
   const N = normalize(normalWorldGeometry), Tn = normalize(t.xyz.sub(N.mul(dot(t.xyz, N)))), Un = cross(Tn, N);
   const px = max(length(dFdx(positionWorld)), length(dFdy(positionWorld))), stout = smoothstep(0.03, 0.45, t.w).toVar(); // twigs carry little relief
   const kB = SC.bark ?? 1, aF = a.xy.mul(vec2(kB, 1)).toVar(), gx = dFdx(aF).toVar(), gy = dFdy(aF).toVar(), eN = dot(toEye, N).toVar(), eF = toEye.sub(N.mul(eN)), eT = vec2(dot(eF, attribute('aU', 'vec4').xyz), dot(eF, Tn).div(2.1)).mul(vec2(kB, 1)); // smooth across triangles, or the grain would break at every edge
-  const hit = march(aF, vec3(eT, eN.max(0)), stout.mul(FURROW / kB ** 0.5), mix(float(8), 18, smoothstep(0.005, 0.0015, px)), smoothstep(0.011, 0.004, px).mul(stout).mul(path.mirrorOn.oneMinus()), (p) => bark.a.sample(p).grad(gx, gy).w, 0.34).toVar();
+  const hit = march(aF, vec3(eT, eN.max(0)), stout.mul(FURROW / kB ** 0.5 * (1 - (SC.soft ?? 0) * 0.7)), mix(float(8), 18, smoothstep(0.005, 0.0015, px)), smoothstep(0.011, 0.004, px).mul(stout).mul(path.mirrorOn.oneMinus()), (p) => bark.a.sample(p).grad(gx, gy).w, 0.34).toVar();
   const P = aF.add(hit.xy).toVar(), k2 = vec2(3, 2);
   const s1 = bark.a.sample(P).grad(gx, gy).toVar(), n1 = bark.b.sample(P).grad(gx, gy).toVar(), s2 = bark.a.sample(P.mul(k2).add(0.4)).grad(gx.mul(k2), gy.mul(k2)).toVar(), n2 = bark.b.sample(P.mul(k2).add(0.4)).grad(gx.mul(k2), gy.mul(k2)).toVar();
   // The slope of the fine relief, taken over about a pixel, so it stays crisp from afar and does not sparkle.
@@ -223,7 +223,7 @@ function woodMaterial(renderer, feet) {
   const lichen = s1.y.mul(smoothstep(0.54, 0.64, blot.x.add(blot2.x.sub(0.5).mul(0.8)))).mul(dry).mul(damp.oneMinus()).mul(smoothstep(-0.5, 0.1, up)).toVar();
   const cover = max(algae.mul(0.7), max(moss.mul(dry).mul(0.7), smoothstep(0.1, 0.5, lichen))).toVar();
   const keep = cover.oneMinus();
-  const nT = n1.xy.sub(0.5).mul(2).mul(stout.mul(0.8).add(0.2)).mul(grain.mul(natural.mul(0.25).add(1))).add(n2.xy.sub(0.5).mul(0.9)).mul(keep.mul(0.6).add(0.4));
+  const nT = n1.xy.sub(0.5).mul(2 * (1 - (SC.soft ?? 0) * 0.6)).mul(stout.mul(0.8).add(0.2)).mul(grain.mul(natural.mul(0.25).add(1))).add(n2.xy.sub(0.5).mul(0.9)).mul(keep.mul(0.6).add(0.4));
   const fz = fuzz.yx.sub(0.5).mul(cover).mul(1.6);
   const normal = normalize(N.add(Un.mul(nT.x.sub(fz.x).add(slope.x))).add(Tn.mul(nT.y.sub(fz.y).add(slope.y))));
 
@@ -249,7 +249,8 @@ function woodMaterial(renderer, feet) {
   // Only a little, though: the relief and its shadows draw the grain. Drawn in the colour it looks like ink.
   const split = smoothstep(0.5, 0.95, crack).mul(smoothstep(0.5, 0.62, blot2.x.add(s1.x.sub(0.5).mul(0.5)))).toVar(); // few, here and there
   const inked = open.mul(1.05).add(0.1).mul(crack.mul(-0.8).mul(keep.mul(0.6).add(0.4)).add(1));
-  c = c.mul(mix(inked, mix(0.92, smoothstep(0, 0.9, open).mul(0.4).add(0.62), grain).mul(split.mul(-0.5).add(1)), natural));
+  const drawn = mix(inked, mix(0.92, smoothstep(0, 0.9, open).mul(0.4).add(0.62), grain).mul(split.mul(-0.5).add(1)), natural);
+  c = c.mul(SC.soft ? mix(drawn, float(0.86), SC.soft) : drawn); // soft: a smooth-barked tree, blotched instead of furrowed
   // Submerged: silt in the lows, short green-brown algae fuzz on top, pale biofilm in thin patches.
   c = mix(c, color(0x453a29).mul(0.65), smoothstep(0.3, 0.9, up).mul(smoothstep(0.72, 0.45, h)).mul(wet).mul(0.55));
   c = mix(c, mix(color(0x181b0e), color(0x454a24), smoothstep(0.35, 0.85, fuzz.x)), algae.mul(0.7));
@@ -275,13 +276,15 @@ function woodMaterial(renderer, feet) {
   const halfPixel = cameraPosition.sub(positionLocal).length().div(cameraProjectionMatrix.element(1).y.mul(screenSize.y)).min(0.03);
   // Capillary water: whole at the waterline, torn into patches higher up, and it leaves cracks and moss open.
   const soak = film.mul(smoothstep(0.34, 0.56, smoothstep(0.8, 0.05, y).add(blot2.x.sub(0.5).mul(0.7)).add(s1.x.sub(0.5).mul(0.35)))).mul(cover.oneMinus()).mul(crack.oneMinus()).toVar();
+  if (SC.flood) c = mix(c, c.mul(vec3(0.3, 0.27, 0.235)), smoothstep(0.12, -0.12, y.add(rag.mul(0.7)).sub(SC.flood)).mul(dry).mul(0.9)); // the season's high water left the bark dark up to here
   c = c.mul(vec3(...(SC.woodTint ?? [1, 1, 1])));
   c = mix(c, mix(vec3(dot(c, vec3(0.3, 0.6, 0.1))), c, 0.8).mul(1.04), dry.mul(damp.oneMinus()).mul(natural)); // paler and dry above
   const slick = wet.mul(natural).mul(film2.mul(-0.5).add(1)).mul(smoothstep(0.2, 0.6, h)).toVar(); // a thin wet film: broad soft light on the raised grain
+  if (SC.tall) c = c.mul(smoothstep(20, 13, pw.y).mul(0.985).add(0.015)); // trunks that go on into the dark above the tank
   const m = tankMaterial({
     name: 'wood', solid: true, position: positionLocal.add(normalLocal.mul(halfPixel.mul(1.1))), color: c.max(0.003), normal, ao,
     roughness: mix(mix(mix(float(0.9).sub(fibre.mul(0.24)), 0.56, slick), 0.42, soak).add(low.mul(natural).mul(0.55)).clamp(0.25, 1), 0.92, foot.w), specular: mix(mix(mix(float(0.3), 0.36, slick), 0.45, dry), 0.8, soak),
-    clearcoat: soak.mul(smoothstep(0.3, 0.55, h)), clearcoatRoughness: float(0.14).add(h.oneMinus().mul(0.2)),
+    clearcoat: soak.mul(smoothstep(0.3, 0.55, h)).mul(1 - (SC.soft ?? 0) * 0.85), clearcoatRoughness: float(0.14).add(h.oneMinus().mul(0.2)),
   });
   m.clearcoatNormalNode = normalize(cameraViewMatrix.transformDirection(normalize(mix(N, normal, 0.5))));
   return m;
@@ -304,17 +307,18 @@ export function buildWood(world) {
   for (const w of limbs) {
     const R = w.pts[0][3], trunk = w.id === 'W1', L = w.pts.slice(1).reduce((a, b, i) => a + Math.hypot(b[0] - w.pts[i][0], b[1] - w.pts[i][1], b[2] - w.pts[i][2]), 0);
     const others = main.includes(w) ? main.filter((m) => m !== w).flatMap((m) => capsules(m.pts)) : null;
-    const knots = N2 ? [{ at: V(w.pts[Math.min(1, w.pts.length - 1)]).add(new Vector3(0.1, 0.1, 0.5)), r: Math.max(0.1, R * 0.4), hole: 0.4 }] : trunk ? [
+    const knots = w.coarse ? [] : N2 ? [{ at: V(w.pts[Math.min(1, w.pts.length - 1)]).add(new Vector3(0.1, 0.1, 0.5)), r: Math.max(0.1, R * 0.4), hole: 0.4 }] : trunk ? [
       { at: new Vector3(knot[0], knot[1], knot[2] + 0.3), r: 0.36, hole: 1.5 }, { at: new Vector3(-4.6, 7.6, -0.2), r: 0.42, hole: 0.35 },
       { at: new Vector3(3.6, 3.4, 1.4), r: 0.24, hole: 0.5 }, { at: new Vector3(-1.6, 6.5, 0.4), r: 0.3, hole: 0.1 },
       { at: new Vector3(2.6, 4.2, 1.2), r: 0.15, hole: 0.7 }, { at: new Vector3(4.5, 2.6, 1.7), r: 0.17, hole: -0.5 }, { at: new Vector3(4.2, 2.9, 0.6), r: 0.13, hole: 0.8 }, { at: new Vector3(0.2, 5.2, 0.8), r: 0.18, hole: 0.4 },
     ] : [{ at: V(w.pts[Math.min(1, w.pts.length - 1)]).add(new Vector3(0.1, 0.1, 0.5)), r: Math.max(0.12, R * 0.4), hole: 0.3 }];
     const part = makeLimb({ buried: world.buried,
-      pts: w.pts, seed: layout.seed + w.i * 3 + 1, rings: Math.round(trunk ? L / 0.046 : L / 0.06), segs: trunk ? 164 : Math.round(24 + R * 84),
-      tip: w.tip === 'splintered' ? 'splintered' : w.tip === 'open' ? 'open' : 'taper', cap: trunk || w.id === 'W5', gnarl: w.gnarl ?? (trunk ? 1 : 1.15), wander: w.wander ?? (trunk ? 0.5 : 0.8), flare: trunk || w.id === 'W5' ? 0 : 0.45,
+      pts: w.pts, seed: layout.seed + w.i * 3 + 1, rings: Math.round(w.coarse ? L / 0.4 : trunk ? L / 0.046 : L / 0.06), segs: w.coarse ? 16 : trunk ? 164 : Math.round(24 + R * 84),
+      tip: w.tip === 'splintered' ? 'splintered' : w.tip === 'open' ? 'open' : 'taper', cap: trunk || w.id === 'W5', gnarl: w.gnarl ?? (trunk ? 1 : 1.15), wander: w.wander ?? (trunk ? 0.5 : 0.8), flare: trunk || w.coarse || w.id === 'W5' ? 0 : 0.45,
       twist: trunk ? 0.13 : 0.32, knots, others, damp, blend: trunk ? 0.5 : 0.42,
     });
     out[w.id] = part; parts.push(part);
+    if (w.coarse) continue;
     world.hard.push({ id: w.id, kind: 'wood', mesh: proxy(part) });
     for (const q of part.spine) if (Math.round(q.s / 0.05) % 3 === 0) world.occ.splat(q.p.x, q.p.y, q.p.z, Math.max(0.1, q.r * 0.85), q.r > 0.3 ? 1.6 : 0.7, [0.1, 0.062, 0.036]);
   }
@@ -367,7 +371,7 @@ export function buildWood(world) {
   // W6: five thin stems far back, for false distance.
   for (let i = 0; i < (N2 ? 0 : 5); i++) { const x = 1.8 + r() * 2.2, z = -3.6 - r() * 0.7; twig(new Vector3(x, ground.bed(x, z) - 0.1, z), v.set((r() - 0.5) * 0.5, 1, 0).clone(), 1.2 + r() * 1.3, 0.04 + r() * 0.05, { depth: 2, fork: 0.25, kink: 0.18, lift: 0.5 }); }
   // Twig litter on the bed and terrace.
-  for (let i = 0, t = 0; i < (layout.litter ?? 46) && t < 1500; t++) {
+  for (let i = 0, t = 0; i < (layout.litter ?? 46) && t < (layout.litter ? 1500 : 900); t++) {
     const x = (r() - 0.5) * 23, z = (r() - 0.5) * 8.4, land = ground.isLand(x, z), e = ground.pathEdge(x, z);
     if (!land && (e < -0.35 || world.solid(x, ground.bed(x, z) + 0.1, z) > 0.5 + r())) continue;
     const y = (land ? ground.land(x, z) : ground.bed(x, z)) + 0.02, a = r() * 6.283;

@@ -10,7 +10,7 @@ import {
 } from 'three/tsl';
 import { TANK, HALF, WATER_Y, IOR, LAYER, FILTER } from '../config.js';
 import { U } from './env.js';
-import { setCausticTexture, transmit, inscatter, openWater, jetAt, voidAt } from './medium.js';
+import { setCausticTexture, transmit, inscatter, openWater, jetAt, voidAt, extinction } from './medium.js';
 import { path, vApparent, refractedClip, waterEntry, portLine, portWave, PORT } from './optics.js';
 
 const MAX_DROPS = 12;
@@ -139,7 +139,7 @@ export function createWater(renderer, tier) {
     const seen = z.div(cameraViewMatrix.mul(vec4(dir, 0)).z.negate().max(0.05)).sub(dist), more = mix(on, seen, step(0.5, a)).clamp(0, 26);
     const t = vec2(1).div(vec2(uni.shafts.size(0))), s = vec3(0).toVar();
     for (let y = -1; y <= 1; y++) for (let x = -1; x <= 1; x++) s.addAssign(uni.shafts.sample(screenUV.add(t.mul(vec2(x, y)))).level(0).rgb.div(9)); // three by three texels: over those the noise of the march evens out
-    return s.add(U.keyColor.mul(U.fogColor.mul(2.2).add(0.12)).mul(vec3(1.18, 1, 0.84)).mul(U.scatter).mul(U.godray).mul(0.2).mul(more));
+    return s.add(U.keyColor.mul(U.fogColor.mul(2.2).add(0.12)).mul(vec3(1.18, 1, 0.84)).mul(U.scatter).mul(U.godray).mul(0.2).mul(vec3(1).sub(transmit(more)).div(extinction)).mul(transmit(vApparent.w))); // it crosses the water on its own way and on ours
   };
   // Past the edge of the picture a lookup turns back. Held at the edge it would smear into stripes.
   const fold = (p) => p.abs().oneMinus().abs().oneMinus().clamp(0.001, 0.999);
