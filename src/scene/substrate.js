@@ -448,7 +448,7 @@ export function buildSubstrate(world) {
   for (let i = 0; i < 10; i++) for (let j = 0; j < 4; j++) { const a = i * 5 + j; li.push(a, a + 1, a + 5, a + 1, a + 6, a + 5); }
   lg.setAttribute('position', new BufferAttribute(Float32Array.from(lp), 3)); lg.setAttribute('normal', new BufferAttribute(Float32Array.from(ln), 3)); lg.setAttribute('uv', new BufferAttribute(Float32Array.from(lu), 2)); lg.setIndex(li); lg.computeVertexNormals();
   const wetL = [], dryL = [];
-  for (let t = 0; t < 60000 && wetL.length + dryL.length < (layout.leaves ?? 85); t++) {
+  for (let t = 0; t < (layout.leaves ? 60000 : 4000) && wetL.length + dryL.length < (layout.leaves ?? 85); t++) {
     const x = (r() * 2 - 1) * (X - 0.4), z = (r() * 2 - 1) * (Z - 0.4), land = G.landEdge(x, z) > 0.2, y = land ? G.land(x, z) : G.bed(x, z), d = world.solid(x, y + 0.1, z), pe = G.pathEdge(x, z);
     if (d < 0.04 || (!land && G.landEdge(x, z) > -0.2)) continue;
     if (!layout.leaves && !land && (pe < -0.5 || d > 0.35 + 0.9 * r() ** 3 && Math.abs(pe) > 0.25)) continue;

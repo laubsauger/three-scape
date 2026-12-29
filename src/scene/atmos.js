@@ -37,7 +37,7 @@ export function buildAtmos(world) {
     const sources = [];
     if (!layout.openFloor) for (let i = 0; i < 46; i++) sources.push([9.9 + r() * 0.12, 1.4, -3.6 + r() * 0.12, 0.4 + r() * 0.6, 0.008]);
     let guard = 0;
-    while (sources.length < (layout.pearls ?? (layout.openFloor ? 20 : 106)) && guard++ < 4000) {
+    while (sources.length < (layout.pearls ?? (layout.openFloor ? 20 : 46 + 60 * world.tier.density)) && guard++ < 4000) {
       const x = (r() - 0.5) * 23, z = (r() - 0.5) * 8.6;
       if (ground.pathEdge(x, z) < 0.3 || ground.isLand(x, z)) continue;
       const y = ground.bed(x, z) + 0.2 + r() * (z < -2.4 ? 2.4 : 0.5);
