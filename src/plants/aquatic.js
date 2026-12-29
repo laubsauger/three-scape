@@ -362,12 +362,15 @@ export function buildAquatic(world) {
       }
       const m = world.instances((opts.shade === false ? f : f.shade(opts.shade)).build(opts.shortAt), material, list.map((q) => q.m), list[0].s ? packed(list) : null, 11 + i * 7 + name.length);
       m.name = `aq_${name}_${i}`;
-      if (opts.rim) m.userData.rim = opts.rim; // grows on in the mirrors this close to a pane, see cull.js
       const mirror = opts.mirror ? opts.mirror(list[0].from ?? i) : true;
       if (few) baked[mirror ? 1 : 0].push(m); else world.place(m, opts.where || 'wet', { mirror, shadow: false });
       if (opts.shadow !== false && (!opts.shadow || opts.shadow(i))) casters.push({ m, list, h });
       tris += f.tris * list.length; n += list.length;
     });
+    if (opts.rim) { // the mirrors leave this plant out, except this close to a pane, where the reflection has to go on. One shape for all of it: one draw.
+      const near = items.filter((q) => Math.abs(q.m.elements[12]) > HALF.x - opts.rim || Math.abs(q.m.elements[14]) > HALF.z - opts.rim), f = variants[0];
+      if (near.length) world.place(Object.assign(world.instances((opts.shade === false ? f : f.shade(opts.shade)).build(opts.shortAt), material, near.map((q) => q.m), packed(near)), { name: `aq_${name}_rim` }), 'wet', { shadow: false }).layers.disable(LAYER.WET);
+    }
     baked.forEach((l, k) => { if (l.length) world.place(Object.assign(new Mesh(bakeCopies(l, opts.shortAt ?? 0.0028), material), { name: `aq_${name}_${k}` }), opts.where || 'wet', { mirror: k === 1, shadow: false }); });
     if (opts.pearl) pearl(variants, items, opts.pearl * D, opts.motion);
     report[name] = [n, tris]; total += tris;

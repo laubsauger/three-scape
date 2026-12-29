@@ -102,6 +102,9 @@ export function createLights(renderer, tier) {
   const row = (h) => { let i = 0; while (h > DAY[i + 1][0]) i++; const a = DAY[i], b = DAY[i + 1], t = (h - a[0]) / (b[0] - a[0]), s = t * t * (3 - 2 * t); return a.map((v, k) => (k === 2 || k === 4 || k === 6 ? 1 / (1 / v + (1 / b[k] - 1 / v) * s) : v + (b[k] - v) * s)); };
   const dark = (r) => { const t = Math.min(1, Math.max(0, (0.32 - r[1] - r[3]) / 0.2)); return t * t * (3 - 2 * t); };
   const c = new Color(), balance = new Color();
+  // Colour of the lamps at 0, and of a plant LED at 1: a cleaner white with more red and a little more blue. More blue than this only makes everything cold. Moonlight stays moonlight.
+  let plant = 0;
+  const lampColor = (r) => { const p = plant * (1 - dark(r)); kelvin(tint(r[2] + (5600 - r[2]) * p), c); c.r *= 1 + 0.12 * p; c.b *= 1 + 0.06 * p; return c; };
   return {
     /** The eye adapts to the colour of the light, but only in part: evening stays warm, moonlight cool. */
     balance,
@@ -111,6 +114,8 @@ export function createLights(renderer, tier) {
     /** Taste: warmth -1 (cool) .. 1 (warm), level as a factor on the lamps and the fill. */
     get warmth() { return warmth; }, set warmth(v) { warmth = v; lastEnv = -99; this.setHour(hour); },
     get level() { return level; }, set level(v) { level = v; lastEnv = -99; this.setHour(hour); },
+    /** 0: white lamps, 1: plant LEDs. Made to be glided: the room in the reflections is only drawn again at either end. */
+    get plant() { return plant; }, set plant(v) { plant = Math.min(1, Math.max(0, v)); if (plant === 0 || plant === 1) lastEnv = -99; this.setHour(hour); },
     get env() { return envRT.texture; }, get exposure() { return exposure; }, get hour() { return hour; },
     /** CSS colour of the light at an hour, for the day strip. */
     swatch(h) {
@@ -125,11 +130,11 @@ export function createLights(renderer, tier) {
       const r = row(hour), moon = dark(r);
       U.moon.value = moon;
       U.halo.value = 1 + 1.5 * moon; // dark wood and leaves still stand out against the room
-      U.keyColor.value.copy(kelvin(tint(r[2]), c)).multiplyScalar(level * r[1] * 17);
+      U.keyColor.value.copy(lampColor(r)).multiplyScalar(level * r[1] * 17);
       U.winColor.value.copy(kelvin(r[4], c)).multiplyScalar(r[3] * 9);
       U.skyColor.value.copy(kelvin(tint(r[6]), c)).multiplyScalar(level * r[5] * 0.45);
       exposure = r[7];
-      const k = kelvin(tint(r[2]), c); const w = 1 - 0.7 * moon; balance.setRGB(k.r ** (-0.38 * w), k.g ** (-0.38 * w), Math.max(k.b, 0.05) ** (-0.3 * w));
+      const k = lampColor(r); const w = 1 - 0.7 * moon; balance.setRGB(k.r ** (-0.38 * w), k.g ** (-0.38 * w), Math.max(k.b, 0.05) ** (-0.3 * w));
       balance.multiplyScalar(1 / (0.2126 * balance.r * k.r + 0.7152 * balance.g * k.g + 0.0722 * balance.b * k.b));
       // The eye has adapted to the lamps, so the dark room is judged by the same balance and stays neutral, never blue.
       U.roomColor.value.setRGB(0.017 / balance.r, 0.021 / balance.g, 0.02 / balance.b).multiplyScalar(0.12 + 0.88 * r[5]);

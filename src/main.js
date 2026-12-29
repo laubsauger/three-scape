@@ -142,7 +142,7 @@ renderer.setAnimationLoop((now) => {
   world.update(dt, camera); world.touch.update(dt);
   // Under water at night the eye adapts to the dark.
   dark += ((rig.inside ? lights.night * 0.25 : 0) - dark) * (1 - Math.exp(-dt * 1.2));
-  frame.ui.exposure.value = lights.exposure * 0.72 * (1 + dark); frame.ui.night.value = lights.night; frame.ui.balance.value.copy(lights.balance);
+  frame.ui.exposure.value = lights.exposure * 0.72 * (1 + dark); frame.ui.night.value = lights.night; frame.ui.vivid.value = lights.plant * (1 - lights.night) * 0.16; frame.ui.balance.value.copy(lights.balance);
   frame.render();
   n++;
   if (!shotMode && n > 160) pace(dt);
