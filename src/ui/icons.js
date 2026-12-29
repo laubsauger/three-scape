@@ -36,6 +36,7 @@ const ICONS = {
   water: P('M12 3.75c3.7 4.3 5.5 7.3 5.5 10.25a5.5 5.5 0 0 1-11 0C6.5 11.05 8.3 8.05 12 3.75z'),
   feed: fish(5, 16.25) + D(8, 4.5) + D(12.75, 7.25) + D(16.75, 4) + D(9, 9, 0.75),
   stats: P('M3.5 19.5h17M3.5 15.5l4.25-6 4 3.25 4-7.25 4.5 5'),
+  names: P('M12.5 3.75h7.75v7.75l-9 9-7.75-7.75z') + D(16.5, 7.5),
   medium: dots(2), high: dots(3), ultra: dots(4),
 };
 export const icon = (n) => `<svg viewBox="0 0 24 24" aria-hidden="true">${ICONS[n]}</svg>`;

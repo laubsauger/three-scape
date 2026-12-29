@@ -176,7 +176,7 @@ export function createFrame({ renderer, scene, camera, tier, water, lights, cull
   const fromY = Fn(([c]) => vec3(c.x.add(c.y).sub(c.z), c.x.add(c.z), c.x.sub(c.y).sub(c.z)));
   const squash = (c) => c.div(luminance(c).add(1));
   const unsquash = (c) => c.div(float(1).sub(luminance(c)).max(0.002));
-  const uSlip = uniform(2), uGo = uniform(8), uC = uniform(0.05), uK = uniform(-0.65), uS = uniform(0.35), uBeam = uniform(3.2), uThin = uniform(1), uWide = uniform(1), uHold = uniform(1), uStill = uniform(0.95); // how much slip between neighbours still counts as one movement, in pixels
+  const uSlip = uniform(1.5), uGo = uniform(8), uC = uniform(0.05), uK = uniform(-0.65), uS = uniform(0.35), uBeam = uniform(3.2), uThin = uniform(1), uWide = uniform(1), uHold = uniform(0), uStill = uniform(0.95); // how much slip between neighbours still counts as one movement, in pixels
   const taaQuad = quad('taa', Fn(() => {
     const px = vec2(1).div(uIn);
     const eyeZ = (z) => near.mul(far).div(far.sub(far.sub(near).mul(z)));

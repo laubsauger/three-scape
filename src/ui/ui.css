@@ -25,16 +25,26 @@ button.i::after,.s::after{content:attr(data-label);position:absolute;z-index:2;t
 #quiet{position:fixed;z-index:2;right:calc(20px + var(--r));bottom:calc(26px + var(--b));display:flex;transition:opacity .9s}
 #quiet::before{content:"";position:absolute;z-index:-1;inset:-90px -20px -26px -120px;background:radial-gradient(closest-side at 62% 62%,rgba(0,0,0,.72),transparent);pointer-events:none;transition:opacity .6s}.open #quiet::before{opacity:0}
 #quiet .i{opacity:.86}#quiet .i:nth-last-child(-n+2)::after{left:auto;right:10px;transform:none}
+/* The volume stands on its icon like a needle, for as long as somebody is there. */
+#tone{position:relative}#tone .s{position:absolute;left:0;bottom:44px;width:44px;height:128px;opacity:0;visibility:hidden;transition:opacity .35s,visibility 0s .35s}
+#tone .s::before{content:"";position:absolute;inset:-14px -18px 0;background:radial-gradient(closest-side,rgba(0,0,0,.6),transparent);pointer-events:none}.open #tone .s::before{background:radial-gradient(closest-side,#000 55%,transparent)}
+#tone input{position:absolute;left:50%;top:50%;width:116px;transform:translate(-50%,-50%) rotate(-90deg);cursor:ns-resize}#tone .s::after{display:none}
+#tone.on .s,#tone:has(:focus-visible) .s{opacity:1;visibility:visible;transition:opacity .35s}
+@media(hover:hover){#tone:hover .s{opacity:1;visibility:visible;transition:opacity .35s}}
+.silent input{opacity:.5}#quiet #tone.on .i::after{opacity:0}
 #quiet svg{filter:drop-shadow(0 0 3px rgba(0,0,0,.8))}
 .idle:not(.open) #quiet{opacity:0;pointer-events:none}
-/* Until the music has been switched on or off once, its icon stays to be found. */
-.unheard.idle:not(.open) #quiet{opacity:1}.unheard.idle:not(.open) #quiet .i:not(#sound),.unheard.idle:not(.open) #quiet::before{opacity:0}.unheard.idle:not(.open) #sound{pointer-events:auto;opacity:.7}
-.unheard .i{transition:opacity .9s}
-.unheard.bare #quiet,.bare #quiet,.opening #quiet,.opening #panel,.opening #caption{opacity:0;visibility:hidden;pointer-events:none}
+.bare #quiet,.opening #quiet,.opening #panel,.opening #caption{opacity:0;visibility:hidden;pointer-events:none}
 
 /* Statistics: four lines of small print in the corner of the picture, for whoever asks. */
 #gauge{position:fixed;z-index:1;left:calc(20px + var(--l));top:calc(18px + env(safe-area-inset-top,0px));margin:0;display:grid;grid-template-columns:auto auto;justify-content:start;gap:3px 14px;font:12px/1.4 var(--sans);font-variant-numeric:tabular-nums;color:var(--ink);text-shadow:0 0 8px #000,0 0 3px #000,0 0 1px #000;pointer-events:none}
 #gauge dt{color:var(--dim)}#gauge dd{margin:0}.open #gauge{left:calc(var(--px) + 16px);top:calc(var(--py) + 14px + env(safe-area-inset-top,0px))}.bare #gauge,.opening #gauge{display:none}
+
+/* Names beside the animals, small and quiet. Each can be touched. */
+#tags button{position:fixed;left:0;top:0;z-index:1;appearance:none;border:0;background:none;margin:0;padding:12px 10px 8px;min-height:44px;cursor:pointer;color:var(--ink);font:italic 16px/1.1 var(--serif);white-space:nowrap;text-shadow:0 0 10px #000,0 0 4px #000,0 0 1px #000;opacity:0;visibility:hidden;transition:opacity .8s,visibility 0s .8s}
+#tags button.on{opacity:.8;visibility:visible;transition:opacity .8s,visibility 0s}#tags button.on:is(:hover,:focus-visible){opacity:1}#tags :focus-visible{outline:1px solid var(--dim);outline-offset:-3px}
+#tags small{display:block;font:11px/1.3 var(--sans);color:var(--dim);margin-top:2px}#tags small:empty{display:none}
+.open #tags,.bare #tags,.opening #tags{display:none}
 
 /* Opening the rest draws the picture back like a print in its margin. Everything sits on that margin, never on the tank. */
 #panel{position:fixed;inset:0;pointer-events:none;opacity:0;visibility:hidden;transition:opacity .35s,visibility 0s .35s}
@@ -51,12 +61,14 @@ button.i::after,.s::after{content:attr(data-label);position:absolute;z-index:2;t
 #now{position:absolute;top:30px;width:1px;height:6px;background:var(--dim);transition:opacity .6s}.clocked #now{opacity:0}
 #row{display:flex;flex-wrap:wrap;gap:6px clamp(14px,2.2vw,38px);align-items:center;margin:12px 0 0 -10px}
 #row>div{display:flex;align-items:center}
+#panel #reset,#panel #credits{min-height:44px;padding:0 10px}
 .s{position:relative;display:flex;align-items:center}.s .i{width:40px}.s+.s{margin-left:14px}.s:hover .i,.s:focus-within .i{opacity:1}
 .s input{appearance:none;width:clamp(64px,7.2vw,116px);height:44px;margin:0;background:none;cursor:ew-resize;touch-action:none}
 .s input::-webkit-slider-runnable-track{height:1.5px;background:var(--rail,linear-gradient(90deg,var(--ink) var(--v,50%),#4a463f var(--v,50%)))}
 .s input::-moz-range-track{height:1.5px;background:var(--rail,linear-gradient(90deg,var(--ink) var(--v,50%),#4a463f var(--v,50%)))}
 .s input::-webkit-slider-thumb{appearance:none;width:11px;height:11px;margin-top:-4.75px;border-radius:50%;background:var(--ink);box-shadow:0 0 0 4px #000}
 .s input::-moz-range-thumb{width:11px;height:11px;border:0;border-radius:50%;background:var(--ink);box-shadow:0 0 0 4px #000}
+#ears b,#ears .w{font:500 11px/1 var(--sans);color:var(--dim);white-space:nowrap}#ears b{margin-right:10px;color:var(--ink)}#ears .w{position:absolute;left:42px;top:3px;pointer-events:none}
 #warmth{--rail:linear-gradient(90deg,#8fb0dc,#e9e4da 50%,#eda25c)}
 
 /* For those who come by keyboard or screen reader while everything is hidden. */
@@ -76,6 +88,6 @@ body:not(.bare) #back{display:none}
 @media(prefers-contrast:more){.i,#quiet .i{opacity:1}:root{--dim:#d5cfc4}}
 
 /* Credits: a few lines of print on the dark, gone with a click anywhere. */
-#names{max-width:min(560px,86vw);padding:0;border:0;background:none;color:var(--ink);text-align:center;font:italic 21px/1.45 var(--serif)}#names::backdrop{background:rgba(4,6,6,.86)}
-#names p{margin:0 0 34px}#names small{display:block;margin-top:8px;font:13px/1.6 var(--sans);color:var(--dim)}#names a{color:inherit;text-decoration-thickness:1px;text-underline-offset:3px;text-decoration-color:var(--dim)}
-#names button{border:0;background:none;color:var(--dim);font:500 12px var(--sans);padding:12px 18px;cursor:pointer}#names button:hover{color:var(--ink)}
+#credit{max-width:min(560px,86vw);padding:0;border:0;background:none;color:var(--ink);text-align:center;font:italic 21px/1.45 var(--serif)}#credit::backdrop{background:rgba(4,6,6,.86)}
+#credit p{margin:0 0 34px}#credit small{display:block;margin-top:8px;font:13px/1.6 var(--sans);color:var(--dim)}#credit a{color:inherit;text-decoration-thickness:1px;text-underline-offset:3px;text-decoration-color:var(--dim)}
+#credit button{border:0;background:none;color:var(--dim);font:500 12px var(--sans);padding:12px 18px;cursor:pointer}#credit button:hover{color:var(--ink)}

@@ -18,7 +18,7 @@ import layout from './scene/layout.js';
 
 const q = new URLSearchParams(location.search);
 const canvas = document.querySelector('#view');
-const opening = createOpening(), noGpu = 'This tank needs a browser with WebGPU, such as a current Chrome, Edge or Safari.';
+const sound = createSound(), opening = createOpening(sound), noGpu = 'This tank needs a browser with WebGPU, such as a current Chrome, Edge or Safari.';
 if (!navigator.gpu) { opening.fail(noGpu); throw new Error('WebGPU is not available'); }
 const adapter = await navigator.gpu.requestAdapter({ powerPreference: 'high-performance' });
 if (!adapter) { opening.fail(noGpu); throw new Error('No WebGPU adapter'); }
@@ -83,7 +83,6 @@ scene.add(createGlass({ env, fresnel: water.fresnel, mirrorTex: water.uni.mirror
 
 frame.ui.headroom.value = hdr ? 1 : 0;
 const rig = createRig({ camera, canvas, world, layout, frame, veil: (on) => veil.classList.toggle('on', on) });
-const sound = createSound();
 const ui = createUI({ rig, world, lights, camera, canvas, sound, tierName, frame });
 let manual = shotMode, scale = 1, ratio = 0;
 function setView(name) { rig.view(name, true); rig.update(0); }
