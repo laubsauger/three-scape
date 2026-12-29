@@ -82,7 +82,7 @@ function feather(g, r, p, d, L, { pairs = 11, w = 0.034, droop = 1.1, ao = 1, ag
 /** A hand's width of fern moss: overlapping shingles of fronds in two layers. hang > 0 lets them drape downhill (+z). */
 export function fernMoss(r, { fronds = 17, R = 0.17, hang = 0 } = {}) {
   const g = new Geo();
-  mound(g, R * 0.72, 0.024, r() * 40, 8, 0.015);
+  mound(g, R * (hang ? 0.45 : 0.72), 0.024, r() * 40, 8, 0.015);
   const a1 = r() * 6.28;
   for (let k = 0; k < fronds; k++) {
     const top = k / fronds; let q = Math.sqrt((k * 0.618) % 1) * R * 0.92; const a = k * G + r() * 0.6, flow = top < 0.45 ? a + (r() - 0.5) * 1.2 : a1 + (r() - 0.5) * 2.6;
@@ -155,6 +155,17 @@ export function turf(r, { shoots = 24, R = 0.085, tall = 1 } = {}) {
   return g.finish(14);
 }
 
+/** A few stiff single-triangle tips, the same near and far: they keep the outline of the coat rough at every distance. */
+export function tips(r, { n = 12, R = 0.045, tall = 0.042 } = {}) {
+  const g = new Geo();
+  for (let k = 0; k < n; k++) {
+    const q = Math.sqrt((k + 0.5) / n), a = k * G + r(), c = [Math.cos(a) * q * R, -0.012, Math.sin(a) * q * R], d = norm([Math.cos(a) * q * 0.7 + (r() - 0.5) * 0.5, 1, Math.sin(a) * q * 0.7 + (r() - 0.5) * 0.5]);
+    const b = r() * 6.28, s = [Math.cos(b), 0, Math.sin(b)], w = 0.0048, L = tall * (0.65 + r() * 0.6), rn = r(), age = 0.3 + r() * 0.4, nn = norm(add(d, [Math.cos(a) * q, 0, Math.sin(a) * q], 0.6));
+    const i = g.vert(add(c, s, w), nn, -1, 0, 0.35, age - 0.2, 0, rn), j = g.vert(add(c, s, -w), nn, 1, 0, 0.35, age - 0.2, 0, rn), t = g.vert(add(c, d, L), nn, 0, 1, 1, age + 0.2, 0, rn);
+    g.tri(i, j, t); g.far(i, j, t);
+  }
+  return g.finish(4);
+}
 /** Hair-cap moss: a loose tuft of separate upright stems with whorls of needles, 0.05 to 0.2 units tall. */
 export function haircap(r, { stems = 11, R = 0.07, tall = 0.13 } = {}) {
   const g = new Geo();

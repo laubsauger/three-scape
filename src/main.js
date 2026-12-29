@@ -13,6 +13,7 @@ import { createRig } from './ui/camera.js';
 import { createOpening } from './ui/opening.js';
 import { createUI } from './ui/ui.js';
 import { createSound } from './ui/sound.js';
+import { honourBlendModes } from './core/material.js';
 import layout from './scene/layout.js';
 
 const q = new URLSearchParams(location.search);
@@ -37,7 +38,7 @@ const renderer = new WebGPURenderer({
   canvas, antialias: false, powerPreference: 'high-performance', trackTimestamp: q.has('gpu'), ...(hdr && { outputType: HalfFloatType }),
   requiredLimits: { maxSampledTexturesPerShaderStage: Math.min(32, lim.maxSampledTexturesPerShaderStage), maxStorageBufferBindingSize: lim.maxStorageBufferBindingSize, maxBufferSize: lim.maxBufferSize },
 });
-await renderer.init();
+await renderer.init(); honourBlendModes(renderer);
 // A lost graphics device cannot be revived in place. Start over, but give up when it keeps happening.
 renderer.onDeviceLost = (info) => {
   console.error('graphics device lost', info?.message);

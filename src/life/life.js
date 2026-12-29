@@ -19,7 +19,7 @@ import { createBits } from './bits.js';
 import { MOTION } from './motion.js';
 import { createGrains } from './grains.js';
 import { makeLoaches, thinkLoach, moveLoach, writeLoach } from './loach.js';
-import { collide, dodge } from './collide.js';
+import { collide, dodge, offWalls } from './collide.js';
 import { createLeaves } from './leaves.js';
 
 const KINDS = Object.entries(new URLSearchParams(location.search).has('loach') ? { ...FISH, ...kinds.WAITING } : FISH); // ?loach lets those out who still wait for their looks
@@ -50,7 +50,7 @@ export function buildLife(world) {
   const settle = (p, room) => { const o = [...p]; for (let i = 0; i < 400; i++) { const x = p[0] + Math.cos(i * 2.4) * i * 0.008, z = p[2] + Math.sin(i * 2.4) * i * 0.008; if (Math.abs(x) < HALF.x - 0.6 && Math.abs(z) < HALF.z - 0.6 && nav.hard(x, nav.bedAt(x, z) + room * 0.7, z) > room) { o[0] = x; o[2] = z; break; } } o[1] = nav.bedAt(o[0], o[2]); return o; };
   M.shadeSpots = nav.shaded(rand, 6); M.ramHome = settle(cm(L.spots.archFloor), 0.55); M.coryPile = nav.floorSpot(6.4, 2.2); M.cave = settle(cm(L.spots.cave), 0.35); M.cave[1] += 0.45;
   if (world.cave) { const { mouth: m, inside, stone, dir } = world.cave; M.ramHome = [stone[0], Math.max(stone[1], nav.bedAt(stone[0], stone[2])), stone[2]]; M.cave = inside; M.den = { mouth: m, dir, yaw: Math.atan2(dir[1], dir[0]) }; } // the brooding cave of the cichlids
-  const hatch = [5.2, 1.4]; M.hatchHome = hatch; M.leaves = createLeaves(world);
+  const hatch = [5.2, 1.4]; M.hatchHome = hatch; M.leaves = createLeaves({ leaves: world.leaves, leafUp: world.leafUp, nav });
 
   // ---- populate ----
   const place = (a, p) => { a.x = p[0]; a.y = p[1]; a.z = p[2]; return a; };
@@ -75,13 +75,13 @@ export function buildLife(world) {
   const shrimpBase = shrimp('amano', AMANO, 0.46); shrimp('cherry', CHERRY, 0.25);
   const shell = makeAgent(M, 'shell', 0, rig.alloc(1), 0.25, rand); Object.assign(shell, { q: [0, 0, 0, 1], nx: 0, ny: 1, nz: 0, h: [1, 0, 0], gone: true, life: 0, tint: 2, clear: 0.95, saddle: 0, berried: 0, anim: { flex: 0.2, swim: 0, walk: 0, walkA: 0, pick: 0, pickA: 0, beat: 0 } }); M.shell = shell;
   M.castShell = (a) => { Object.assign(shell, { x: a.x + a.nx * a.ride, y: a.y + a.ny * a.ride, z: a.z + a.nz * a.ride, len: a.len, gone: false, life: 420, q: [...a.q], seed: a.seed }); };
-  walk.snailGround(M); const snailBase = rig.alloc(6); for (let i = 0; i < 6; i++) { const a = makeAgent(M, 'snail', i, snailBase + i, 0.2, rand); Object.assign(a, { name: NAMES.snail[i], q: [0, 0, 0, 1], rideOn: 0, tuck: 0, wave: rand() * 9 }); scatter(a, (n) => n.wet && n.ways && (i < 3 ? n.kind === 'glass' && n.nz < 0.5 : n.kind === 'hard' && n.z > -1) && n.y < 5 && n.y > 0.6); if (!a.node) scatter(a, (n) => n.wet && n.ways); if (!a.node) scatter(a, (n) => n.wet && n.kind !== 'bed'); add(a); }
+  walk.snailGround(M); const snailBase = rig.alloc(6); for (let i = 0; i < 6; i++) { const a = makeAgent(M, 'snail', i, snailBase + i, 0.2, rand); Object.assign(a, { name: NAMES.snail[i], q: [0, 0, 0, 1], rideOn: 0, tuck: 0, wave: rand() * 9 }); scatter(a, (n) => n.wet && n.ways && (i < 3 ? n.kind === 'glass' && n.nz < 0.5 : n.kind === 'hard' && n.z > -1) && n.y < 5 && n.y > 0.6); if (!a.node) scatter(a, (n) => n.wet && n.ways); if (!a.node) scatter(a, (n) => n.wet && n.kind !== 'bed'); if (i % 3 === 2) walk.snailOnLeaf(M, a); add(a); }
   const loachShade = []; for (const a of (by.kuhli ||= [])) { a.swims = false; for (const s of [0.26, 0.74]) loachShade.push({ species: 'kuhli', loach: a, s }); } // they have a way of moving of their own
   M.landNodes = land.landNodes(M); if (M.landNodes.length < 5) M.landNodes = nav.nodes.filter((n) => !n.wet);
   M.perches = nav.nodes.filter((n) => n.kind === 'hard' && n.y > WATER_Y + 0.6 && n.y < 10.4 && n.ny > 0.75); if (!M.perches.length) M.perches = M.landNodes;
   const frogBase = rig.alloc(2); for (let i = 0; i < 2; i++) { const a = makeAgent(M, 'frog', i, frogBase + i, 0.21, rand); const front = M.landNodes.filter((n) => n.z > -2.2), n = (front.length ? front : M.landNodes)[(rand() * (front.length || M.landNodes.length)) | 0]; Object.assign(a, { name: NAMES.frog[i], female: i, q: [0, 0, 0, 1], h: [0.6, 0, 0.8], nx: n.nx, ny: n.ny, nz: n.nz, x: n.x, y: n.y, z: n.z, anim: { leap: 0, crouch: 0, throat: 0, head: 0, breath: 0 } }); add(a); }
-  M.butterfly = land.makeButterfly(M, rig.alloc(1)); const bitBase = rig.alloc(200), walkers = [...by.amano, ...by.cherry, ...by.snail, ...by.cory, ...loachShade], shadeBase = rig.alloc(walkers.length); M.bits = createBits(M, bitBase, 200); land.initTails(M);
-  M.puff = (x, z, n) => { if (!sim.mute) M.bits.puff(x, z, n); }; M.bubbles = (x, y, z) => { if (!sim.mute) M.bits.bubbles(x, y, z); }; M.scent = M.bits.scent;
+  M.butterfly = land.makeButterfly(M, rig.alloc(1)); const bitBase = rig.alloc(200), walkers = loachShade, shadeBase = rig.alloc(walkers.length); M.bits = createBits(M, bitBase, 200); land.initTails(M);
+  M.puff = (x, z, n) => { if (!sim.mute) M.bits.puff(x, z, n); }; M.bubbles = (x, y, z) => { if (!sim.mute) M.bits.bubbles(x, y, z); }; M.scent = M.bits.scent; M.crumble = M.bits.crumble;
   const GRAINS = 320, grainBase = rig.alloc(GRAINS); M.grains = createGrains(M, grainBase, GRAINS); M.gang = bottom.makeGang(M); if (by.kuhli.length) makeLoaches(M, by.kuhli);
 
   // ---- draw ----
@@ -151,17 +151,20 @@ export function buildLife(world) {
       if (a.air && a.species === 'hatchet') { const x = a.x, y = a.y, z = a.z; swim(M, a, dt); a.x = x; a.y = y; a.z = z; a.spread = 0; a.pecOpen = 0; } else swim(M, a, dt);
       if (a.species === 'cory') { bottom.ground(M, a, dt); const h = nav.hard(a.x, a.y, a.z); if (h < 0.03) { nav.grad(a.x, a.y, a.z, out, nav.hard); const k = Math.min((0.03 - h) * (1 - Math.exp(-dt * 16)), 2 * dt); a.x += out[0] * k; a.y += Math.max(0, out[1]) * k; a.z += out[2] * k; } } // sinking onto the sand never ends inside a stone
       if (a.speed > 1.7 && M.t > (a.stirT || 0)) { const h = a.y - nav.live(a.x, a.z), k = clamp((a.speed * a.len - 0.7) / 2.6, 0.03, 1) * clamp(1.25 - h / 0.5, 0, 1); a.stirT = M.t + 0.14 + 0.1 * a.seed; if (k > 0.02) bottom.stir(M, a, k); } // the faster and the closer over the ground, the more it whirls up
-      const deep = WATER_Y - a.y; if (deep < 0.5 && !a.air && a.speed * a.len > 0.3 && M.t > (a.wakeT || 0)) { a.wakeT = M.t + 0.17; M.ripple(a.x, a.z, 0.14 + a.len * 0.25, Math.min(0.03, 0.016 * a.speed * a.len) * (1 - deep / 0.5)); } // the water bulges over a fish close under it
+      else if (a.swims && a.amp * a.freq > 1.6 && M.t > (a.stirT || 0) && a.y - nav.live(a.x, a.z) < 0.12 + a.len * 0.2) { a.stirT = M.t + 0.3 + 0.2 * a.seed; bottom.stir(M, a, Math.min(0.1, 0.03 * a.amp * a.freq * a.len)); } // a tail that beats close over the sand lifts the finest of it
+      const deep = WATER_Y - a.y; if (deep < 0.5 && !a.air && a.speed * a.len > 0.3 && M.t > (a.wakeT || 0)) { a.wakeT = M.t + 0.17; M.ripple(a.x, a.z, 0.14 + a.len * 0.25, Math.min(0.03, 0.016 * a.speed * a.len) * (a.species === 'hatchet' ? 0.65 : 1) * (1 - deep / 0.5)); } // the water bulges over a fish close under it
     }
     collide(M, dt);
+    for (const a of agents) if (a.swims && !a.air && !a.attached && !a.fly) offWalls(M, a, dt);
     if (M.leaves) for (const a of agents) if (a.swims && !a.air && !a.attached && !a.fly) M.leaves.push(a, dt);
+    for (const a of agents) if (a.swims && !a.air && !a.attached) a.y = Math.min(a.y, WATER_Y - 0.02);
   }
   const HEAVY = { cherry: 0.25, amano: 0.5, oto: 0.45, snail: 0.7 }; // weight on a leaf
   const touching = [], HALF_HEIGHT = { cardinal: 0.13, rummynose: 0.12, ram: 0.21, cory: 0.17, hatchet: 0.22, oto: 0.08, kuhli: 0.05 };
   /** Tells the plants and the fine dust who is moving where, the nearest to the eye first. */
   function touch(c) {
     touching.length = 0; if (world.touch.weighs) for (const a of agents) if (a.leafOn && a.attached) { const o = (a.mass ||= {}); o.d = (a.x - c.x) ** 2 + (a.y - c.y) ** 2 + (a.z - c.z) ** 2; o.x = a.x; o.y = a.y; o.z = a.z; o.r = a.len * 0.15; o.vx = o.vy = o.vz = 0; o.w = HEAVY[a.species] * Math.min(1.2, a.len / a.baseLen); touching.push(o); }
-    for (const a of agents) if ((a.swims && !a.attached) || (a.fly && !a.leafOn) || (a.trail && a.speed)) { const v = a.trail ? a.speed : a.swims && !a.fly ? a.speed * a.len : 0, o = (a.mass ||= {}); o.d = (a.x - c.x) ** 2 + (a.y - c.y) ** 2 + (a.z - c.z) ** 2; o.x = a.x; o.y = a.y; o.z = a.z; o.w = 0; o.r = a.len * (HALF_HEIGHT[a.species] || 0.08); o.vx = v ? Math.cos(a.yaw) * v : a.vx || 0; o.vy = v ? Math.sin(a.pitch) * v : a.vy || 0; o.vz = v ? Math.sin(a.yaw) * v : a.vz || 0; touching.push(o); }
+    for (const a of agents) if ((a.swims && !a.attached) || (a.fly && !a.leafOn) || (a.trail && a.speed)) { const v = a.trail ? a.speed : a.swims && !a.fly ? a.speed * a.len : 0, o = (a.mass ||= {}); o.d = (a.x - c.x) ** 2 + (a.y - c.y) ** 2 + (a.z - c.z) ** 2; o.x = a.x; o.y = a.y; o.z = a.z; o.w = 0; o.r = a.len * (HALF_HEIGHT[a.species] || 0.08); const beat = a.swims && !a.air ? 0.78 * a.amp * a.freq * a.len * Math.cos((0.9 - a.phase) * 6.283) : 0; /* the tail throws the water, and what hangs in it, from side to side */ o.vx = (v ? Math.cos(a.yaw) * v : a.vx || 0) - Math.sin(a.yaw) * beat; o.vy = v ? Math.sin(a.pitch) * v : a.vy || 0; o.vz = (v ? Math.sin(a.yaw) * v : a.vz || 0) + Math.cos(a.yaw) * beat; touching.push(o); }
     touching.sort((p, q) => p.d - q.d); if (touching.length > 48) touching.length = 48; world.touch.set(touching);
   }
   function write() {

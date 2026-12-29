@@ -1,6 +1,7 @@
 // Geometry kit for the land plants: curved spines, blades, tubes and fans written into one indexed buffer.
 // aA = (u across -1..1, v along 0..1, flex, occlusion), aB = (age 0 old .. 0.5 grown .. 1 young, part id: 0 leaf, 1 stem, 2.. species parts, random, thin)
 // Every part also writes a coarse index for far cells (userData.short, read by core/cull.js) that shares the vertices of the full one.
+// w of a blade in any other Geo: its number of rows + 0.1 + how far the outline has to be cut at the corner of a row to become a smooth curve (em_mat.js).
 // thin (only when Geo.thin is set): > 0 radius of a tube, which the material keeps at least a pixel wide; < 0 half width of a leaflet that may drop out far away.
 import { BufferGeometry, BufferAttribute } from 'three/webgpu';
 
@@ -15,7 +16,7 @@ export class Geo {
   get count() { return this.p.length / 3; }
   vert(p, n, u, v, ao, age, part, rnd, w = 0) {
     this.p.push(p[0], p[1], p[2]); this.n.push(n[0], n[1], n[2]);
-    this.a.push(u, v, 0, ao); this.b.push(age, part, rnd, this.thin ? w : 0);
+    this.a.push(u, v, 0, ao); this.b.push(age, part, rnd, this.thin || w >= 1 ? w : 0);
     return this.p.length / 3 - 1;
   }
   tri(a, b, c) { this.i.push(a, b, c); }
@@ -80,14 +81,15 @@ const PROF = {
   tailed: (t) => (t < 0.42 ? Math.sin((t / 0.42) * Math.PI * 0.75 + 0.35) : Math.max(0.05, 0.42 * (1 - (t - 0.42) / 0.2))),
   round: (t) => Math.sqrt(Math.max(0, 1 - (t * 2 - 1) ** 2 * 0.96)),
 };
-/** Leaf blade along a spine. w: half width. fold: V or channel depth, ruf: margin wave, asym: narrower left half, lobe: how far the base sweeps back beside the stalk. */
-export function blade(g, sp, { w, prof = 'lance', nx = 2, fold = 0.12, dish = 0, ruf = 0, rufN = 4, asym = 1, ao = 1, age = 0.5, part = 0, rnd = 0, v0 = 0, v1 = 1, soft = null, lobe = 0, far = true }) {
-  const f = PROF[prof], ny = sp.length - 1, base = g.count, P = [], ph = rnd * 17;
+/** Leaf blade along a spine. drip: 0..1, the tip runs out into a narrow tail. roll: the margin turns down. w: half width. fold: V or channel depth, ruf: margin wave, asym: narrower left half, lobe: how far the base sweeps back beside the stalk. */
+export function blade(g, sp, { w, prof = 'lance', nx = 2, fold = 0.12, dish = 0, ruf = 0, rufN = 4, asym = 1, ao = 1, age = 0.5, part = 0, rnd = 0, v0 = 0, v1 = 1, soft = null, lobe = 0, far = true, drip = 0, roll = 0 }) {
+  const shape = PROF[prof], f = (t) => { const s = Math.max(0, Math.min(1, (t - 0.68) / 0.22)); return shape(t) * (1 - drip * s * s * (3 - 2 * s) * (1 - Math.max(0, t - 0.9) * 4)); };
+  const ny = sp.length - 1, base = g.count, P = [], cuts = [], ph = rnd * 17;
   for (let j = 0; j <= ny; j++) {
-    const q = sp[j], ww = Math.max(w * f(q.t), w * 0.015);
+    const q = sp[j], fj = f(q.t), cut = cuts[j] = j && j < ny && fj > 0.05 ? Math.max(0, Math.min(0.25, (2 * fj - f(sp[j - 1].t) - f(sp[j + 1].t)) / (8 * fj))) : 0, ww = Math.max(w * fj * (1 + cut), w * 0.015);
     for (let i = 0; i <= nx; i++) {
       const u = (i / nx) * 2 - 1, au = Math.abs(u), k = u < 0 ? asym : 1;
-      const lift = au * fold * ww + dish * au * au * ww + (ruf ? ruf * w * au * au * au * Math.sin(q.t * rufN * 6.283 + ph + (u < 0 ? 1.7 : 0)) : 0);
+      const lift = au * fold * ww + dish * au * au * ww + (ruf ? ruf * w * au * au * au * (Math.sin(q.t * rufN * 6.283 + ph + (u < 0 ? 1.7 : 0)) + 0.45 * Math.sin(q.t * rufN * 10.7 + ph * 2.3 + (u < 0 ? 4 : 0))) : 0) - roll * au ** 4 * ww;
       const back = lobe && q.t < 0.4 ? -lobe * w * Math.min(1, au * 1.6) * (1 - q.t / 0.4) ** 1.6 : 0;
       P.push(add(add(add(q.p, q.s, u * ww * k), q.u, lift), q.d, back));
     }
@@ -98,7 +100,7 @@ export function blade(g, sp, { w, prof = 'lance', nx = 2, fold = 0.12, dish = 0,
     const b = add(at(i, Math.min(ny, j + 1)), at(i, Math.max(0, j - 1)), -1);
     let n = norm(cross(a, b)); if (dot(n, sp[j].u) < 0) n = [-n[0], -n[1], -n[2]];
     if (soft) n = norm(add(n, soft, 1));
-    g.vert(at(i, j), n, (i / nx) * 2 - 1, v0 + (v1 - v0) * sp[j].t, ao, age, part, rnd, -w);
+    g.vert(at(i, j), n, (i / nx) * 2 - 1, v0 + (v1 - v0) * sp[j].t, ao, age, part, rnd, g.thin ? -w : ny < 32 && v1 === 1 ? ny + 0.1 + cuts[j] : 0);
   }
   const W = nx + 1, tip = f(sp[ny].t) < 0.1; // a pointed end needs one triangle per column, not two
   for (let j = 0; j < ny; j++) for (let i = 0; i < nx; i++) {

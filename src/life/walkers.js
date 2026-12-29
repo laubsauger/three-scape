@@ -12,7 +12,7 @@ export function nextNode(M, a, ok, goal = null, algae = 0.5) {
   for (const b of c.next) {
     if (!ok(b) || b === a.from) continue;
     const dx = b.x - c.x, dy = b.y - c.y, dz = b.z - c.z, l = Math.hypot(dx, dy, dz) || 1;
-    let s = (dx * a.h[0] + dy * a.h[1] + dz * a.h[2]) / l * 0.55 + b.algae * algae + a.rand() * 0.45 - (b.user && b.user !== a ? 0.5 : 0);
+    let s = (dx * a.h[0] + dy * a.h[1] + dz * a.h[2]) / l * (a.anim ? 0.9 : 0.55) + b.algae * algae + a.rand() * 0.45 - (b.user && b.user !== a ? 0.5 : 0);
     if (goal) s += (Math.hypot(goal[0] - c.x, goal[1] - c.y, goal[2] - c.z) - Math.hypot(goal[0] - b.x, goal[1] - b.y, goal[2] - b.z)) / l * 1.3;
     if (s > bs) { bs = s; best = b; }
   }
@@ -37,6 +37,7 @@ export function footing(M, a, dt, reach, foot, belly, most = 9) {
     const sx = (A - B) / (lf + lb), sy = (C - D) / (2 * w); // slope of the ground along and across the body
     a.tn = [n[0] - f[0] * sx - s[0] * sy, n[1] - f[1] * sx - s[1] * sy, n[2] - f[2] * sx - s[2] * sy];
     a.off = Math.max((C + D) / 2 - sx * x, mid - belly * L);
+    if (a.anim) { const u = 0.52 * L, E = up(-u, 0); a.fall = E === null ? -0.7 : clamp((E - B + sx * (u - lb)) / (0.3 * L), -1, 0.45); } // how the ground runs on under the tail
   }
   if (!a.tn) return;
   const k = ease(7, dt), m = clamp(a.off * k, -most * dt, most * dt); a.off -= m; a.x += n[0] * m; a.y += n[1] * m; a.z += n[2] * m;
@@ -53,14 +54,19 @@ export function crawl(a, dt, v, turn = 4) {
   if (l < 0.035 || (Math.abs(up) < 0.12 && l * l - up * up < 0.0016) || a.legT > 3 + 1.6 / Math.max(v, 0.004)) return true;
   dx /= l; dy /= l; dz /= l;
   const h = a.h, e = ease(turn, dt), hx = h[0], hz = h[2], al = clamp(h[0] * dx + h[1] * dy + h[2] * dz, -1, 1);
-  if (al < -0.95) { h[0] += a.nz * 0.1; h[2] -= a.nx * 0.1; h[1] += 0.05; }
-  h[0] += (dx - h[0]) * e; h[1] += (dy - h[1]) * e; h[2] += (dz - h[2]) * e; const hl = Math.hypot(...h) || 1; h[0] /= hl; h[1] /= hl; h[2] /= hl;
+  const x0 = h[0], y0 = h[1], z0 = h[2], round = a.anim ? Math.min(1, (Math.min(1.5, 0.35 + (1 - al) * 2.4) * dt) / Math.max(0.02, Math.acos(al))) : e; // shrimp step round, no faster than their legs
+  if (al < -0.95) { const k = a.anim ? 0.3 : 1; h[0] += a.nz * 0.1 * k; h[2] -= a.nx * 0.1 * k; h[1] += 0.05 * k; }
+  h[0] += (dx - h[0]) * round; h[1] += (dy - h[1]) * round; h[2] += (dz - h[2]) * round; const hl = Math.hypot(...h) || 1; h[0] /= hl; h[1] /= hl; h[2] /= hl;
   a.turning = Math.hypot(h[0] - hx, h[2] - hz) / dt;
+  if (a.anim) { // the front goes round, the hind legs stay where they are, and it walks the way it looks
+    const k = a.len * 0.17, s = Math.min(l, v * dt * clamp((al + 0.1) * 1.2, 0.15, 1)); let mx = h[0] * 0.65 + dx * 0.35, my = h[1] * 0.65 + dy * 0.35, mz = h[2] * 0.65 + dz * 0.35; const m = Math.hypot(mx, my, mz) || 1; if (al < 0.2) { mx = h[0]; my = h[1]; mz = h[2]; } else { mx /= m; my /= m; mz /= m; }
+    a.x += (h[0] - x0) * k + mx * s; a.y += (h[1] - y0) * k + my * s; a.z += (h[2] - z0) * k + mz * s; a.going = s / dt; return l - s < 0.035 + a.len * 0.12;
+  }
   const s = Math.min(l, v * dt * clamp((al - 0.2) * 1.5, 0.04, 1)); // turn first, then go
   a.x += dx * s; a.y += dy * s; a.z += dz * s; a.going = s / dt;
   return l - s < 0.035 || (f !== b && l < 0.02);
 }
-const pose = (a, dt, rate) => { frame(a.h, [a.nx, a.ny, a.nz], q); slerp(a.q, q, ease(rate, dt), a.q); };
+const pose = (a, dt, rate) => { frame(a.h, [a.nx, a.ny, a.nz], q); let e = ease(rate, dt); if (a.anim) { const w = a.q, r = 2 * Math.acos(Math.min(1, Math.abs(w[0] * q[0] + w[1] * q[1] + w[2] * q[2] + w[3] * q[3]))); e = Math.min(e, ((a.attached ? 2.6 : a.fly?.flick ? 6 : 3.5) * dt) / Math.max(r, 1e-3)); } slerp(a.q, q, e, a.q); }; // a shrimp is never whirled round
 export function takeOff(M, a, node, v) { leaveLeaf(a); if (a.node?.user === a) a.node.user = null; a.fly = { to: node, v, t: 0 }; a.attached = false; a.x += a.nx * a.ride; a.y += a.ny * a.ride; a.z += a.nz * a.ride; a.vx = a.nx * 0.3; a.vy = a.ny * 0.3; a.vz = a.nz * 0.3; }
 /** Free flight to a node, landing softly. */
 export function fly(M, a, dt) {
@@ -69,7 +75,7 @@ export function fly(M, a, dt) {
   let dx = tx - a.x, dy = ty - a.y, dz = tz - a.z; const l = Math.hypot(dx, dy, dz) || 1e-4;
   // Come in along the normal rather than through the rock.
   const far = clamp(l * 0.45, 0, 0.8); dx += n.nx * far; dy += n.ny * far + far * 0.3; dz += n.nz * far; const m = Math.hypot(dx, dy, dz) || 1;
-  const v = w.v * clamp(l / 0.4, 0.25, 1); let ux = dx / m * v, uy = dy / m * v, uz = dz / m * v;
+  const v = w.v * clamp(l / 0.4, 0.25, 1) * (a.anim ? 1 + 0.28 * Math.sin(w.t * 5.5 + a.seed * 9) : 1); let ux = dx / m * v, uy = dy / m * v, uz = dz / m * v;
   const c = M.nav.clear(a.x, a.y, a.z); if (c < 0.22 && l > 0.3) { M.nav.grad(a.x, a.y, a.z, g); const k = (0.22 - c) * 5 * Math.max(0, 1 - (w.tries || 0) * 0.35); ux += g[0] * k; uy += g[1] * k; uz += g[2] * k; }
   if (a.y > WATER_Y - 0.12) uy -= 0.6;
   const e = ease(5, dt); a.vx += (ux - a.vx) * e; a.vy += (uy - a.vy) * e; a.vz += (uz - a.vz) * e;
@@ -138,8 +144,9 @@ function walkLeaf(M, a, dt, v, turn = 3.2) {
   let x = tip.x - root.x, y = tip.y - root.y, z = tip.z - root.z; const l = Math.hypot(x, y, z) || 1; x /= l; y /= l; z /= l;
   const k = w.side * p.w * Math.sin(Math.PI * clamp(w.u * 0.9 + 0.08, 0, 1)) * 0.6, sx = y * spot.nz - z * spot.ny, sy = z * spot.nx - x * spot.nz, sz = x * spot.ny - y * spot.nx, m = ease(9, dt);
   a.x = spot.x + sx * k; a.y = spot.y + sy * k; a.z = spot.z + sz * k; a.nx += (spot.nx - a.nx) * m; a.ny += (spot.ny - a.ny) * m; a.nz += (spot.nz - a.nz) * m; const q = Math.hypot(a.nx, a.ny, a.nz) || 1; a.nx /= q; a.ny /= q; a.nz /= q;
-  const h = a.h, e = ease(turn, dt); x *= w.dir; y *= w.dir; z *= w.dir; w.turned = h[0] * x + h[1] * y + h[2] * z; if (w.turned < -0.9) { h[0] += sx * 0.12; h[1] += sy * 0.12; h[2] += sz * 0.12; }
-  const was = h[0] + h[2]; h[0] += (x - h[0]) * e; h[1] += (y - h[1]) * e; h[2] += (z - h[2]) * e; const r = Math.hypot(...h) || 1; h[0] /= r; h[1] /= r; h[2] /= r; a.turning = Math.abs(h[0] + h[2] - was) / dt; return going;
+  if (a.anim) { M1(p, clamp(w.u - w.dir * 0.42 * a.len / L, 0, 1), t, tip); const d = Math.hypot(tip.x - spot.x, tip.y - spot.y, tip.z - spot.z); a.fall = d < 0.02 ? 0 : clamp(((tip.x - spot.x) * spot.nx + (tip.y - spot.y) * spot.ny + (tip.z - spot.z) * spot.nz) / d * 1.4, -1, 0.45); } // the tail follows the curve of the leaf
+  const h = a.h, e = ease(turn, dt); x *= w.dir; y *= w.dir; z *= w.dir; w.turned = h[0] * x + h[1] * y + h[2] * z; if (w.turned < -0.9) { const k = a.anim ? 0.03 : 0.12; h[0] += sx * k; h[1] += sy * k; h[2] += sz * k; }
+  const was = h[0] + h[2], k2 = a.anim ? Math.min(1, (1.4 * dt) / Math.max(0.02, Math.acos(clamp(w.turned, -1, 1)))) : e; h[0] += (x - h[0]) * k2; h[1] += (y - h[1]) * k2; h[2] += (z - h[2]) * k2; const r = Math.hypot(...h) || 1; h[0] /= r; h[1] /= r; h[2] /= r; a.turning = Math.abs(h[0] + h[2] - was) / dt; return going;
 }
 
 // ---- shrimp ----
@@ -180,17 +187,17 @@ export function thinkShrimp(M, a) {
   if (a.state === 'swim') { a.curious = 0; const n = elsewhere(M, a, amano ? 8 : 5); if (n) takeOff(M, a, n, (0.9 + a.rand() * 0.8) * (amano ? 1.2 : 0.7)); }
 }
 export function moveShrimp(M, a, dt) {
-  const amano = a.species === 'amano'; let flexT = 0.09, swimT = 0, walkT = 0, pickT = 1;
+  const amano = a.species === 'amano'; let flexT = 0.09, swimT = 0, walkT = 0, pickT = 1, archT = 0, tailT = 0, groom = 0; const s0 = a.anim;
   if (a.pend > 0 && (a.pend -= dt) <= 0) { a.pend = 0; if (a.attached) flick(M, a, a.pendX, a.pendZ); }
   if (a.attached && a.state !== 'moult' && a.rand() < dt * 1.5) for (const b of M.near(a.x, a.y + 0.1, a.z, 0.3)) if (b.swims && b.speed > 0.8 && b.species !== 'oto') { flick(M, a, b.x, b.z); break; }
   if (a.fly?.flick) { // tail flip: shoots backwards, then sinks with legs spread
-    const w = a.fly; w.t += dt; const k = Math.exp(-dt / 0.22); a.vx *= k; a.vy = a.vy * k - dt * 0.25; a.vz *= k; a.x += a.vx * dt; a.y += a.vy * dt; a.z += a.vz * dt;
+    const w = a.fly, was = w.t; w.t += dt; const k = Math.exp(-dt / 0.22), each = 0.21, end = each * w.n; if (w.t < end && Math.floor(w.t / each) > Math.floor(was / each)) { a.vx += w.dir[0] * 0.75; a.vy += w.dir[1] * 0.75; a.vz += w.dir[2] * 0.75; } /* one to three flips in a row */ a.vx *= k; a.vy = a.vy * k - dt * 0.25; a.vz *= k; a.x += a.vx * dt; a.y += a.vy * dt; a.z += a.vz * dt;
     a.x = clamp(a.x, -HALF.x + 0.05, HALF.x - 0.05); a.z = clamp(a.z, -HALF.z + 0.05, HALF.z - 0.05); a.y = Math.min(a.y, WATER_Y - 0.08);
     const c = M.nav.clear(a.x, a.y, a.z); if (c < 0.12) { M.nav.grad(a.x, a.y, a.z, g); const m = Math.min(0.12 - c, dt * 3); a.x += g[0] * m; a.y += g[1] * m; a.z += g[2] * m; }
-    flexT = w.t < 0.05 ? 1 : w.t < 0.16 ? 0.1 : w.t < 0.22 ? 0.9 : 0.12; a.nx += -a.nx * ease(4, dt); a.ny += (1 - a.ny) * ease(4, dt); a.nz += -a.nz * ease(4, dt); pose(a, dt, 5);
-    if (w.t > 0.5) { const n = M.nav.nearest(a.x, a.y, a.z, shrimpOk, 3); if (n) { a.fly = { to: n, v: 0.55, t: 0, back: false }; } else a.vy -= dt; }
+    flexT = w.t < end ? (w.t % each < 0.075 ? 1 : 0.12) : 0.1; tailT = w.t < end ? 0 : 0.35; archT = w.t < end ? 0 : 0.2; /* then it uncurls and drifts */ a.nx += -a.nx * ease(4, dt); a.ny += (1 - a.ny) * ease(4, dt); a.nz += -a.nz * ease(4, dt); pose(a, dt, 5);
+    if (w.t > end + 0.35) { const n = M.nav.nearest(a.x, a.y, a.z, shrimpOk, 3); if (n) { a.fly = { to: n, v: 0.55, t: 0, back: false }; } else a.vy -= dt; }
   } else if (a.fly) {
-    swimT = 1; flexT = 0.04; pickT = 0.15; if (fly(M, a, dt)) setState(M, a, a.prey ? 'go to food' : 'graze', 6 + a.rand() * 10);
+    swimT = 1; flexT = 0.04; pickT = 0.15; archT = 0.12 + 0.1 * Math.sin(s0.beat * 0.5); tailT = clamp(-a.vy * 0.45, -0.4, 0.4) + 0.14 * Math.sin(s0.beat * 0.5 - 1.2); /* stretched out, a slow wave runs through the tail with the strokes */ if (fly(M, a, dt)) setState(M, a, a.prey ? 'go to food' : 'graze', 6 + a.rand() * 10);
   } else {
     const st = a.state;
     // A few steps, then a stop to pick with the claws.
@@ -202,6 +209,9 @@ export function moveShrimp(M, a, dt) {
       if (l < 0.16 + a.len * 0.35 || f.held === a) { setState(M, a, 'eat', 4); a.until = Math.max(a.until, M.t + 4); }
     }
     if (st === 'eat') { const f = a.prey; if (!f || f.gone) a.until = 0; else { f.mass -= dt * 0.0011; a.hunger = clamp(a.hunger - dt * 0.004, 0, 1); if (f.mass <= 0) f.gone = true; a.until = M.t + 2; if (a.hunger < 0.05) { a.prey = null; a.until = 0; } if (amano && f.kind === 'wafer' && !f.held && f.mass < 0.15 && a.rand() < dt * 0.02) { M.log('An Amano shrimp is making off with a pellet'); f.held = a; const n = spotNear(M, a, 3, shrimpOk); if (n) takeOff(M, a, n, 0.8); } } }
+    if (M.t - (a.bump ?? -9) < 0.1 && M.t > (a.bumpT || 0)) { // someone is in the way: waits, or goes round
+      a.bumpT = M.t + 1.5 + a.rand() * 2; if (a.leafOn) a.leafOn.to = -1; else if (a.rand() < 0.4) a.rest = M.t + 0.5 + a.rand() * 1.5; else { const h = a.h, s = a.hand; nextNode(M, a, shrimpOk, [a.x - h[0] + (a.ny * h[2] - a.nz * h[1]) * 2 * s, a.y, a.z - h[2] + (a.nx * h[1] - a.ny * h[0]) * 2 * s], 0.1); a.hand = -s; }
+    }
     if (a.leafOn) a.going = walkLeaf(M, a, dt, v); else if (v > 0 && crawl(a, dt, v, 5)) {
       if (st === 'graze') { a.node.algae *= 0.85; a.hunger = clamp(a.hunger - 0.002, 0, 1); if (a.rand() < 0.5) a.rest = M.t + a.rand() * 6; }
       if (a.goal && Math.hypot(a.goal[0] - a.x, a.goal[1] - a.y, a.goal[2] - a.z) < 0.2 && st === 'walk') a.until = 0;
@@ -212,12 +222,18 @@ export function moveShrimp(M, a, dt) {
     if (!a.leafOn) footing(M, a, dt, [0.3, 0.34, 0.13], 0.12, 0.05); /* the tail feels the ground too */ pose(a, dt, 7);
     if (st === 'moult') { pickT = 0; flexT = 0.3 + 0.25 * Math.max(0, Math.sin(M.t * 7)) * (a.until - M.t < 3 ? 1 : 0); if (M.t > a.until - 0.05 && a.moulting) { a.moulting = false; M.castShell(a); flick(M, a, a.x + a.h[0], a.z + a.h[2]); setState(M, a, 'hide', 60); } }
     if (st === 'hide') pickT = 0.35;
+    archT = clamp((a.fall || 0) + (walkT > 0.3 ? 0.04 * Math.sin(s0.walk) : -0.12 + 0.1 * Math.sin(M.t * 0.6 + a.seed * 97)), -1.2, 0.5); // the back rounds over what lies under it, and works a little while it grazes
+    if (M.t > (a.flareT || 0)) { a.flareT = M.t + 6 + a.rand() * 22; a.flare = M.t + 0.35 + a.rand() * 0.5; } if (M.t < a.flare) tailT = 0.32; // lifts the fan now and then
+    if (M.t > (a.groomT ??= M.t + a.rand() * 40)) { a.groomT = M.t + 18 + a.rand() * 45; a.groomTo = M.t + 1.4 + a.rand() * 2.2; } if (M.t < a.groomTo && walkT < 0.3 && st !== 'moult') { groom = 1; a.rest = Math.max(a.rest || 0, M.t + 0.2); pickT *= 0.4; } // stops and pulls a feeler through
   }
   a.x = clamp(a.x, -HALF.x + 0.05, HALF.x - 0.05); a.z = clamp(a.z, -HALF.z + 0.05, HALF.z - 0.05);
   const s = a.anim, L = a.len;
   s.flex += (flexT - s.flex) * ease(a.fly?.flick ? 55 : 5, dt); s.swim += (swimT - s.swim) * ease(6, dt); s.walkA += (walkT - s.walkA) * ease(12, dt); a.touch = (a.touch ?? 1) + ((a.attached ? 1 : 0) - (a.touch ?? 1)) * ease(a.attached ? 9 : 30, dt); s.pickA += (pickT - s.pickA) * ease(4, dt);
-  s.walk = (s.walk + (a.going || 0) * dt / (L * 0.18) * 6.283) % 6283.2; s.pick = (s.pick + dt * 6.283 * (3.2 + a.seed * 1.4)) % 6283.2; s.beat = (s.beat + dt * 6.283 * (a.fly ? 6 : 1.2)) % 6283.2;
+  s.walk = (s.walk + (a.going || 0) * dt / (L * 0.235) * 6.283) % 6283.2; s.pick = (s.pick + dt * 6.283 * (3.2 + a.seed * 1.4)) % 6283.2; s.beat = (s.beat + dt * 6.283 * (a.fly ? 6 : 1.2)) % 6283.2;
   const hy = Math.atan2(a.h[2], a.h[0]), yr = wrap(hy - (a.hy ?? hy)) / dt; a.hy = hy; a.swayV = (a.swayV || 0) + (81 * (clamp(yr * 0.22, -0.9, 0.9) - (a.sway || 0)) - 5.4 * (a.swayV || 0)) * dt; a.sway = (a.sway || 0) + a.swayV * dt; // the antennae trail in a turn
+  // The chain of the abdomen: each part swings after what moves it, the end last.
+  const spring = (k, to, w, z) => { const v = `${k}V`; s[v] = (s[v] || 0) + (w * w * (to - (s[k] || 0)) - 2 * z * w * (s[v] || 0)) * dt; s[k] = (s[k] || 0) + s[v] * dt; };
+  spring('arch', archT, a.fly ? 9 : 5, 0.45); spring('tail', tailT + clamp((archT - s.arch) * 0.5, -0.3, 0.3), a.fly ? 11 : 7, 0.35); spring('side', clamp(yr * 0.24, -0.6, 0.6), 8, 0.4); s.groom = (s.groom || 0) + (groom - (s.groom || 0)) * ease(5, dt);
   a.light += (M.day ** 0.6 - a.light) * ease(1 / 40, dt);
 }
 export function flick(M, a, fx, fz) {
@@ -225,13 +241,14 @@ export function flick(M, a, fx, fz) {
   const h = a.h, s = 1.9 + a.rand() * 1.6; if (a.node?.user === a) a.node.user = null;
   if (a.attached) { a.x += a.nx * a.ride; a.y += a.ny * a.ride; a.z += a.nz * a.ride; }
   let ax = a.x - fx, az = a.z - fz; const l = Math.hypot(ax, az) || 1; ax /= l; az /= l; const bx = -h[0] * 0.75 + ax * 0.45, bz = -h[2] * 0.75 + az * 0.45;
-  a.vx = bx * s + a.nx * 0.8; a.vy = 1.1 + a.rand() * 0.6 + a.ny * 0.4; a.vz = bz * s + a.nz * 0.8; leaveLeaf(a); a.attached = false; a.fly = { flick: true, t: 0 }; a.prey = null; setState(M, a, 'tail-flip', 1);
+  a.vx = bx * s + a.nx * 0.8; a.vy = 1.1 + a.rand() * 0.6 + a.ny * 0.4; a.vz = bz * s + a.nz * 0.8; leaveLeaf(a); a.attached = false; { const l = Math.hypot(a.vx, a.vy, a.vz) || 1; a.fly = { flick: true, t: 0, n: 1 + ((a.rand() * 2.6) | 0), dir: [a.vx / l * s, a.vy / l * s * 0.5, a.vz / l * s] }; } a.prey = null; setState(M, a, 'tail-flip', 1);
 }
 export function writeShrimp(a, d) {
   let o = a.slot * STRIDE * 4; const s = a.anim, r = a.attached ? a.ride : 0;
   d[o++] = a.x + a.nx * r; d[o++] = a.y + a.ny * r; d[o++] = a.z + a.nz * r; d[o++] = a.gone ? 0 : a.len; for (let i = 0; i < 4; i++) d[o++] = a.q[i];
   d[o++] = s.walk; d[o++] = s.walkA; d[o++] = s.flex; d[o++] = s.swim; d[o++] = s.pick; d[o++] = s.pickA; d[o++] = s.beat; d[o++] = a.fear;
-  d[o++] = a.tint; d[o++] = a.clear; d[o++] = a.saddle; d[o++] = a.berried; d[o++] = a.gone ? 0 : a.touch ?? 0; d[o++] = a.light; d[o++] = a.sway || 0; d[o] = a.seed;
+  d[o++] = a.tint; d[o++] = a.clear; d[o++] = a.saddle; d[o++] = a.berried; d[o++] = a.gone ? 0 : a.touch ?? 0; d[o++] = a.light; d[o++] = a.sway || 0; d[o++] = a.seed;
+  d[o++] = clamp(s.arch || 0, -1.2, 0.5); d[o++] = clamp(s.tail || 0, -0.8, 0.6); d[o++] = clamp(s.side || 0, -0.7, 0.7); d[o] = s.groom || 0;
 }
 export function startMoult(M) {
   const c = M.by.cherry.concat(M.by.amano).filter((a) => a.attached && !a.prey), a = c[(M.rand() * c.length) | 0]; if (!a || M.shell.life > 0) return false;
@@ -259,13 +276,20 @@ export function snailGround(M) {
 export function thinkSnail(M, a) {
   const night = M.day < 0.12; a.ok = (n) => n.ways && (!a.node?.ways || a.node.ways.has(n)) && n.y < Math.max(WATER_Y + (night ? 0.35 : -0.1), a.y + 0.02);
   if (!a.wetSeen && a.y > WATER_Y + 0.05) { a.wetSeen = 1; M.log(`${a.name} has climbed out of the water`); } if (a.y < WATER_Y - 0.3) a.wetSeen = 0;
+  if (a.meal && (a.meal.gone || !a.meal.rest || M.t > a.mealTo)) { if (!a.meal.gone) a.fast = M.t + 200; a.meal = null; }
+  if (!a.meal && !a.leafOn && M.t > (a.fast || 0) && M.foods.length && a.node.ways) for (const f of M.foods) if (f.rest && !f.held && Math.hypot(f.x - a.x, f.y - a.y, f.z - a.z) < 1.1) { a.meal = f; a.mealTo = M.t + 240; setState(M, a, 'graze', 60); break; } // smells what has come down beside it
   if (M.t < a.until) return; choose(M, a, [['graze', 0.7 + (night ? 0.3 : 0), 200], ['rest', 0.42, 90], ['climb', night ? 0.25 : 0.08, 200]]);
 }
 /** A broad leaf that lies close enough to creep onto without letting go, and where on it. */
+/** A snail that lives on a broad leaf from the start: few of them can be reached from the stone. */
+export function snailOnLeaf(M, a) {
+  const l = (M.world.perch || []).filter((p) => { if (p.user || p.w < a.len * 0.45 || (p.long ||= long(p)) < 0.5) return false; for (const u of [0.25, 0.5, 0.75]) { M.world.perchAt(p, u, M.clock || 0, spot); if (spot.ny < 0.35 || spot.y > WATER_Y - 0.4 || M.nav.hard(spot.x, spot.y, spot.z) < 0.15) return false; } return true; });
+  if (!l.length) return; const n = leafNode(l[(a.rand() * l.length) | 0], 0.5); if (a.node?.user === a) a.node.user = null; aim(M, n); attach(a, n); land(M, a, n); a.leafOn.in = 0.5; a.leafOn.until = M.t + 300 + a.rand() * 900;
+}
 function leafBeside(M, a) {
   for (const p of M.world.perch || []) {
     if (p.user || p.w < a.len * 0.42 || Math.abs(p.pts[2][0] - a.x) > 1 || Math.abs(p.pts[2][2] - a.z) > 1 || (p.long ||= long(p)) < a.len * 2) continue;
-    for (let u = 0.15; u < 0.8; u += 0.05) { M.world.perchAt(p, u, M.clock, spot); if (spot.ny > 0.2 && Math.hypot(spot.x - a.x, spot.y - a.y, spot.z - a.z) < 0.17) return leafNode(p, u); }
+    for (let u = 0.15; u < 0.8; u += 0.05) { M.world.perchAt(p, u, M.clock, spot); if (spot.ny > 0.2 && Math.hypot(spot.x - a.x, spot.y - a.y, spot.z - a.z) < 0.2) return leafNode(p, u); }
   }
   return null;
 }
@@ -279,10 +303,16 @@ export function moveSnail(M, a, dt) {
     pose(a, dt, 1.2); a.wave = (a.wave + dt * (0.6 + v * 60)) % 628.3; return;
   }
   if (a.node.perch) aim(M, a.node);
-  if (v > 0 && crawl(a, dt, v, 0.35)) {
+  if (!M.snailLeaves) { // broad leaves that touch ground a snail can crawl on
+    M.snailLeaves = []; const N = M.nav.nodes.filter((n) => n.ways && n.wet); for (const p of M.world.perch || []) if (p.w >= 0.075 && (p.long ||= long(p)) > 0.4) for (let u = 0.2; u < 0.78; u += 0.06) { M.world.perchAt(p, u, M.clock, spot); if (spot.ny < 0.2) continue; const n = N.find((n) => Math.hypot(n.x - spot.x, n.y - spot.y, n.z - spot.z) < 0.2); if (n) { M.snailLeaves.push({ p, n }); break; } }
+  }
+  if (a.wants && (M.t > a.wantsTo || a.wants.p.user)) a.wants = null;
+  if (!a.wants && !a.meal && M.t > (a.wantsT ??= M.t + a.rand() * 120)) { a.wantsT = M.t + 240 + a.rand() * 400; const l = M.snailLeaves.filter((q) => !q.p.user && q.p.w >= a.len * 0.42 && a.node.ways?.size && Math.hypot(q.n.x - a.x, q.n.y - a.y, q.n.z - a.z) < 3); if (l.length) { a.wants = l[(a.rand() * l.length) | 0]; a.wantsTo = M.t + 420; } }
+  const f = a.meal, eats = f && !f.gone && Math.hypot(f.x - a.x, f.y - a.y, f.z - a.z) < a.len * 0.6 + 0.06; if (eats) { f.mass -= dt * 0.0007; if (f.mass <= 0.002) f.gone = true; }
+  if (v > 0 && !eats && crawl(a, dt, v, 0.35)) {
     if (a.node.perch) { const n = a.node; if (n.perch.user) { a.node = a.from; return; } land(M, a, n); a.leafOn.in = n.u; a.leafOn.until = M.t + 240 + a.rand() * 500; return; }
-    if (a.rand() < 0.5) { const n = leafBeside(M, a); if (n) { a.node = n; aim(M, n); a.tn = null; return; } }
-    a.node.algae *= 0.3; nextNode(M, a, a.ok, a.state === 'climb' ? [a.x, 9, a.z] : a.y > WATER_Y - 0.1 && M.day > 0.12 ? [a.x, 0, a.z] : null, 1);
+    if (!f && (a.wants || a.rand() < 0.5)) { const n = leafBeside(M, a); if (n) { a.wants = null; a.node = n; aim(M, n); a.tn = null; return; } }
+    a.node.algae *= 0.3; nextNode(M, a, a.ok, f ? [f.x, f.y, f.z] : a.wants ? [a.wants.n.x, a.wants.n.y, a.wants.n.z] : a.state === 'climb' ? [a.x, 9, a.z] : a.y > WATER_Y - 0.1 && M.day > 0.12 ? [a.x, 0, a.z] : null, 1);
   }
   if (!a.node.perch) footing(M, a, dt, [0.42, 0.4, 0.2], 0, 0.02, 0.05); pose(a, dt, 1.2); a.wave = (a.wave + dt * (0.6 + v * 60)) % 628.3;
 }

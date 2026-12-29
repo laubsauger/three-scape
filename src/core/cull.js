@@ -66,24 +66,33 @@ export async function createCuller(scene, occ) {
       m4.premultiply(m.matrixWorld);
       const w = new Float32Array(p.count * 3);
       for (let i = 0; i < p.count; i++) { v.fromBufferAttribute(p, i).applyMatrix4(m4).toArray(w, i * 3); }
-      const cut = (ix) => {
+      const cut = (ix, wide) => {
         const lists = new Map();
         for (let i = 0; i < ix.length; i += 3) {
           const a = ix[i] * 3, b = ix[i + 1] * 3, c = ix[i + 2] * 3;
           const k = cellOf((w[a] + w[b] + w[c]) / 3, (w[a + 1] + w[b + 1] + w[c + 1]) / 3, (w[a + 2] + w[b + 2] + w[c + 2]) / 3);
-          let l = lists.get(k); if (!l) lists.set(k, (l = [])); l.push(ix[i], ix[i + 1], ix[i + 2]);
+          const put = (k) => { let l = lists.get(k); if (!l) lists.set(k, (l = [])); l.push(ix[i], ix[i + 1], ix[i + 2]); };
+          put(k);
+          // The long triangles of the short mesh reach into other cells. If their own cell shows the full mesh they would be missing there, a black wedge.
+          if (wide) {
+            const lo = [0, 1, 2].map((q) => Math.min(w[a + q], w[b + q], w[c + q])), hi = [0, 1, 2].map((q) => Math.max(w[a + q], w[b + q], w[c + q])), o = [HALF.x, 0, HALF.z], n = [NX, NY, NZ];
+            const [x0, y0, z0] = lo.map((v, q) => clampI((v + o[q]) / CELL, n[q])), [x1, y1, z1] = hi.map((v, q) => clampI((v + o[q]) / CELL, n[q]));
+            if (x1 > x0 || y1 > y0 || z1 > z0) for (let z = z0; z <= z1; z++) for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) { const j = x + NX * (y + NY * z); if (j !== k) put(j); }
+          }
         }
         return lists;
       };
-      const full = cut(idx), short = far && cut(far);
+      const full = cut(idx), short = far && cut(far, true);
       // The crown is all fine twigs against the black: it keeps its full mesh.
       if (short && !g.userData.short && m.material.name === 'wood') for (const [k, ix] of full) if (Math.floor(k / NX) % NY >= 3) short.set(k, ix);
       for (const [k, ix] of full) for (let i = 0; i < ix.length; i += 3) { const a = ix[i] * 3; grow(k, w[a], w[a + 1], w[a + 2], 0.25); }
       const parts = [null, full, short || full].map((x) => x && new Map([...x].map(([k, l]) => [k, Uint32Array.from(l)])));
+      // Every cell may show either mesh, so there is room for the larger of the two in each.
+      const room = [...new Set([...parts[1].keys(), ...parts[2].keys()])].reduce((n, k) => n + Math.max(parts[1].get(k)?.length ?? 0, parts[2].get(k)?.length ?? 0), 0);
       slots.forEach((slot, si) => {
         if (si < 5 ? !(wet || dry) : !(mirror || dry)) return;
         if (si > 4 && m.userData.small) return; // too small to be missed in a reflection
-        const attr = new BufferAttribute(new Uint32Array(si < 5 ? idx.length : [...parts[2].values()].reduce((n, l) => n + l.length, 0)), 1);
+        const attr = new BufferAttribute(new Uint32Array(room), 1);
         const h = share(g, attr); h.setDrawRange(0, 0);
         const c = m.isInstancedMesh ? new InstancedMesh(h, m.material, n) : new Mesh(h, m.material);
         if (m.isInstancedMesh) { c.instanceMatrix = m.instanceMatrix; c.instanceColor = m.instanceColor; }
@@ -186,7 +195,8 @@ export async function createCuller(scene, occ) {
     }
     if (p.mirror) { // must be reflected inside the wall
       const dX = X.dot(mir) - p.mirror.w, dP = P.dot(mir) - p.mirror.w;
-      if (Math.abs(dX - dP) > 1e-4) { lat.copy(P).sub(X).multiplyScalar(dX / (dX - dP)).add(X); if (!inRect(lat, axisOf(mir), r * 1.5)) return 0; }
+      // The middle of a cell can lie past the edge of the mirror while its near half still shows in it. Such a line never meets the wall, so there is nothing to test.
+      if (dX < -1e-4) { lat.copy(P).sub(X).multiplyScalar(dX / (dX - dP)).add(X); if (!inRect(lat, axisOf(mir), r * 1.5)) return 0; }
     }
     S.set(A, r * 1.35);
     if (!frustum.intersectsSphere(S)) return 0;

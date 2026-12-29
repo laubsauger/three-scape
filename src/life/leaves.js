@@ -49,11 +49,23 @@ export function createLeaves(world) {
     }
     return hit;
   }
+  const nav = world.nav, D = 0.06, roofOut = (x, z) => { const g = nav.roofAt(x + D, z) - nav.roofAt(x - D, z), k = nav.roofAt(x, z + D) - nav.roofAt(x, z - D), l = Math.hypot(g, k); if (l < 1e-4) return false; hit.x = g / l; hit.y = 0; hit.z = k / l; return true; };
+  /** For a fish on the ground: how far its body reaches under a low leaf, and the way out over the sand. */
+  function below(a) {
+    hit.d = -1; const f = Math.cos(a.yaw), g = Math.sin(a.yaw); let at = 0;
+    for (const t of [0.36, 0, -0.36]) { const d = (t ? 0.07 : 0.12) * a.len - nav.roofAt(a.x + f * a.len * t, a.z + g * a.len * t); if (d > hit.d) { hit.d = d; at = t; } }
+    if (hit.d > -SKIN && !roofOut(a.x + f * a.len * at, a.z + g * a.len * at)) hit.d = -1; return hit;
+  }
   return {
     count: ids.length, gather,
     /** Bends the wish round the leaves ahead. Call it a few times a second; it also remembers which ones are near. */
     steer(a) {
-      const f = Math.cos(a.yaw), g = Math.sin(a.yaw), v = a.speed * a.len, look = 0.2 + a.len * 0.5 + v * 0.7, l = gather(a, a.x + f * look * 0.4, a.y, a.z + g * look * 0.4, look + a.len * 0.5 + 0.1); if (!l.length || a.steep) return;
+      if (a.low && nav) {
+        const f = Math.cos(a.yaw), g = Math.sin(a.yaw), v = a.speed * a.len; let top = 0, X = 0, Z = 0;
+        for (const t of [0.5, 1]) { const r = (0.12 + a.len * 0.5 + v * 0.5) * t, x = a.x + f * r, z = a.z + g * r, w = clamp((0.2 - nav.roofAt(x, z)) / 0.2, 0, 1.5); if (!w || !roofOut(x, z)) continue; let px = hit.x, pz = hit.z; const into = px * f + pz * g; if (into < -0.6) { const s = -g * (a.wx || 0) + f * (a.wz || 0) > 0 ? 1 : -1; px += -g * s * 0.9; pz += f * s * 0.9; } X += px * w; Z += pz * w; top = Math.max(top, w); }
+        if (top) { a.wx += X * 1.3; a.wz += Z * 1.3; const m = Math.hypot(a.wx, a.wy, a.wz) || 1; a.wx /= m; a.wy /= m; a.wz /= m; a.ws *= 1 - 0.35 * Math.min(1, top); }
+      }
+      const f = Math.cos(a.yaw), g = Math.sin(a.yaw), v = a.speed * a.len, look = 0.2 + a.len * 0.5 + v * 0.7, l = gather(a, a.x + f * look * 0.4, a.y, a.z + g * look * 0.4, look + a.len * 0.5 + 0.1); if (!l.length || a.steep > 0.7) return;
       let X = 0, Y = 0, Z = 0, top = 0; const need = a.len * 0.2 + 0.09;
       for (const t of [0.45, 1]) {
         const x = a.x + f * look * t, y = a.y + a.wy * look * t * 0.4, z = a.z + g * look * t; let b = -1, bd = need; for (const i of l) { const d = away(i, x, y, z); if (d < bd) { bd = d; b = i; } } if (b < 0) continue;
@@ -67,7 +79,8 @@ export function createLeaves(world) {
     /** Moves a body out of the leaves, softly over a few frames. */
     push(a, dt) {
       const w = (a.shift ||= [0, 0, 0]); let x = 0, y = 0, z = 0, d = -1, v = 0;
-      if (a.leafs?.length) {
+      if (a.low && nav) { ({ d, x, y, z } = below(a)); if (d > -SKIN) v = Math.min((d + SKIN) * 14, Math.max(0.6, a.speed * a.len * 1.5)); }
+      if (!v && a.leafs?.length) {
         pose(a); ({ d, x, y, z } = contact(a));
         if (d > -SKIN) { if (a.low) { y = 0; const l = Math.hypot(x, z); if (l < 0.35) { x = -Math.sin(a.yaw) * a.hand; z = Math.cos(a.yaw) * a.hand; } else { x /= l; z /= l; } } v = Math.min((d + SKIN) * 16, Math.max(1.2, a.speed * a.len * 1.1)); }
       }

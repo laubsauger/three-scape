@@ -128,6 +128,8 @@ export function createLights(renderer, tier) {
       balance.multiplyScalar(1 / (0.2126 * balance.r * k.r + 0.7152 * balance.g * k.g + 0.0722 * balance.b * k.b));
       // The eye has adapted to the lamps, so the dark room is judged by the same balance and stays neutral, never blue.
       U.roomColor.value.setRGB(0.017 / balance.r, 0.021 / balance.g, 0.02 / balance.b).multiplyScalar(0.12 + 0.88 * r[5]);
+      // Bright enough to see the back by, always well below the lamps of the tank.
+      U.fillColor.value.copy(kelvin(tint(3800), c)).multiplyScalar(level * (0.25 + 0.95 * Math.min(1, r[1])));
       // The lamps of the room burn brighter towards evening. Both are set against the exposure, so the room stays equally dim at any hour.
       uGlow.value.copy(kelvin(2600, c)).multiplyScalar((1.1 - 0.6 * Math.min(1, r[1] + r[3])) * 0.8 / exposure);
       uDay.value.copy(kelvin(r[4], c)).multiplyScalar(r[3] * 3 / exposure);

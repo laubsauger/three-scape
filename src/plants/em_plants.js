@@ -77,7 +77,7 @@ export function fern(r, { fronds = 13, len = 3, pairs = 28, width = 0.42, pinW =
 }
 
 /** Aroids, begonias and their like: rosette of stalked leaves from a short stem. */
-export function rosette(r, { leaves = 10, petiole = 0.45, len = 0.6, w = 0.14, prof = 'lance', ruf = 0.12, rufN = 3, fold = 0.28, asym = 1, rise = 1.7, droop = 0.7, dish = 0, back = 0, nx = 4, ny = 9, stem = 0.012, flower = 0, creep = 0.12, flex = 0.12, thickPet = 1, lobe = 0 } = {}) {
+export function rosette(r, { leaves = 10, petiole = 0.45, len = 0.6, w = 0.14, prof = 'lance', ruf = 0.12, rufN = 3, fold = 0.28, asym = 1, rise = 1.7, droop = 0.7, dish = 0, back = 0, nx = 4, ny = 9, stem = 0.012, flower = 0, creep = 0.12, flex = 0.12, thickPet = 1, lobe = 0, drip = 0, roll = 0 } = {}) {
   const g = new Geo();
   const rz = spine([-creep, 0.015, 0], [1, 0.12, 0], [0, 1, 0], creep * 2, 6, { wob: 0.25, r });
   tube(g, rz, stem * 1.9, stem * 1.6, { sides: 5, rnd: r(), ao: 0.5 });
@@ -89,7 +89,7 @@ export function rosette(r, { leaves = 10, petiole = 0.45, len = 0.6, w = 0.14, p
     const e = st[5], d = norm(add(add(e.d, out(a, 0), 0.75), [r() - 0.5, 0, r() - 0.5], 0.5)), L = len * sz;
     const u = norm(add([0, 1, 0], [r() - 0.5, 0, r() - 0.5], 0.7));
     const ls = spine(add(e.p, d, -back * L), d, u, L, ny, { droop: droop * (0.6 + r() * 0.8), side: (r() - 0.5) * 0.5 });
-    blade(g, ls, { w: w * sz * (0.88 + r() * 0.24), prof, nx, fold, dish, lobe, ruf, rufN, asym: r() < 0.5 ? asym : 1, age, rnd: r(), ao: 0.8 + 0.2 * in_ });
+    blade(g, ls, { w: w * sz * (0.88 + r() * 0.24), prof, nx, fold, dish, lobe, ruf, rufN, drip, roll, asym: r() < 0.5 ? asym : 1, age, rnd: r(), ao: 0.8 + 0.2 * in_ });
   }
   for (let k = 0; k < flower; k++) { // spathe and spadix
     const a = r() * 6.28, st = spine([0, 0.02, 0], out(a, 3), UP, petiole * 1.15 + 0.12, 5, { droop: 0.3 });
@@ -128,7 +128,7 @@ export function pennywort(r, { h = 0.6, R = 0.17 } = {}) {
 export function figLeaf(r) {
   const g = new Geo(), st = spine([0, 0, 0], [0, 0.55, 1], [0, 1, 0], 0.035, 2, { droop: 0.4 });
   tube(g, st, 0.0045, 0.0035, { rnd: r(), far: false });
-  blade(g, spine(st[2].p, [0, 0.28, 1], [0, 1, 0], 0.19, 5, { droop: 0.5 + r() * 0.4, side: (r() - 0.5) * 0.4 }), { w: 0.07, prof: 'heart', nx: 2, fold: 0.3, dish: -0.12, ruf: 0.12, rufN: 2, asym: 0.82, rnd: r(), age: 0.5 });
+  blade(g, spine(st[2].p, [0, 0.28, 1], [0, 1, 0], 0.19, 5, { droop: 0.5 + r() * 0.4, side: (r() - 0.5) * 0.4 }), { w: 0.07, prof: 'heart', nx: 2, fold: 0.3, dish: -0.12, ruf: 0.14, rufN: 2, drip: 0.3, asym: 0.82, rnd: r(), age: 0.5 });
   return fine(g.finish(0.15));
 }
 
@@ -136,7 +136,7 @@ export function figLeaf(r) {
 export function heartLeaf(r) {
   const g = new Geo(), st = spine([0, 0, 0], [0, 0.9, 1], [0, 1, 0], 0.13, 4, { droop: 1.6 });
   tube(g, st, 0.0065, 0.0055, { sides: 4, rnd: r() });
-  blade(g, spine(add(st[4].p, st[4].d, -0.035), st[4].d, [0, 1, 0], 0.36, 7, { droop: 0.7 + r() * 0.6, side: (r() - 0.5) * 0.5 }), { w: 0.135, prof: 'cordate', lobe: 0.7, nx: 4, fold: 0.3, dish: -0.24, ruf: 0.09, rufN: 2, rnd: r(), age: 0.5 });
+  blade(g, spine(add(st[4].p, st[4].d, -0.035), st[4].d, [0, 1, 0], 0.36, 7, { droop: 0.7 + r() * 0.6, side: (r() - 0.5) * 0.5 }), { w: 0.135, prof: 'cordate', lobe: 0.7, nx: 4, fold: 0.3, dish: -0.2, ruf: 0.12, rufN: 2, drip: 0.45, roll: 0.08, rnd: r(), age: 0.5 });
   return broad(g.finish(0.12));
 }
 
@@ -148,7 +148,7 @@ export function restrepia(r, { stems = 11, flowers = 3 } = {}) {
     const st = spine([Math.cos(a) * 0.07 * r(), 0, Math.sin(a) * 0.07 * r()], out(a, 2.6 - in_ * 1.5), UP, L, 6, { droop: 0.3 });
     tube(g, st, 0.013, 0.008, { sides: 4, part: 4, rnd: r(), ao: 0.8 });
     const e = st[6], ld = norm(add(e.d, out(a, 0), 0.55));
-    blade(g, spine(e.p, ld, UP, 0.42 + r() * 0.16, 8, { droop: 0.35 + r() * 0.3 }), { w: 0.095 + r() * 0.03, prof: 'ovate', nx: 4, fold: 0.22, dish: 0.1, age: k < 2 ? 0.9 : 0.35 + r() * 0.3, rnd: r(), ao: 0.9 });
+    blade(g, spine(e.p, ld, UP, 0.42 + r() * 0.16, 8, { droop: 0.35 + r() * 0.3 }), { w: 0.095 + r() * 0.03, prof: 'ovate', nx: 4, fold: 0.26, dish: 0.1, ruf: 0.05, rufN: 2, roll: 0.12, age: k < 2 ? 0.9 : 0.35 + r() * 0.3, rnd: r(), ao: 0.9 });
     if (k >= stems - flowers) {
       const b = a + 0.5, fs = spine(e.p, out(b, 0.75), UP, 0.17, 5, { droop: 0.9 });
       tube(g, fs, 0.0032, 0.0028, { part: 1, rnd: r() });
@@ -188,7 +188,7 @@ export function airPlant(r, { leaves = 34, len = 0.62, flower = 1 } = {}) {
 /** Dead leaf, dry and curled. */
 export function litterLeaf(r) {
   const g = new Geo(), sp = spine([0, 0.02, -0.2], [0, 0.05 * r(), 1], [0, 1, 0], 0.42, 9, { curl: 0.15 - r() * 0.4, side: (r() - 0.5) * 0.9 });
-  blade(g, sp, { w: 0.085, prof: 'ovate', nx: 4, fold: 0.35, dish: 0.35 * r(), ruf: 0.2, rufN: 2 + r(), rnd: r(), age: 0.5 });
+  blade(g, sp, { w: 0.085, prof: 'ovate', nx: 4, fold: 0.35, dish: 0.35 * r(), ruf: 0.24, drip: 0.35, rufN: 2 + r(), rnd: r(), age: 0.5 });
   const st = spine(sp[0].p, [0, 0.2, -1], [0, 1, 0], 0.12, 3, { side: r() - 0.5 }); tube(g, st, 0.005, 0.003);
   return g.finish(0);
 }

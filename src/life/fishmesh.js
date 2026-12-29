@@ -30,7 +30,7 @@ function hull(sp) {
     // Beyond the last vertebra the flesh runs out in a thin rounded tongue between the tail rays.
     const end = Math.min(1, Math.max(0, (s - 0.91) / (tailEnd(sp) - 0.91))); y *= 1 - 0.34 * end ** 2.5; z *= Math.max(0.04, 1 - end ** 1.4);
     // Gill cover: a shallow plate that ends in a step.
-    const ge = gillEdge(y), flank = sstep(0.25, 0.6, Math.abs(q));
+    const ge = gillEdge(y), flank = sstep(0.2, 0.92, Math.abs(q));
     z += flank * Math.min(w(s), sp.sucker ? 0.03 : 0.08) * (0.1 * sstep(ge - 0.14, ge - 0.02, s) - 0.15 * sstep(ge - 0.007, ge + 0.007, s) + 0.05 * sstep(ge, ge + 0.09, s));
     y += sp.snout * (1 - sstep(0, 0.16, s));
     // Cheek hollow around the eye.

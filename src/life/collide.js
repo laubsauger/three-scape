@@ -1,4 +1,4 @@
-// Fish have bodies: a row of flattened balls along the spine as it is drawn, with its bend and its beat. Nobody swims through anybody.
+// Everybody has a body: a row of flattened balls along the spine as it is drawn, with its bend and its beat. Nobody swims through anybody.
 import { FISH, S } from './species.js';
 import { PIVOT } from './fishmesh.js';
 import { clamp } from './brain.js';
@@ -7,6 +7,9 @@ import { spineAt, RIDE } from './loach.js';
 const AT = [0.06, 0.22, 0.38, 0.54, 0.72, 0.92], N = AT.length, LONG = 0.1, TAU = Math.PI * 2;
 const at = (t, s) => { let i = 0; while (i < S.length - 2 && S[i + 1] < s) i++; const k = (s - S[i]) / (S[i + 1] - S[i]); return t[i] + (t[i + 1] - t[i]) * k; };
 const SHAPE = {}; for (const [n, sp] of Object.entries(FISH)) SHAPE[n] = AT.map((s) => { const u = at(sp.U, s), d = at(sp.D, s); return { x: PIVOT - s, y: (u - d) / 2, h: (u + d) / 2, w: at(sp.W, s) }; });
+const row = (x, y, h, w) => x.map((v, i) => ({ x: v, y: y[i], h: h[i], w: w[i] })); // the walkers, by hand: along the body, above its axis, half height, half width
+SHAPE.amano = SHAPE.cherry = row([0.33, 0.2, 0.06, -0.1, -0.25, -0.4], [0.02, 0, 0, 0.01, 0, -0.03], [0.05, 0.08, 0.085, 0.08, 0.065, 0.045], [0.045, 0.065, 0.065, 0.06, 0.05, 0.06]);
+SHAPE.snail = row([0.36, 0.2, 0.06, -0.08, -0.22, -0.36], [0.05, 0.12, 0.17, 0.17, 0.12, 0.05], [0.06, 0.13, 0.18, 0.18, 0.12, 0.05], [0.13, 0.17, 0.2, 0.2, 0.17, 0.12]);
 const ORDER = [1, 0, 2, 3, 4, 5], AHEAD = 2, TURN = new Float64Array(N * 4); // from the pivot forward, then from the pivot back
 const WIDEST = {}; for (const n in SHAPE) WIDEST[n] = Math.max(LONG, ...SHAPE[n].map((k) => Math.max(k.h, k.w)));
 WIDEST.kuhli = RIDE; const tmp = [0, 0, 0], span = (a) => (a.trail ? a.len * 1.7 : a.len);
@@ -40,23 +43,30 @@ function contact(a, b) {
   return hit;
 }
 const pairs = (M, fn) => {
-  const list = M.swimmers ||= M.agents.filter((a) => a.swims || a.trail), n = list.length;
+  const list = M.swimmers ||= M.agents.filter((a) => a.swims || a.trail || a.anim || a.species === 'snail').filter((a) => a.species !== 'frog'), n = list.length;
   for (let i = 1; i < n; i++) { const a = list[i]; let j = i - 1; while (j >= 0 && list[j].x > a.x) { list[j + 1] = list[j]; j--; } list[j + 1] = a; } // nearly in order from the last frame
   for (let i = 0; i < n; i++) list[i].posed = false;
   for (let i = 0; i < n; i++) { const a = list[i]; for (let j = i + 1; j < n; j++) {
-    const b = list[j], R = (span(a) + span(b)) * 0.62, x = b.x - a.x, y = b.y - a.y, z = b.z - a.z; if (x > (span(a) + (M.by.kuhli.length ? 1.4 : 0.8)) * 0.62) break; if ((a.trail && b.trail) || a.state === 'buried' || b.state === 'buried') continue; if (x * x + y * y + z * z > R * R) continue;
+    const b = list[j], R = (span(a) + span(b)) * 0.62, x = b.x - a.x, y = b.y - a.y, z = b.z - a.z; if (x > (span(a) + (M.by.kuhli.length ? 1.4 : 0.8)) * 0.62) break; if ((a.trail && b.trail) || a.gone || b.gone || a.state === 'buried' || b.state === 'buried') continue; if (x * x + y * y + z * z > R * R) continue;
     if (!a.posed) { pose(a); a.posed = true; } if (!b.posed) { pose(b); b.posed = true; } fn(a, b);
   } }
 };
 /** Moves bodies apart, softly over a few frames. The smaller one gives way more, a fish that holds on to something does not. */
 export function collide(M, dt) {
   const k = 1 - Math.exp(-dt * 34);
+  // Who stands on something is moved along it, never off it.
+  const shift = (f, x, y, z, m) => {
+    if (!f.attached || f.swims) { f.x += x * m; f.z += z * m; if (!f.low) f.y += y * m; return; }
+    const n = x * f.nx + y * f.ny + z * f.nz; x -= f.nx * n; y -= f.ny * n; z -= f.nz * n; const l = Math.hypot(x, y, z); if (l < 0.25) { const s = f.hand; x = (f.ny * f.h[2] - f.nz * f.h[1]) * s; y = (f.nz * f.h[0] - f.nx * f.h[2]) * s; z = (f.nx * f.h[1] - f.ny * f.h[0]) * s; } else { x /= l; y /= l; z /= l; }
+    const on = x * f.h[0] + y * f.h[1] + z * f.h[2]; if (on < -0.3) f.bump = M.t; const w = f.leafOn; if (w) { w.u = clamp(w.u + (on * w.dir * m) / (w.p.long || 1), 0.04, 0.96); return; } f.x += x * m; f.y += y * m; f.z += z * m;
+  };
+  const stands = (a) => a.attached && !a.swims, rank = (a) => (a.trail || (a.species === 'oto' && a.attached) ? 3 : a.species === 'snail' ? 2 : stands(a) ? 1 : 0); // the higher does not give way to the lower
   const part = (a, b, again) => {
     const c = contact(a, b), skin = 0.022; if (c.d < -skin) return;
-    const ma = a.trail || (a.species === 'oto' && a.attached) ? 0 : b.len ** 2, mb = b.trail || (b.species === 'oto' && b.attached) ? 0 : a.len ** 2, sum = ma + mb; if (!sum) return; const wa = !!a.low === !!b.low || !ma || !mb ? ma / sum : a.low ? 0.15 : 0.85; // one that lies on the ground cannot give way downwards
+    const ra = rank(a), rb = rank(b), ma = ra === 3 || ra > rb ? 0 : b.len ** 2, mb = rb === 3 || rb > ra ? 0 : a.len ** 2, sum = ma + mb; if (!sum) return; const wa = !!a.low === !!b.low || !ma || !mb ? ma / sum : a.low ? 0.15 : 0.85; // one that lies on the ground cannot give way downwards
     const d = c.d; let { x, y, z } = c, need = 1; if (a.low || b.low) { y = a.low && b.low ? 0 : y; const l = Math.hypot(x, y, z); if (l < 0.2) { x = a.axes[6]; z = a.axes[8]; } else { x /= l; y /= l; z /= l; need = 1 / Math.max(l, 0.4); } } // on the ground they part sideways, and that takes a longer way
     const m = Math.min(Math.max(d, 0) * 0.85 * need + skin * k * 0.5 * Math.min(1, (d + skin) / skin), 1.8 * dt);
-    for (const [f, w, s] of [[a, wa, 1], [b, 1 - wa, -1]]) { if (!w) continue; f.x += x * m * w * s; f.z += z * m * w * s; if (!f.low) f.y += y * m * w * s; if (!again) f.yr += clamp((-f.axes[2] * x + f.axes[0] * z) * s, -1, 1) * w * dt * 9; } // and turns away from it
+    for (const [f, w, s] of [[a, wa, 1], [b, 1 - wa, -1]]) { if (!w) continue; shift(f, x * s, y * s, z * s, m * w); if (!again && !f.anim && !f.attached) f.yr += clamp((-f.axes[2] * x + f.axes[0] * z) * s, -1, 1) * w * dt * 9; } // and turns away from it
     if (!again && d > 0 && a.low && b.low) { pose(a); pose(b); part(a, b, true); }
   };
   pairs(M, (a, b) => { if (!a.air && !b.air) part(a, b, false); });
@@ -64,6 +74,17 @@ export function collide(M, dt) {
 /** Pairs whose drawn bodies cut into each other by more than half a millimetre. */
 export function overlaps(M) { const out = []; pairs(M, (a, b) => { const c = contact(a, b); if (c.d > 0.005) out.push([a, b, c.d]); }); return out; }
 
+/** Keeps the whole length of a fish off wood and stone, not only its middle: it slides past and turns along the wall. */
+export function offWalls(M, a, dt) {
+  const w = (a.wall ||= [0, 0, 0]), skin = 0.02 + a.len * 0.035, L = a.len; if (a.state === 'tend' || (a.steep && a.pk) || a.free > M.t || (!w[0] && !w[2] && M.nav.hard(a.x, a.y, a.z) > L * 0.75)) return; pose(a); const B = a.balls; let top = 0, at = -1;
+  for (const i of [0, 2, 4, 5]) { const d = SHAPE[a.species][i].h * L * 0.75 + skin - M.nav.hard(B[i * 3], B[i * 3 + 1], B[i * 3 + 2]); if (d > top) { top = d; at = i; } }
+  if (at >= 0) M.nav.grad(B[at * 3], B[at * 3 + 1], B[at * 3 + 2], tmp, M.nav.hard); const v = at < 0 ? 0 : Math.min(top * 14, 1.8), k = 1 - Math.exp(-dt * 14);
+  for (let i = 0; i < 3; i++) w[i] += (v ? (a.low && i === 1 ? 0 : tmp[i] * v) - w[i] : -w[i]) * k; if (!v && Math.abs(w[0]) + Math.abs(w[1]) + Math.abs(w[2]) < 1e-3) w[0] = w[1] = w[2] = 0; a.x += w[0] * dt; a.y += w[1] * dt; a.z += w[2] * dt;
+  if (at >= 0 && at < 3) { const into = Math.cos(a.yaw) * tmp[0] + Math.sin(a.yaw) * tmp[2]; if (into < -0.3) a.speed *= Math.exp(-dt * 9 * -into); } // slows down head-on
+  if (at >= 0) a.yr += clamp((-Math.sin(a.yaw) * tmp[0] + Math.cos(a.yaw) * tmp[2]) * (at < 3 ? 1 : -1), -1, 1) * Math.min(1, top * 8) * dt * 8;
+}
+/** How deep the drawn body sits in wood or stone, for the tests. */
+export function inStone(M, a) { pose(a); let d = 0; for (let i = 0; i < N; i++) d = Math.max(d, SHAPE[a.species][i].w * 0.8 * a.len - M.nav.hard(a.balls[i * 3], a.balls[i * 3 + 1], a.balls[i * 3 + 2])); return d; }
 /** Looks half a second ahead and steers clear of whoever would be met. The one behind or below does most of the dodging. */
 export function dodge(M, a) {
   if (a.esc > 0 || a.air || a.state === 'court' || (a.low && a.ws < 0.1)) return; const f = Math.cos(a.yaw), h = Math.sin(a.yaw), va = a.speed * a.len, look = 0.6; let X = 0, Y = 0, Z = 0, brake = 0;

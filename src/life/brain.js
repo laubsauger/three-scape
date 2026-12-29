@@ -31,9 +31,11 @@ export function makeAgent(M, species, i, slot, len, rand) {
     phase: rand(), freq: 1, amp: 0, bend: 0, kick: 0, kt: rand(), peak: 0, pec: rand() * 6, pecBeat: 0.5, pecOpen: 0.2, spread: 0.6, spreadT: 0.6,
     ex: 0, ey: 0, etx: 0, ety: 0, et: 0, mouth: 0, gill: 0, bite: 0, breath: rand() * 6, breathRate: 1.6 + rand() * 1.3,
     esc: 0, pend: 0, pendX: 0, pendZ: 0, freeze: 0, light: 1, pattern: 0, patternT: 0, belly: 0, qw: 1, qx: 0, qy: 0, qz: 0, blend: 1, fq: [0, 0, 0, 1],
-    food: null, away: 0, dead: false,
+    food: null, foodT: 0, carry: null, carryT: 0, away: 0, dead: false,
     me: null, hesT: -1e9, hesTo: 0, tyOld: 0, glance: 0, lookTo: 0, snap: 0, snapW: 0, beatHz: 3, stroke: 0, push: 0, wagT: 0, digging: false, again: 0.6, shove: 0, stop: 0, steep: 0, pk: null, shimmy: false, escV: 0, esc0: 0, esc4: 0, // the motor
-    h1: 1e9, h2: 0, h2v: 0, bendB: 0, sway: 0, swayV: 0, asym: 0, pl: 1e9, arch: 0, blinkT: -1e9, drift: [0, 0, 0], driftT: -1, wash: 0, brake: 0, tilt: 0, low: false, air: 0, good: [0, 3, 0, 0], broke: 0,
+    h1: 1e9, h2: 0, h2v: 0, bendB: 0, sway: 0, swayV: 0, asym: 0, pl: 1e9, arch: 0, blinkT: -1e9, drift: [0, 0, 0], driftT: -1, wash: 0, manner: 'glide', mannerT: -1, even: false, quiet: false, evenK: 1, evenTo: 1, evenT: -1, brake: 0, tilt: 0, low: false, air: 0, good: [0, 3, 0, 0], broke: 0,
+    // What each kind adds for itself. Named here because an object that grows by too many names later becomes slow to read.
+    swims: undefined, gait: undefined, margin: undefined, top: undefined, q: undefined, home: undefined, shoal: undefined, resting: undefined, mark: undefined, trying: undefined, leafs: undefined, lost: undefined, deep: undefined, posed: undefined, balls: undefined, axes: undefined, wall: undefined, shift: undefined, stirT: undefined, wakeT: undefined, tx: undefined, ty: undefined, tz: undefined, pendS: undefined, escYaw: undefined, escDir: undefined, rival: undefined, scared: undefined, free: undefined, mate: undefined, goal: undefined, pausing: undefined, chew: undefined, target: undefined, round: undefined, rounds: undefined, route: undefined, lookT: undefined, met: undefined, flickT: undefined, flick: undefined, crestT: undefined, crest: undefined, crestV: undefined, was: undefined, veer: undefined, brood: undefined, intruder: undefined, chased: undefined, leg: undefined, legT: undefined, rideOn: undefined, h: undefined, node: undefined, from: undefined, attached: undefined, nx: undefined, ny: undefined, nz: undefined, fly: undefined, ride: undefined, tn: undefined, turning: undefined, going: undefined, feel: undefined, off: undefined, anim: undefined, leafOn: undefined, vx: undefined, vy: undefined, vz: undefined, touch: undefined, hy: undefined, boutT: undefined, step: undefined, pace: undefined, rest: undefined, fall: undefined, flareT: undefined, flare: undefined, groomT: undefined, groomTo: undefined, prey: undefined, bump: undefined, bumpT: undefined, tint: undefined, clear: undefined, saddle: undefined, berried: undefined, rise: undefined, bury: undefined, buryT: undefined, gv: undefined, slope: undefined, pit: undefined, searched: undefined, did: undefined, gap: undefined, mass: undefined,
   };
 }
 export const setState = (M, a, s, dwell = 3) => { if (a.state !== s) { a.state = s; a.stateT = 0; } a.until = M.t + dwell; };
@@ -128,7 +130,7 @@ export function swim(M, a, dt) {
   if (a.face !== null) ty = a.face; else if (flat > 0.2) ty = Math.atan2(a.wz, a.wx);
   if (!(a.hesT > M.t - 60)) a.hesT = M.t + r() * sp.pause[1];
   if (M.t > a.hesT) { a.hesT = M.t + (sp.pause[0] + r() * (sp.pause[1] - sp.pause[0])) * me.pace; a.hesTo = M.t + 0.25 + r() * 0.6; }
-  if (M.t < a.hesTo && want < 2) want *= 0.2; // stops for a moment, for no reason one could see
+  if (M.t < a.hesTo && want < 2 && !a.even) want *= 0.2; // stops for a moment, for no reason one could see
   if (!flee && !a.low) ty += sp.wander * (Math.sin(t * 1.7 + me.t0) + 0.6 * Math.sin(t * 3.1 + me.t1));
   // A new direction: the eyes go there first, then the head.
   if (!flee && Math.abs(wrap(ty - a.tyOld)) > 0.6 && !(a.glance > 0)) a.glance = sp.look * (0.6 + 0.9 * r()); a.tyOld = ty;
@@ -148,6 +150,9 @@ export function swim(M, a, dt) {
     else if (still) { a.speed += (sp.hold * me.hold * (Math.sin(t * 1.35 + me.t0) + 0.7 * Math.sin(t * 3.3 + me.t1)) - a.speed) * ease(2.2, dt); } // holds its place, never quite
     else if (row) { // each stroke of the pectorals shoves a little
       const p = Math.max(0, Math.sin(a.pec)), go = want * (0.85 + 0.25 * Math.sin(t * 0.7 + me.t1)); a.speed += ((go / (sp.tau * me.tau)) * (0.2 + 3.2 * p * p) + Math.max(0, go - a.speed) * 0.8) * dt; ampT = sp.glide * (0.5 + 1.4 * clamp(a.speed, 0, 1.2)); freqT = 0.9 + a.speed * 1.1; // the tail joins in, the more the faster
+    } else if (a.even && want > 0.05) { // glides along evenly: the tail wriggles just as much as the pace needs, and the pace wanders
+      const e = sp.even; if (M.t > a.evenT) { a.evenT = M.t + e.every[0] + r() * (e.every[1] - e.every[0]); a.evenTo = e.pace[0] + r() * (e.pace[1] - e.pace[0]); }
+      a.evenK += (a.evenTo - a.evenK) * ease(1.6, dt); const go = want * a.evenK; a.speed += ((go - a.speed) * e.pull + a.speed / (sp.tau * me.tau)) * dt; ampT = (e.amp[0] + e.amp[1] * go) * me.amp; freqT = (e.hz[0] + e.hz[1] * go) * me.beat; a.kt = 0.2; a.again = 0.6;
     } else if (want > sp.steady) { a.peak = want; a.speed += ((want - a.speed) * 4 + a.speed / (sp.tau * me.tau)) * dt; ampT = 0.75 * me.amp; freqT = clamp((want / sp.stride) * me.beat, sp.hz[0], sp.hz[1]); }
     else if (a.kt <= 0 && want > 0.08 && a.speed < want * (a.again ?? 0.6)) bout(a, want + Math.min(want, 1.5) * (sp.over[0] - 1 + r() * (sp.over[1] - sp.over[0])), sp.strokes[0] + r() * (sp.strokes[1] - sp.strokes[0]));
     if (!still || a.speed > 0.3) a.speed *= Math.exp(-dt / (sp.tau * me.tau));
@@ -157,11 +162,11 @@ export function swim(M, a, dt) {
     if (a.low) maxTurn = Math.min(maxTurn, 0.35 + a.speed * 1.5); // a fish on the ground turns by swimming, not on the spot
     if (!still && !a.low && !(a.snap > 0) && a.snapW <= 0 && !(a.glance > 0) && Math.abs(err) > sp.snap.at) { a.snap = sp.snap.time * (0.7 + 0.35 * Math.abs(err)); a.kick = 0; }
     if (a.snap > 0) { maxTurn = sp.snap.rate; gain = 12; quick = 16; }
-    else { if (sp.drive === 'burst' && !still) maxTurn *= a.kick > 0 ? 1.3 : 1, gain *= a.kick > 0 || want > sp.steady ? 1 : sp.coastTurn; if (a.glance > 0) { a.glance -= dt; gain *= 0.1; } }
+    else { if (sp.drive === 'burst' && !still) maxTurn *= a.kick > 0 ? 1.3 : 1, gain *= a.kick > 0 || a.even || want > sp.steady ? 1 : sp.coastTurn; if (a.glance > 0) { a.glance -= dt; gain *= 0.1; } }
     if (a.speed > 3) maxTurn *= 3 / a.speed; // no sharp corners at speed
     a.yr += (clamp(err * gain, -maxTurn, maxTurn) - a.yr) * ease(quick, dt);
   }
-  if (sp.wag[0] && !flee && a.speed < 0.5 && a.kick <= 0) { // sits, and the tail still has something to do
+  if (sp.wag[0] && !flee && !a.even && !a.quiet && a.speed < 0.5 && a.kick <= 0) { // sits, and the tail still has something to do
     if (a.digging) { ampT = sp.wag[0] * (1 + 0.5 * Math.sin(t * 4 + me.t0)); freqT = sp.wag[1] * 1.5; }
     else if (M.t > a.wagT) { if (M.t > a.wagT + 0.5 + a.seed) a.wagT = M.t + 0.6 + r() * sp.wag[2]; ampT = sp.wag[0] * me.amp; freqT = sp.wag[1] * me.beat; }
   }
@@ -172,7 +177,7 @@ export function swim(M, a, dt) {
   body(a, dt);
   // It tips only as far as it climbs or dives, and swings past a little.
   const climb = Math.asin(clamp(a.wy, -1, 1)), tp = (a.low ? 0 : a.steep ? clamp(climb, -a.steep, a.steep) * clamp(a.speed * 2 - 0.2, 0, 1) : still ? 0 : clamp(climb * clamp(a.speed * 0.6, 0, 1), -sp.pitch, sp.pitch)) + a.nose + (a.low ? a.tilt || 0 : 0) + (a.low ? 0 : 0.012 * Math.sin(t * 1.9 + me.t1)), pw = sp.pitchHz * (a.steep ? 1.25 : 1);
-  a.pr += (pw * pw * clamp(tp - a.pitch, -0.45, 0.45) - 2 * sp.pitchDamp * pw * a.pr) * dt; a.pitch += a.pr * dt;
+  a.pr += (pw * pw * clamp((a.low ? clamp(tp, -0.72, 0.5) : tp) - a.pitch, -0.45, 0.45) - 2 * sp.pitchDamp * pw * a.pr) * dt; a.pitch += a.pr * dt;
   a.rr += (sp.rollHz ** 2 * (clamp(a.yr * a.speed * 0.045, -sp.roll, sp.roll) + 0.008 * Math.sin(t * 2.3 + me.t0) - a.roll) - 2 * sp.rollDamp * sp.rollHz * a.rr) * dt; a.roll += a.rr * dt;
   a.pl = a.pl === 1e9 ? a.pitch : a.pl + (a.pitch - a.pl) * ease(1 / (sp.lag * 1.6), dt); a.arch = clamp(a.pitch - a.pl, -0.35, 0.35); // the tail follows up and down as well
 
@@ -227,6 +232,12 @@ export function small(M, a, dt, still) {
   a.pec = (a.pec + dt * 6.283 * sp.pecHz * (0.75 + 0.4 * a.pecBeat + a.fear * 0.4)) % 6283.185;
   a.pecOpen += ((a.esc > 0 ? 0 : clamp(0.16 + slowK * 0.42 + Math.abs(a.yr) * 0.12 + (a.brake || 0), 0, 1)) - a.pecOpen) * ease(6, dt);
   a.spread += (clamp(a.spreadT + Math.abs(a.yr) * 0.08 - a.speed * 0.13 - (a.esc > 0 ? 1 : 0), 0, 1) - a.spread) * ease(5, dt);
+  if (sp.flow) { // big soft fins: they open as it brakes or turns, breathe while it hangs, and the crest has a will of its own
+    a.was ??= a.speed; a.was += (a.speed - a.was) * ease(3, dt); const t = M.t + a.seed * 50;
+    a.spread += clamp((a.was - a.speed) * 0.5 + Math.abs(a.yr) * 0.1 + 0.05 * Math.sin(t * 0.83) + 0.03 * Math.sin(t * 2.1), -0.1, 0.5) * ease(5, dt);
+    const up = clamp((a.crestT ?? 0.2) + 0.05 * Math.sin(t * 0.61) + 0.03 * Math.sin(t * 1.7) - Math.max(0, a.speed - 0.8) * 0.14 - (a.esc > 0 ? 1 : 0), 0, 1); a.crest ??= up;
+    a.crestV = (a.crestV || 0) + (49 * (up - a.crest) - 6 * (a.crestV || 0)) * dt; a.crest = clamp(a.crest + a.crestV * dt, 0, 1); a.spread = clamp(a.spread, 0, 1);
+  }
   a.light += (M.day ** 0.6 - a.light) * ease(1 / (25 + a.seed * 30), dt);
   a.pattern += (a.patternT - a.pattern) * ease(0.35, dt);
 }
@@ -259,7 +270,7 @@ export function frame(f, n, o) {
 export function writeFish(a, d) {
   let o = a.slot * STRIDE * 4; const q = a.q;
   d[o++] = a.x; d[o++] = a.y; d[o++] = a.z; d[o++] = a.len; d[o++] = q[0]; d[o++] = q[1]; d[o++] = q[2]; d[o++] = q[3];
-  d[o++] = a.phase; d[o++] = a.amp; d[o++] = a.bend; d[o++] = a.female; d[o++] = a.spread; d[o++] = a.pec; d[o++] = a.pecBeat; d[o++] = a.pecOpen;
+  d[o++] = a.phase; d[o++] = a.amp; d[o++] = a.bend; d[o++] = a.female; d[o++] = a.gait.flow ? a.spread * 0.999 + Math.round((a.crest || 0) * 1000) : a.spread; /* two in one, see finPose */ d[o++] = a.pec; d[o++] = a.pecBeat; d[o++] = a.pecOpen;
   d[o++] = a.ex; d[o++] = a.ey; d[o++] = a.mouth; d[o++] = a.gill; d[o++] = a.pattern; d[o++] = a.light; d[o++] = a.belly; d[o++] = a.seed;
   d[o++] = a.bendB || 0; d[o++] = a.sway || 0; d[o++] = a.asym || 0; d[o] = a.arch || 0;
 }
@@ -274,26 +285,37 @@ export function peck(M, a, yaw, slope, bite) {
   } else { a.hover = true; a.face = yaw; a.wx = -Math.cos(yaw) * 0.8; a.wz = -Math.sin(yaw) * 0.8; a.wy = -Math.sign(slope) * 0.6; a.ws = 0.4; if (t > 0.75) { a.pk = null; return true; } }
   return false;
 }
+const CRUMB = 0.009, BITE = 0.035, SNATCH = 0.3; // crumbs lighter than this are left to those on the ground; what a mouthful weighs, per length of the fish; how often it makes off with the rest of the flake
 /** Looks for food in reach and steers at it. Returns true while busy. zone(f) filters by height. */
 export function feed(M, a, zone, speed) {
+  if (a.carry) { // off with it, away from the others, until it is swallowed
+    const f = a.carry; if (f.gone || f.held !== a) a.carry = null;
+    else {
+      let x = Math.cos(a.yaw), z = Math.sin(a.yaw); for (const b of M.near(a.x, a.y, a.z, 1.1)) if (b.food === f) { const dx = a.x - b.x, dz = a.z - b.z, d = Math.hypot(dx, dz) + 0.05; x += (dx / d) * 0.9; z += (dz / d) * 0.9; }
+      const l = Math.hypot(x, z) || 1; a.wx = x / l; a.wy = 0.1 * a.hand; a.wz = z / l; a.ws = Math.min(3, speed * 1.05); if (M.t > a.carryT) { a.bite = 1; a.carry = null; f.held = null; eat(M, a, f, f.mass); } return true;
+    }
+  }
   if (a.away > M.t) return a.awayGo || false;
-  if (!M.foods.length || a.fear > 0.6) { a.food = null; return false; }
   const f0 = a.food;
+  if (!M.foods.length || a.fear > 0.6) { if (f0) f0.crowd--; a.food = null; return false; }
   if (!f0 || f0.gone || !zone(f0) || a.rand() < 0.04) {
-    a.food = null; let best = 1e9;
+    if (f0) f0.crowd--; a.food = null; let best = 1e9;
     const sight = (2.5 + a.bold * 4) * (0.25 + 0.75 * M.day) * (1 + M.excite), want = a.hunger + M.excite * 0.5 + a.bold * 0.2;
     if (want < 0.35) return false;
-    for (const f of M.foods) { if (f.gone || !zone(f)) continue; const d = Math.hypot(f.x - a.x, f.y - a.y, f.z - a.z) * (0.8 + a.rand() * 0.4) + f.crowd * 0.25; if (d < sight && d < best) { best = d; a.food = f; } }
+    for (const f of M.foods) { if (f.gone || !zone(f) || (f.mass < CRUMB && !a.low) || f.missed > 2 || (f.held && (!f.held.swims || f.held === a || f.crowd > 2 || a.low))) continue; const d = Math.hypot(f.x - a.x, f.y - a.y, f.z - a.z) * (0.8 + a.rand() * 0.4) + f.crowd * 0.25; if (d < (f.held ? 1.6 : sight) && d < best) { best = d; a.food = f; } }
     if (!a.food) return false;
-    a.food.crowd++; setState(M, a, 'eat', 2);
+    a.food.crowd++; if (a.food !== f0) a.foodT = M.t; setState(M, a, 'eat', 2);
   }
+  if (M.t - a.foodT > 6) { a.food.missed = (a.food.missed || 0) + 1; a.food.crowd--; a.food = null; a.away = M.t + 2 + a.rand() * 4; a.awayGo = false; return false; } // cannot get at it: a leaf or a stone is in the way
   const f = a.food, mx = a.x + Math.cos(a.yaw) * a.len * 0.36, mz = a.z + Math.sin(a.yaw) * a.len * 0.36, my = a.y + Math.sin(a.pitch) * a.len * 0.36;
   const l = Math.hypot(f.x - mx, f.y - my, f.z - mz);
-  toward(a, f.x, f.y - (a.top > 0.1 ? 0 : 0.02), f.z, l < 0.35 ? Math.max(0.6, speed * 0.55) : speed);
+  toward(a, f.x, f.y - (a.top > 0.1 ? 0 : 0.02), f.z, f.held ? speed : l < 0.35 ? Math.max(0.6, speed * 0.55) : speed);
   if (l < 0.07 + a.len * 0.08 || (l < 0.2 && a.rand() < 0.02)) {
-    a.bite = 1; a.food = null; f.crowd = Math.max(0, f.crowd - 1); a.away = M.t + 0.35 + a.rand() * 0.9; a.awayGo = true;
+    a.bite = 1; a.food = null; f.crowd--; a.away = M.t + 0.35 + a.rand() * 0.9; a.awayGo = true;
     const t = a.yaw + a.hand * (0.9 + a.rand()); a.wx = Math.cos(t); a.wz = Math.sin(t); a.wy = -0.25; a.ws = speed;
-    if (a.rand() < 5 / 6) { const k = Math.min(f.mass, a.len * 0.35); f.mass -= k; if (f.mass <= 0.001) f.gone = true; a.hunger = clamp(a.hunger - k * 0.45, 0, 1); a.belly = clamp(a.belly + k * 0.25, 0, 1); M.ate(a, f); }
+    if (f.held) { f.held.carry = null; f.held.away = M.t + 0.5; f.held = null; } // torn out of its mouth
+    if (a.rand() < 5 / 6) { eat(M, a, f, a.len * BITE); if (!f.gone) { M.crumble?.(f, a); if (f.mass0 < 0.2 && !a.low && a.species !== 'hatchet' && a.rand() < SNATCH) { f.held = a; a.carry = f; a.carryT = M.t + 0.8 + a.rand() * 1.8; a.away = 0; } } }
   }
   return true;
 }
+function eat(M, a, f, much) { const k = Math.min(f.mass, much); f.mass -= k; if (f.mass <= 0.002) f.gone = true; a.hunger = clamp(a.hunger - k * 3, 0, 1); a.belly = clamp(a.belly + k * 0.5, 0, 1); M.ate(a, f); }

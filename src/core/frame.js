@@ -14,7 +14,7 @@ import { TANK, HALF, IOR, WATER_Y, LAYER, LAMPS, TABLE_Y } from '../config.js';
 import { lensBlur } from './lens.js';
 import { U } from './env.js';
 import { opticalPaths, setPath, waterEntry, velocityNode, portLine, path } from './optics.js';
-import { causticTexture, transmit, lampAt, lampPos } from './medium.js';
+import { causticTexture, transmit, lampAt, lampPos, voidAt } from './medium.js';
 
 const HALTON = haltonSequence(2, 3, 32);
 const quad = (name, node, extra) => {
@@ -164,14 +164,7 @@ export function createFrame({ renderer, scene, camera, tier, water, lights, cull
       });
       k.mulAssign(hit.mul(ui.contact).mul(smoothstep(-0.35, 0.25, nw.y)).oneMinus());
     });
-    // The void is not quite empty: a dim halo stays behind the tank from every side, so dark leaves keep an outline.
-    const ray = normalize(worldAt(screenUV, 0.5).sub(uCam));
-    const axis = normalize(vec3(0, 5, 0).sub(uCam));
-    const away = smoothstep(4, 20, length(uCam));
-    const off = float(1).sub(dot(ray, axis)).mul(length(uCam).pow(2)).mul(0.0085);
-    const halo = exp(off.mul(-1.15)).mul(away).add(float(1).sub(away).mul(0.35)).mul(U.halo);
-    const glowTint = U.keyColor.mul(0.35).add(U.skyColor.mul(1.5)).add(U.winColor.mul(0.2)).toVar();
-    const bg = mix(vec3(luminance(glowTint)), glowTint, 0.6).mul(vec3(0.0030, 0.0028, 0.0026)).mul(halo.mul(0.55).add(exp(off.mul(-4.2)).mul(away).mul(1.3)));
+    const bg = voidAt(uCam, normalize(worldAt(screenUV, 0.5).sub(uCam)));
     return vec4(c.rgb.mul(k).add(blurVol()).add(bg.mul(step(0.99999, tDepth.sample(screenUV).level(0).x))), 1);
   })(), { depthWrite: true, depthTest: true });
   resolveQuad.material.depthNode = tDepth.sample(screenUV).level(0).x;
@@ -401,7 +394,7 @@ export function createFrame({ renderer, scene, camera, tier, water, lights, cull
       // Water and glass read what is already on screen, so they work from the resolved copy in `main`-sized history.
       renderer.copyTextureToTexture(comp.texture, opaqueCopy(w, h));
       layerOnly(LAYER.SURFACE);
-      const shown = paths.main.filter((p) => p.wet && p.mode === 1);
+      const shown = paths.main.filter((p) => p.wet && p.mode === 1 && !p.plane.y); // seen through the top, the surface itself is painted over all of it
       const direct = { wet: 0, mode: 0 };
       for (const p of skip.surface ? [] : paths.camWet ? [direct] : [...shown, direct]) { setPath(p, paths.camWet, paths.split); renderer.render(scene, camera); }
 
