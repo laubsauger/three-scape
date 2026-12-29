@@ -20,7 +20,7 @@ export default base({
   bed: { x: [-120, -80, -40, 0, 40, 80, 120], z: [45, 20, 0, -22, -45], y: [[0.5, 0.6, 0.5, 0.6, 0.5, 0.6, 0.8], [6, 5, 5, 5, 6, 7, 8], [9, 7, 7, 9, 11, 13, 13], [13, 11, 10, 13, 16, 19, 20], [18, 16, 14, 17, 21, 25, 27]] },
   path: [[-119, 0, 70], [119, 0, 70]],
   rocks: [], wood, sand: true, rubble: 0, litter: 60, leaves: 1, floaters: 0, frogbit: 0, pearls: 0, woodTint: [0.58, 0.47, 0.38], bark: 1, soft: 0.92,
-  flood: 2.3, zones: { floaters: [[20, -44], [118, -44], [118, 10], [40, 6]] },
+  flood: 2.3, tall: true, zones: { floaters: [[20, -44], [118, -44], [118, 10], [40, 6]] },
   epi: { anub: 0, buce: 0, bolb: 0, wood: 0, stone: 0, tufts: 0, up: 0.4, gap: 0.6, moss: 0, sprigs: 0 }, noEpi: true,
   chemistry: { absorb: [0.02, 0.11, 0.5], scatter: 0.0034, haze: [0.3, 0.29, 0.24] },
   look: kelvinLook(0.1, 1.5, (U) => { U.godray.value = 1.1; U.mist.value = 0.00007; U.backWash.value.setRGB(0.34, 0.31, 0.24); U.halo.value = 0.35; U.backPool.value.setRGB(0.2, 0.17, 0.11); U.backAt.value.set(-3.5, 6.8, 0); U.backReach.value.set(5, 2.2, 0); }),

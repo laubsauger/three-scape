@@ -265,6 +265,7 @@ function woodMaterial(renderer, feet) {
   c = c.mul(vec3(...(SC.woodTint ?? [1, 1, 1])));
   c = mix(c, mix(vec3(dot(c, vec3(0.3, 0.6, 0.1))), c, 0.8).mul(1.04), dry.mul(damp.oneMinus()).mul(natural)); // paler and dry above
   const slick = wet.mul(natural).mul(film2.mul(-0.5).add(1)).mul(smoothstep(0.2, 0.6, h)).toVar(); // a thin wet film: broad soft light on the raised grain
+  if (SC.tall) c = c.mul(smoothstep(20, 13, pw.y).mul(0.985).add(0.015)); // trunks that go on into the dark above the tank
   const m = tankMaterial({
     name: 'wood', solid: true, position: positionLocal.add(normalLocal.mul(halfPixel.mul(1.1))), color: c.max(0.003), normal, ao,
     roughness: mix(mix(mix(float(0.9).sub(fibre.mul(0.24)), 0.56, slick), 0.42, soak), 0.92, foot.w), specular: mix(mix(mix(float(0.3), 0.36, slick), 0.45, dry), 0.8, soak),
@@ -297,11 +298,12 @@ export function buildWood(world) {
       { at: new Vector3(2.6, 4.2, 1.2), r: 0.15, hole: 0.7 }, { at: new Vector3(4.5, 2.6, 1.7), r: 0.17, hole: -0.5 }, { at: new Vector3(4.2, 2.9, 0.6), r: 0.13, hole: 0.8 }, { at: new Vector3(0.2, 5.2, 0.8), r: 0.18, hole: 0.4 },
     ] : [{ at: V(w.pts[Math.min(1, w.pts.length - 1)]).add(new Vector3(0.1, 0.1, 0.5)), r: Math.max(0.12, R * 0.4), hole: 0.3 }];
     const part = makeLimb({ buried: world.buried,
-      pts: w.pts, seed: layout.seed + w.i * 3 + 1, rings: Math.round(trunk ? L / 0.046 : L / 0.06), segs: trunk ? 164 : Math.round(24 + R * 84),
+      pts: w.pts, seed: layout.seed + w.i * 3 + 1, rings: Math.round(w.coarse ? L / 0.4 : trunk ? L / 0.046 : L / 0.06), segs: w.coarse ? 16 : trunk ? 164 : Math.round(24 + R * 84),
       tip: w.tip === 'splintered' ? 'splintered' : w.tip === 'open' ? 'open' : 'taper', cap: trunk || w.id === 'W5', gnarl: w.gnarl ?? (trunk ? 1 : 1.15), wander: w.wander ?? (trunk ? 0.5 : 0.8), flare: trunk || w.id === 'W5' ? 0 : 0.45,
       twist: trunk ? 0.13 : 0.32, knots, others, damp, blend: trunk ? 0.5 : 0.42,
     });
     out[w.id] = part; parts.push(part);
+    if (w.coarse) continue;
     world.hard.push({ id: w.id, kind: 'wood', mesh: proxy(part) });
     for (const q of part.spine) if (Math.round(q.s / 0.05) % 3 === 0) world.occ.splat(q.p.x, q.p.y, q.p.z, Math.max(0.1, q.r * 0.85), q.r > 0.3 ? 1.6 : 0.7, [0.1, 0.062, 0.036]);
   }

@@ -24,7 +24,7 @@ export default base({
     { id: 'F1', solo: true, pts: [[-20, 9, 24, 3.4], [-4, 9, 17, 3.0], [10, 11, 11, 2.2], [20, 15, 7, 1]] },
   ],
   rocks: [{ id: 'K1', p: [-22, 9, 12], s: [15, 10, 12], r: [20, 0, -10] }, { id: 'K2', p: [50, 8, 13], s: [17, 11, 12], r: [-30, 0, -10] }, { id: 'K3', p: [30, 9, -14], s: [9, 7, 8], r: [10, 0, -10] }, { id: 'K4', p: [-70, 14, 20], s: [14, 9, 11], r: [40, 0, -10] }],
-  rubble: 40, litter: 90, leaves: 1, floaters: 0, frogbit: 0, pearls: 40, woodTint: [0.7, 0.72, 0.6], bark: 1.1, soft: 0.85, flood: 1.1,
+  tall: true, rubble: 40, litter: 90, leaves: 1, floaters: 0, frogbit: 0, pearls: 40, woodTint: [0.7, 0.72, 0.6], bark: 1.1, soft: 0.85, flood: 1.1,
   zones: { floaters: [[-118, -42], [-70, -42], [-74, 0], [-118, 6]] },
   epi: { anub: 0, buce: 0, bolb: 30, fern: 64, fernY: 1.6, fernK: -0.02, wood: 230, stone: 10, tufts: 30, up: -0.3, gap: 0.27, moss: 0.34, mossFoot: 2.6, sprigs: 11000, anubY: 3 },
   chemistry: { absorb: [0.024, 0.006, 0.02], scatter: 0.0024, haze: [0.15, 0.3, 0.17] },
