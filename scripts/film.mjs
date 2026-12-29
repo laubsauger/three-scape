@@ -30,11 +30,11 @@ await p.evaluate(() => {
     const s = { tall }, dt = 1 / 60, hour = (u) => d.setHour(typeof shot.hour === 'function' ? shot.hour(u) : shot.hour); let waited = 0; hour(0);
     if (shot.find) while (!shot.find(d, s)) { tick(1 / 30); if ((waited += 1 / 30) > 240) return `${shot.name}: nothing found`; if (Math.round(waited * 30) % 60 === 0) await new Promise((r) => setTimeout(r)); }
     if (shot.pick) { // many candidates: the first one that the camera really sees, and not the leaf in front of it
-      let seen = 0; for (const f of shot.pick(d, s)) {
-        s.fish = f; s.at = null; const v = shot.cam(d, s, 0, dt); place(v); d.frame.reset(); for (let i = 0; i < 6; i++) { tick(dt, true); await done(); }
+      let seen = 0; for (let round = 0; round < 25 && !seen; round++) { for (let i = 0; round && i < 90; i++) tick(1 / 30); for (const f of shot.pick(d, s)) {
+        s.fish = f; let sees = true; for (const u of [0, 1]) { if (!sees) break; s.at = null; const v = shot.cam(d, s, u, dt); place(v); d.frame.reset(); for (let i = 0; i < 6; i++) { tick(dt, true); await done(); }
         const far = Math.hypot(...v.p.map((x, i) => x - v.t[i])), depths = await d.frame.probe(0.5, 0.5), clear = depths.filter((z) => Math.abs(Math.abs(z) - far) < 0.35).length / depths.length, fore = depths.filter((z) => Math.abs(z) < far - 0.35).length / depths.length;
-        if (fore < 0.03 && clear > 0.5) { seen = 1; break; }
-      }
+        sees = fore < 0.03 && clear > (shot.clear ?? 0.5); } if (sees) { seen = 1; break; }
+      } }
       if (!seen) return `${shot.name}: nobody in clear view`; s.at = null;
     }
     shot.begin?.(d, s); const warm = Math.round((shot.warm ?? 1) * 60); place(shot.cam(d, s, 0, dt)); d.frame.reset();

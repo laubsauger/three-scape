@@ -21,11 +21,19 @@ export const SHOTS = [
     cam: (d, s, u, dt) => {
       const f = s.fish, k = glide(Math.min(1, Math.max(0, (u - 0.3) / 0.7))), head = [f.x + Math.cos(f.yaw) * 0.17, f.y + 0.03, f.z];
       s.at = s.at ? mix(s.at, head, 1 - Math.exp(-dt * 3)) : head;
-      const tall = grow(s.tall ? 0.95 : 0.52, s.tall ? 27 : 15.5, k), z = grow(4.4, 41, k), t = mix(s.at, [0.6, 5.3, 0], k ** 2.4);
+      const tall = grow(s.tall ? 0.95 : 0.52, s.tall ? 19 : 15.5, k), z = grow(4.4, 41, k), t = mix(s.at, [0.6, 5.3, 0], k ** 2.4);
       return { p: [t[0] + 0.5 * (1 - k), t[1] + 0.2 + 0.4 * k, s.at[2] + z], t, fov: (2 * Math.atan(tall / 2 / z) * 180) / Math.PI };
     },
   },
-  { name: 'school', sec: 4.5, hour: 13, warm: 3, cam: move({ p: [8.4, 2.2, 3.4], t: [0, 3.0, -1.2], fov: 46 }, { p: [7.2, 2.5, 3.1], t: [-0.6, 3.1, -1.2], fov: 46 }) },
+  {
+    name: 'school', sec: 4.5, hour: 13, warm: 3, clear: 0.02,
+    // The thick of the cardinals, wherever they are, seen from the front with the tank behind them.
+    pick: (d) => { const c = d.world.life.agents.filter((a) => a.species === 'cardinal'), near = (a) => c.filter((b) => Math.hypot(a.x - b.x, a.y - b.y, a.z - b.z) < 1.5).length; return c.map((a) => [near(a), a]).filter(([n, a]) => n > 16 && a.z > -2 && a.y > 1.6).sort((a, b) => b[0] - a[0]).slice(0, 4).map(([, a]) => a); },
+    cam: (d, s, u, dt) => {
+      const c = d.world.life.agents.filter((a) => a.species === 'cardinal' && Math.hypot(a.x - s.fish.x, a.y - s.fish.y, a.z - s.fish.z) < 1.8), at = ['x', 'y', 'z'].map((k) => c.reduce((n, a) => n + a[k], 0) / c.length);
+      s.at = s.at ? mix(s.at, at, 1 - Math.exp(-dt * 1.2)) : at; const [x, y, z] = s.at; return { p: [x + 1.6 - 0.9 * glide(u), y - 0.25, Math.min(4.2, z + 4.4)], t: [x, y, z], fov: s.tall ? 60 : 40 };
+    },
+  },
   {
     name: 'cory', sec: 4.5, hour: 12, warm: 1,
     pick: (d) => d.world.life.agents.filter((a) => a.species === 'cory' && a.z > 0.3 && a.y < 1.6 && Math.abs(Math.sin(a.yaw)) < 0.8).sort((a, b) => b.z - a.z),
@@ -44,7 +52,7 @@ export const SHOTS = [
   { name: 'path', sec: 5, hour: 13, warm: 2, cam: (d, s, u) => { const k = glide(u); return s.tall ? { p: [5.4 - 1.2 * k, 3, 20 - 1.5 * k], t: [2.2, 2.9, 0], fov: 30 } : { p: [6.6 - 1.2 * k, 3, 22 - 1.8 * k], t: [3 - 0.4 * k, 2.6, 0], fov: 24 }; } },
   {
     name: 'night', sec: 12, hour: (u) => 17.5 + 5.7 * glide(Math.min(1, u / 0.72)), warm: 2,
-    cam: (d, s, u) => { const k = glide(u); return s.tall ? { p: [6 - 2 * k, 4.6, 34], t: [0.4, 5.2, 0], fov: 46 - 3 * k } : { p: [10.5 - 1.6 * k, 4.4, 29.5 - 1.2 * k], t: [-0.3, 5.3, 0], fov: 29 }; },
+    cam: (d, s, u) => { const k = glide(u); return s.tall ? { p: [6 - 2 * k, 4.6, 34], t: [0.4, 5.2, 0], fov: 33 - 2 * k } : { p: [10.5 - 1.6 * k, 4.4, 29.5 - 1.2 * k], t: [-0.3, 5.3, 0], fov: 29 }; },
   },
 ];
 export { glide, mix, grow };
