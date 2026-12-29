@@ -84,7 +84,7 @@ export default base({
       dorsal: { s0: 0.52, s1: 0.66, h: 0.2, h1: 0.17, a0: 58, a1: 18, rays: 14, seg: 10 }, anal: { s0: 0.36, s1: 0.95, h: 0.085, h1: 0.2, a0: 62, a1: 22, rays: 34, seg: 7 },
       caudal: { len: 0.25, fork: 0.24, spread: 26, rays: 16, seg: 10 }, pectoral: { s: 0.29, y: -0.03, len: 0.21, w: 32, rays: 10, seg: 7, droop: 0.15 }, pelvic: { s: 0.3, len: 0.72, w: 3, rays: 2, seg: 14 }, adipose: { s: 0.86, len: 0.001 },
     });
-    Object.assign(MOTION.rummynose, { ...MOTION.ram, pace: 0.34, pitch: 0.4, turn: 1.3, tail: [8, 0.36], fins: [6, 0.22], pecHz: 1.4, hold: 0.05, pause: [2, 8] }); BODY.rummynose = [0.36, 0.3];
+    Object.assign(MOTION.rummynose, { ...MOTION.ram, flow: false, pace: 0.34, pitch: 0.4, turn: 1.3, tail: [8, 0.36], fins: [6, 0.22], pecHz: 1.4, hold: 0.05, pause: [2, 8] }); BODY.rummynose = [0.36, 0.3];
   },
   skins: {
     cardinal: ({ s, y, ps, py, sc, light, wave, fine, dust, vec3, vec4, float, mix, smoothstep, abs }) => { // copper, with the black wedge that points at the tail

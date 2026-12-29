@@ -53,7 +53,9 @@ export default base({
       caudal: { len: 0.22, fork: 0.02, spread: 24, rays: 16, seg: 8 }, pectoral: { s: 0.3, y: -0.03, len: 0.2, w: 40, rays: 11, seg: 6, droop: 0.15 }, pelvic: { s: 0.34, len: 0.16, w: 18, rays: 6, seg: 5 }, adipose: { s: 0.86, len: 0.001 },
     });
     Object.assign(MOTION.rummynose, { hold: 0.05, drive: 'row', pecHz: 3.2 }); MOTION.rummynose.pace = 0.4;
+    MOTION.ram.flow = false; // short stiff fins, and both sexes alike
     Object.assign(F.ram, { // Julidochromis ornatus: a long body that lies close along the stone
+      she: undefined,
       label: 'Golden Julies', len: 0.72,
       U: st('.012 .046 .074 .092 .101 .102 .098 .090 .078 .064 .060'), D: st('.012 .042 .064 .080 .088 .090 .086 .078 .068 .058 .056'), W: st('.012 .040 .056 .064 .066 .063 .057 .048 .035 .022 .012'),
       snout: 0.004, mouth: 0.05, gill: 0.26, eye: [0.105, 0.03, 0.072],
