@@ -147,10 +147,10 @@ export function createNav(world) {
     return best < -1e8 ? null : best;
   };
 
-  const floor = { free: new Uint8Array(NX * NZ), cost: new Float32Array(NX * NZ), h: new Float32Array(NX * NZ) };
+  const floor = { free: new Uint8Array(NX * NZ), low: new Uint8Array(NX * NZ), even: new Float32Array(NX * NZ), cost: new Float32Array(NX * NZ), h: new Float32Array(NX * NZ) };
   for (let k = 1; k < NZ - 1; k++) for (let i = 1; i < NX - 1; i++) {
     const x = i * C - HALF.x, z = k * C - HALF.z, y = bedAt(x, z), q = i + NX * k; floor.h[q] = y;
-    floor.free[q] = !ground.isLand(x, z) && Math.min(hard(x, y + 0.15, z), hard(x, y + 0.3, z)) > 0.15 ? 1 : 0; floor.cost[q] = 1 + leaf(x, y + 0.2, z) * 2.5 + (sandAt(x, z) > 0 ? 0.35 : 0);
+    floor.free[q] = !ground.isLand(x, z) && Math.min(hard(x, y + 0.15, z), hard(x, y + 0.3, z)) > 0.15 ? 1 : 0; floor.low[q] = !ground.isLand(x, z) && hard(x, y + 0.06, z) > 0.07 ? 1 : 0; floor.even[q] = 1 + (sandAt(x, z) < 0 ? 0.4 : 0); /* thin ones slip under stones and through grass */ floor.cost[q] = 1 + leaf(x, y + 0.2, z) * 2.5 + (sandAt(x, z) > 0 ? 0.35 : 0);
   }
 
   // Walkers live on top of the carpet and the moss, not among their stems.
@@ -194,10 +194,11 @@ export function createNav(world) {
       all.sort((a, b) => b[0] - a[0]); const out = []; for (const [, p] of all) { if (out.length < n && out.every((o) => Math.hypot(o[0] - p[0], o[2] - p[2]) > 1.5)) out.push(p); } return out;
     },
     /** Ways along the floor to a place, round everything that stands on it. dir() gives the next step from anywhere, dist() how far it is. */
-    floorTo(tx, tz) {
+    floorTo(tx, tz, thin = false) {
+      const free = thin ? floor.low : floor.free, cost = thin ? floor.even : floor.cost;
       const K = NX * NZ, far = new Float32Array(K).fill(1e9), at = (x, z) => clamp(Math.round((x + HALF.x) / C), 1, NX - 2) + NX * clamp(Math.round((z + HALF.z) / C), 1, NZ - 2), from = at(tx, tz);
       far[from] = 0; let Q = [from];
-      while (Q.length) { const next = []; for (const q of Q) for (const [s, l] of [[1, 1], [-1, 1], [NX, 1], [-NX, 1], [NX + 1, 1.41], [NX - 1, 1.41], [1 - NX, 1.41], [-1 - NX, 1.41]]) { const n = q + s; if (!floor.free[n]) continue; const d = far[q] + l * floor.cost[n] + Math.abs(floor.h[n] - floor.h[q]) * 5; if (d < far[n] - 1e-4) { far[n] = d; next.push(n); } } Q = next; }
+      while (Q.length) { const next = []; for (const q of Q) for (const [s, l] of [[1, 1], [-1, 1], [NX, 1], [-NX, 1], [NX + 1, 1.41], [NX - 1, 1.41], [1 - NX, 1.41], [-1 - NX, 1.41]]) { const n = q + s; if (!free[n]) continue; const d = far[q] + l * cost[n] + Math.abs(floor.h[n] - floor.h[q]) * 5; if (d < far[n] - 1e-4) { far[n] = d; next.push(n); } } Q = next; }
       return {
         dist: (x, z) => far[at(x, z)] * C,
         dir(x, z, out) {

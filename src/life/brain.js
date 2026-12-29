@@ -1,6 +1,7 @@
 // The parts every animal shares: traits and needs, utility choice, the swimming motor, fear, eating, and writing to the rig.
 import { HALF, WATER_Y, FILTER } from '../config.js';
 import { STRIDE } from './rig.js';
+import { own } from './motion.js';
 
 export const clamp = (x, a, b) => (x < a ? a : x > b ? b : x);
 export const ease = (rate, dt) => 1 - Math.exp(-rate * dt);
@@ -21,7 +22,7 @@ export function current(x, y, z, t, flow, out) {
 export function makeAgent(M, species, i, slot, len, rand) {
   const tr = () => clamp(0.5 + (rand() + rand() + rand() - 1.5) * 0.55, 0.05, 0.95);
   return {
-    species, i, slot, name: '', rand, x: 0, y: 3, z: 0, yaw: rand() * 6.28, pitch: 0, roll: 0, yr: 0, pr: 0, speed: 0, sx: 0, sy: 0, sz: 0,
+    species, i, slot, name: '', rand, x: 0, y: 3, z: 0, yaw: rand() * 6.28, pitch: 0, roll: 0, yr: 0, pr: 0, rr: 0, speed: 0, sx: 0, sy: 0, sz: 0,
     baseLen: len, len: len * (0.92 + rand() * 0.16), female: rand() < 0.5 ? 1 : 0, seed: rand(),
     bold: tr(), active: tr(), social: tr(), aggro: tr(), hand: rand() < 0.5 ? -1 : 1,
     hunger: 0.25 + rand() * 0.4, energy: 0.6 + rand() * 0.4, fear: 0, curious: rand(), lonely: 0, mood: rand(),
@@ -31,6 +32,8 @@ export function makeAgent(M, species, i, slot, len, rand) {
     ex: 0, ey: 0, etx: 0, ety: 0, et: 0, mouth: 0, gill: 0, bite: 0, breath: rand() * 6, breathRate: 1.6 + rand() * 1.3,
     esc: 0, pend: 0, pendX: 0, pendZ: 0, freeze: 0, light: 1, pattern: 0, patternT: 0, belly: 0, qw: 1, qx: 0, qy: 0, qz: 0, blend: 1, fq: [0, 0, 0, 1],
     food: null, away: 0, dead: false,
+    me: null, hesT: -1e9, hesTo: 0, tyOld: 0, glance: 0, lookTo: 0, snap: 0, snapW: 0, beatHz: 3, stroke: 0, push: 0, wagT: 0, digging: false, again: 0.6, shove: 0, stop: 0, steep: 0, pk: null, shimmy: false, escV: 0, esc0: 0, esc4: 0, // the motor
+    h1: 1e9, h2: 0, h2v: 0, bendB: 0, sway: 0, swayV: 0, asym: 0, pl: 1e9, arch: 0, blinkT: -1e9, drift: [0, 0, 0], driftT: -1, wash: 0, brake: 0, tilt: 0, low: false, air: 0, good: [0, 3, 0, 0], broke: 0,
   };
 }
 export const setState = (M, a, s, dwell = 3) => { if (a.state !== s) { a.state = s; a.stateT = 0; } a.until = M.t + dwell; };
@@ -112,86 +115,114 @@ function fireStartle(M, a) {
   a.scared = M.t;
 }
 
-/** The motor: turns the wish into kicks, glides, turns, banking and fin work. Runs every frame. */
+/** A few strokes of the tail that end at a wanted speed: the more is missing, the wider and quicker. */
+function bout(a, peak, n) {
+  const sp = a.gait, need = clamp((peak - a.speed) / 2, 0, 1); a.peak = peak; a.beatHz = clamp((peak / sp.stride) * (1 + 0.3 * need) * a.me.beat, sp.hz[0], sp.hz[1]);
+  a.stroke = (sp.amp[0] + (sp.amp[1] - sp.amp[0]) * need) * a.me.amp; a.kick = n / (2 * a.beatHz); a.push = Math.max(0, peak - a.speed) / a.kick;
+}
+/** The motor. Strokes of the tail or the pectorals push, the water brakes, the head starts a turn and the body follows it. Values in motion.js. */
 export function swim(M, a, dt) {
-  const L = a.len, sp = a.gait;
+  const L = a.len, sp = a.gait, me = (a.me ||= own(a)), r = a.rand, t = M.t * me.pace;
   if (a.pend > 0 && (a.pend -= dt) <= 0) { a.pend = 0; fireStartle(M, a); }
-  let ty = a.yaw, maxTurn = sp.turn, rate = 7, bendT, ampT, freqT, tp = 0;
-  const flat = Math.hypot(a.wx, a.wz);
+  const still = a.face !== null || a.hover, flat = Math.hypot(a.wx, a.wz), flee = a.esc > 0; let want = still ? 0 : a.ws, ty = a.yaw, maxTurn = sp.turn * me.turn, gain = sp.gain, quick = sp.quick, ampT = sp.glide * (0.4 + 0.6 * clamp(a.speed, 0, 1)), freqT = 1.1 + 0.5 * a.speed;
   if (a.face !== null) ty = a.face; else if (flat > 0.2) ty = Math.atan2(a.wz, a.wx);
-  if (a.esc > 0) {
+  if (!(a.hesT > M.t - 60)) a.hesT = M.t + r() * sp.pause[1];
+  if (M.t > a.hesT) { a.hesT = M.t + (sp.pause[0] + r() * (sp.pause[1] - sp.pause[0])) * me.pace; a.hesTo = M.t + 0.25 + r() * 0.6; }
+  if (M.t < a.hesTo && want < 2) want *= 0.2; // stops for a moment, for no reason one could see
+  if (!flee && !a.low) ty += sp.wander * (Math.sin(t * 1.7 + me.t0) + 0.6 * Math.sin(t * 3.1 + me.t1));
+  // A new direction: the eyes go there first, then the head.
+  if (!flee && Math.abs(wrap(ty - a.tyOld)) > 0.6 && !(a.glance > 0)) a.glance = sp.look * (0.6 + 0.9 * r()); a.tyOld = ty;
+  const err = wrap(ty - a.yaw); a.lookTo = err;
+  a.snapW = (a.snapW || 0) - dt;
+  if (flee) {
     a.esc -= dt; const early = a.esc > a.esc0 - 0.07;
-    ty = a.escYaw; maxTurn = 26; rate = 38; if (!early && a.shoal) { a.esc4 = (a.esc4 || 0) - dt; if (a.esc4 <= 0) { a.esc4 = 0.08; const f = 0.35 + a.speed * L * 0.12, x = a.x + Math.cos(ty) * f, z = a.z + Math.sin(ty) * f; if (M.nav.clear(x, a.y, z) < a.margin) { M.nav.grad(x, a.y, z, g); const k = Math.cos(ty) * g[2] - Math.sin(ty) * g[0]; a.escYaw = wrap(ty + (Math.sign(k) || a.hand) * 0.5); } } } // slides along a wall instead of into it
-    if (!early && a.escV) { a.speed = Math.max(a.speed, a.escV); a.escV = 0; }
-    a.speed *= Math.exp(-dt / (a.shoal ? 0.42 : 0.28)); ampT = early ? 0.2 : 1.25; freqT = 6 + a.speed * 0.9;
-    a.kt = 0.5;
-  } else if (sp.style === 'burst') {
-    a.kt -= dt;
-    if (a.kick > 0) { a.kick -= dt; a.speed += (a.peak - a.speed) * ease(11, dt); ampT = 0.62 + Math.min(0.6, a.peak * 0.16); freqT = clamp(a.peak / 0.62, 2.6, 13); }
-    else {
-      a.speed *= Math.exp(-dt / (sp.glide || 0.85)); ampT = 0.16; freqT = Math.max(0.9, a.speed * 0.8);
-      if (a.kt <= 0 && a.ws > 0.1 && a.speed < a.ws * 0.82) { a.peak = a.ws * (1.2 + a.rand() * 0.4); a.kick = 0.14 + a.rand() * 0.14 + (a.ws < 1 ? 0.06 : 0); a.kt = (a.ws > 2 ? 0.2 : 0.4) + a.rand() * 0.65; }
-    }
-  } else if (sp.style === 'row') {
-    a.speed += ((a.face !== null || a.hover ? 0 : a.ws * (0.7 + 0.6 * Math.max(0, Math.sin(a.pec))) * (0.85 + 0.3 * Math.sin(M.t * 0.7 + a.seed * 60))) - a.speed) * ease(a.ws > a.speed ? 3.2 : 2, dt); // each stroke of the pectorals shoves a little
-    const k = clamp((a.speed - 0.7) / 1.6, 0, 1); ampT = 0.1 + k * 0.95; freqT = 0.8 + a.speed / 0.62 * k + 0.4;
+    ty = a.escYaw; a.snap = 0; if (!early && a.shoal) { a.esc4 = (a.esc4 || 0) - dt; if (a.esc4 <= 0) { a.esc4 = 0.08; const f = 0.35 + a.speed * L * 0.12, x = a.x + Math.cos(ty) * f, z = a.z + Math.sin(ty) * f; if (M.nav.clear(x, a.y, z) < a.margin) { M.nav.grad(x, a.y, z, g); const k = Math.cos(ty) * g[2] - Math.sin(ty) * g[0]; a.escYaw = wrap(ty + (Math.sign(k) || a.hand) * 0.5); } } } // slides along a wall instead of into it
+    if (!early && a.escV) { a.speed += Math.max(0, a.escV - a.speed) * ease(28, dt); if (a.speed > a.escV * 0.9) a.escV = 0; } // the second half of the C throws it forward, within a few hundredths of a second
+    if (!a.escV) a.speed *= Math.exp(-dt / (a.shoal ? 0.42 : 0.28)); ampT = early ? 0.2 : 1.25; freqT = 6 + a.speed * 0.9; a.kt = 0.5; a.kick = 0;
+    a.yr += (clamp(wrap(ty - a.yaw) * 22, -26, 26) - a.yr) * ease(38, dt);
   } else {
-    a.speed += ((a.hover ? 0 : a.ws) - a.speed) * ease(a.ws > a.speed ? 7 : 4, dt);
-    const go = Math.max(a.speed, Math.hypot(a.sx, a.sy, a.sz) / L);
-    ampT = 0.05 + clamp(go / 1.8, 0, 1) * 0.85; freqT = 1.2 + go / 0.62;
+    a.kt -= dt; const row = sp.drive === 'row' && want <= sp.rowUp && !a.steep;
+    if (a.snap > 0) { // the C: head round, tail still where it was, then the stroke that takes it away
+      a.snap -= dt; ampT = 0.12; freqT = 2; if (a.snap <= 0) { a.snapW = 0.5 + r(); bout(a, Math.max(want, 0.9) + Math.min(Math.max(want, 0.9), 1.5) * (0.3 + 0.4 * r()), 2 + r()); a.phase = a.yr > 0 ? 0.55 : 0.05; }
+    } else if (a.kick > 0) { a.kick -= dt; a.speed += (a.push + a.speed / (sp.tau * me.tau)) * dt; ampT = a.stroke; freqT = a.beatHz; if (a.kick <= 0) { const q = r(); a.kt = (want > 2 ? 0.05 : 0.1) + r() * 0.25 * me.pace; a.again = (sp.again[0] + r() * (sp.again[1] - sp.again[0])) * (q < 0.15 ? 0.55 : 1); if (q > 0.85) { a.kt = 0.05; a.again = 1.1; } /* mostly even, now and then a long glide or two bouts in a row */ } }
+    else if (still) { a.speed += (sp.hold * me.hold * (Math.sin(t * 1.35 + me.t0) + 0.7 * Math.sin(t * 3.3 + me.t1)) - a.speed) * ease(2.2, dt); } // holds its place, never quite
+    else if (row) { // each stroke of the pectorals shoves a little
+      const p = Math.max(0, Math.sin(a.pec)), go = want * (0.85 + 0.25 * Math.sin(t * 0.7 + me.t1)); a.speed += ((go / (sp.tau * me.tau)) * (0.2 + 3.2 * p * p) + Math.max(0, go - a.speed) * 0.8) * dt; ampT = sp.glide * (0.5 + 1.4 * clamp(a.speed, 0, 1.2)); freqT = 0.9 + a.speed * 1.1; // the tail joins in, the more the faster
+    } else if (want > sp.steady) { a.peak = want; a.speed += ((want - a.speed) * 4 + a.speed / (sp.tau * me.tau)) * dt; ampT = 0.75 * me.amp; freqT = clamp((want / sp.stride) * me.beat, sp.hz[0], sp.hz[1]); }
+    else if (a.kt <= 0 && want > 0.08 && a.speed < want * (a.again ?? 0.6)) bout(a, want + Math.min(want, 1.5) * (sp.over[0] - 1 + r() * (sp.over[1] - sp.over[0])), sp.strokes[0] + r() * (sp.strokes[1] - sp.strokes[0]));
+    if (!still || a.speed > 0.3) a.speed *= Math.exp(-dt / (sp.tau * me.tau));
+    if (a.shove > a.speed) a.speed += (a.shove - a.speed) * ease(9, dt); // pressing on with the snout in the ground
+    if (a.stop > 0) { a.stop -= dt; a.speed *= Math.exp(-dt * 9); } // the pectorals spread against the water
+    // Steering.
+    if (a.low) maxTurn = Math.min(maxTurn, 0.35 + a.speed * 1.5); // a fish on the ground turns by swimming, not on the spot
+    if (!still && !a.low && !(a.snap > 0) && a.snapW <= 0 && !(a.glance > 0) && Math.abs(err) > sp.snap.at) { a.snap = sp.snap.time * (0.7 + 0.35 * Math.abs(err)); a.kick = 0; }
+    if (a.snap > 0) { maxTurn = sp.snap.rate; gain = 12; quick = 16; }
+    else { if (sp.drive === 'burst' && !still) maxTurn *= a.kick > 0 ? 1.3 : 1, gain *= a.kick > 0 || want > sp.steady ? 1 : sp.coastTurn; if (a.glance > 0) { a.glance -= dt; gain *= 0.1; } }
+    if (a.speed > 3) maxTurn *= 3 / a.speed; // no sharp corners at speed
+    a.yr += (clamp(err * gain, -maxTurn, maxTurn) - a.yr) * ease(quick, dt);
   }
-  if (a.low && a.esc <= 0) maxTurn = Math.min(maxTurn, 0.35 + a.speed * 1.5); // a fish on the ground turns by swimming, not on the spot
-  if (sp.style === 'burst' && a.esc <= 0) maxTurn *= a.kick > 0 ? 1.25 : 0.72; // the tail beat carries it round, the glide straightens out
+  if (sp.wag[0] && !flee && a.speed < 0.5 && a.kick <= 0) { // sits, and the tail still has something to do
+    if (a.digging) { ampT = sp.wag[0] * (1 + 0.5 * Math.sin(t * 4 + me.t0)); freqT = sp.wag[1] * 1.5; }
+    else if (M.t > a.wagT) { if (M.t > a.wagT + 0.5 + a.seed) a.wagT = M.t + 0.6 + r() * sp.wag[2]; ampT = sp.wag[0] * me.amp; freqT = sp.wag[1] * me.beat; }
+  }
   if (a.shimmy) { ampT = 0.75; freqT = 5.5; }
-  // Turning: spring towards the wanted heading, limited, so nothing ever snaps.
-  const err = wrap(ty - a.yaw), slow = a.speed < 0.5 ? 1.35 : 1;
-  a.yr += (clamp(err * (a.esc > 0 ? 22 : 3.6), -maxTurn * slow, maxTurn * slow) - a.yr) * ease(rate, dt);
   a.yaw = wrap(a.yaw + a.yr * dt);
-  tp = clamp(Math.asin(clamp(a.wy, -1, 1)) * clamp(0.25 + a.speed * 0.5, 0, 1), -sp.pitch, sp.pitch) + a.nose + (a.low ? a.tilt || 0 : 0) + Math.sin(M.t * 0.9 + a.seed * 40) * 0.035;
-  a.pr += ((tp - a.pitch) * 5 - a.pr) * ease(8, dt); a.pitch += a.pr * dt;
-  a.roll += (clamp(a.yr * a.speed * 0.09, -0.3, 0.3) + (a.lean || 0) - a.roll) * ease(4, dt);
-  bendT = clamp(a.yr / Math.max(0.9, a.speed) * 0.62, -1.5, 1.5);
-  if (a.esc > a.esc0 - 0.07) bendT = a.escDir * 2.6;
-  a.bend += (bendT - a.bend) * ease(a.esc > 0 ? 40 : 9, dt);
-  a.amp += (ampT * (0.9 + a.seed * 0.2) - a.amp) * ease(a.kick > 0 ? 16 : 6, dt);
-  a.freq += (freqT - a.freq) * ease(9, dt);
-  a.phase = (a.phase + a.freq * dt) % 1;
+  a.amp += (ampT - a.amp) * ease(ampT > a.amp ? 18 : 5.5, dt); a.freq += (freqT - a.freq) * ease(ampT > a.amp ? 14 : 5, dt); a.phase = (a.phase + a.freq * dt) % 1;
+  if (!a.shimmy) a.speed += (a.speed / sp.tau) * 0.9 * clamp(a.amp * 1.6, 0, 1) * Math.cos(12.566 * (0.8 - a.phase)) * dt; // two pushes a beat, when the tail crosses the middle
+  body(a, dt);
+  // It tips only as far as it climbs or dives, and swings past a little.
+  const climb = Math.asin(clamp(a.wy, -1, 1)), tp = (a.low ? 0 : a.steep ? clamp(climb, -a.steep, a.steep) * clamp(a.speed * 2 - 0.2, 0, 1) : still ? 0 : clamp(climb * clamp(a.speed * 0.6, 0, 1), -sp.pitch, sp.pitch)) + a.nose + (a.low ? a.tilt || 0 : 0) + (a.low ? 0 : 0.012 * Math.sin(t * 1.9 + me.t1)), pw = sp.pitchHz * (a.steep ? 1.25 : 1);
+  a.pr += (pw * pw * clamp(tp - a.pitch, -0.45, 0.45) - 2 * sp.pitchDamp * pw * a.pr) * dt; a.pitch += a.pr * dt;
+  a.rr += (sp.rollHz ** 2 * (clamp(a.yr * a.speed * 0.045, -sp.roll, sp.roll) + 0.008 * Math.sin(t * 2.3 + me.t0) - a.roll) - 2 * sp.rollDamp * sp.rollHz * a.rr) * dt; a.roll += a.rr * dt;
+  a.pl = a.pl === 1e9 ? a.pitch : a.pl + (a.pitch - a.pl) * ease(1 / (sp.lag * 1.6), dt); a.arch = clamp(a.pitch - a.pl, -0.35, 0.35); // the tail follows up and down as well
 
   // Travel: forward along the nose, plus small sculled corrections and the drift of the water.
-  const cp = Math.cos(a.pitch), v = a.speed * L * dt, still = a.face !== null || a.hover;
-  const kx = still ? a.wx * a.ws * L : 0, kz = still ? a.wz * a.ws * L : 0, ky = a.wy * a.ws * L * (still ? 1 : 0.45);
+  const cp = Math.cos(a.pitch), v = a.speed * L * dt;
+  const side = Math.min(a.ws, sp.scull) * L, kx = still ? a.wx * side : 0, kz = still ? a.wz * side : 0, ky = a.steep ? 0 : a.wy * (still ? side : a.ws * L * 0.35);
   const e = ease(2.6, dt);
   const clr = a.low ? M.nav.clearLow : M.nav.clear;
-  const margin = a.free > M.t ? a.margin * (a.deep > 4 ? 0.02 : 0.45) : a.margin; // squeezing out of a tight spot
+  const margin = a.free > M.t ? a.margin * (a.deep > 4 ? 0.02 : 0.45) : a.steep && a.pk ? a.margin * 0.3 : a.margin; // squeezing out of a tight spot
   let c = clr(a.x, a.y, a.z), sx = kx, sy = ky, sz = kz;
   if (c < margin) { M.nav.grad(a.x, a.y, a.z, g, clr); const k = (margin - c) * 2.4; sx += g[0] * k; sy += g[1] * k; sz += g[2] * k; }
   a.sx += (sx - a.sx) * e; a.sy += (sy - a.sy) * e; a.sz += (sz - a.sz) * e;
-  const w = (a.drift ||= [0, 0, 0]); if (!(M.t < a.driftT)) { a.driftT = M.t + 0.1 + 0.05 * a.seed; current(a.x, a.y, a.z, M.t, M.flow, w); } // the water changes slowly
+  const w = a.drift; if (!(M.t < a.driftT)) { a.driftT = M.t + 0.1 + 0.05 * a.seed; current(a.x, a.y, a.z, M.t, M.flow, w); } // the water changes slowly
   const dr = 0.045 * (sp.drift ?? 1) + (a.wash || 0);
   a.x += Math.cos(a.yaw) * cp * v + (a.sx + w[0] * dr) * dt; a.z += Math.sin(a.yaw) * cp * v + (a.sz + w[2] * dr) * dt;
   a.y += Math.sin(a.pitch) * v + (a.sy + w[1] * dr) * dt;
   if (!a.air) {
-    const top = WATER_Y - a.top; if (a.y > top) a.y -= Math.min(a.y - top, 1.5 * dt + (a.y - top) * 0.3);
+    const top = WATER_Y - a.top; if (a.y > top) a.y -= (a.y - top) * ease(9, dt);
     c = clr(a.x, a.y, a.z);
     const hard = margin * 0.55;
-    if (c < hard) { M.nav.grad(a.x, a.y, a.z, g, clr); const k = Math.min(hard - c, 3 * dt + 0.004); a.x += g[0] * k; a.y += g[1] * k; a.z += g[2] * k; if (c < hard * 0.6) a.speed *= Math.exp(-dt * 6); }
+    if (c < hard) { M.nav.grad(a.x, a.y, a.z, g, clr); const k = Math.min((hard - c) * ease(16, dt), 2.5 * dt); a.x += g[0] * k; a.y += g[1] * k; a.z += g[2] * k; if (c < hard * 0.6) a.speed *= Math.exp(-dt * 6); }
     a.x = clamp(a.x, -HALF.x + 0.06, HALF.x - 0.06); a.z = clamp(a.z, -HALF.z + 0.06, HALF.z - 0.06); a.y = clamp(a.y, M.nav.bedAt(a.x, a.z) + 0.05, WATER_Y - 0.02);
   }
   const q = a.q || (a.q = [0, 0, 0, 1]); quat(a.yaw, a.pitch, a.roll, q);
   if (a.blend < 1) { a.blend = Math.min(1, a.blend + dt * 2.6); slerp(a.fq, q, a.blend * a.blend * (3 - 2 * a.blend), q); }
   small(M, a, dt, still);
 }
+/** The body follows its head: each half takes over the heading of the one in front a little later, and the tail end swings past on a spring. */
+function body(a, dt) {
+  const sp = a.gait, lag = a.esc > 0 || a.snap > 0 ? sp.lag * 0.8 : sp.lag * clamp(1.7 / (0.7 + Math.max(0, a.speed)), 0.55, 1.5), F = sp.flex, w = sp.tail[0], z = sp.tail[1];
+  if (a.h1 === 1e9) a.h1 = a.h2 = a.yaw;
+  a.h1 += wrap(a.yaw - a.h1) * ease(1 / lag, dt); let p = wrap(a.yaw - a.h1); if (Math.abs(p) > F) { p = Math.sign(p) * F; a.h1 = a.yaw - p; }
+  a.h2v += (w * w * wrap(a.h1 - a.h2) - 2 * z * w * a.h2v) * dt; a.h2 = wrap(a.h2 + a.h2v * dt); let q = wrap(a.h1 - a.h2); if (Math.abs(q) > F) { q = Math.sign(q) * F; a.h2 = a.h1 - q; a.h2v = a.yr; }
+  // The heading behind the pivot runs as bend * x - bendB * x^2 through both halves (0.29 and 0.64 lengths back), see spine() in fishpose.js.
+  a.bendB = ((p + q) / 0.64 - p / 0.29) / 0.35; a.bend = p / 0.29 - a.bendB * 0.29;
+  const fw = sp.fins[0], fz = sp.fins[1]; a.swayV += (fw * fw * (clamp(a.yr * 0.16, -0.8, 0.8) - a.sway) - 2 * fz * fw * a.swayV) * dt; a.sway += a.swayV * dt; // loose fin edges
+  a.asym = clamp(a.yr * 0.45, -0.5, 0.5) * clamp(1.3 - a.speed, 0, 1); // slow turns are rowed with one pectoral
+}
 /** Eyes, gills, mouth, fins, light adaptation. */
 export function small(M, a, dt, still) {
   const sp = a.gait;
   if (M.t > a.et) { a.et = M.t + 0.4 + a.rand() ** 2 * 2.6; const w = a.rand() < 0.3 ? 0.15 : 1; a.etx = (a.rand() - 0.5) * 0.85 * w; a.ety = (a.rand() - 0.55) * 0.65 * w; }
-  const lead = clamp(a.yr * 0.22, -0.45, 0.45);
-  a.ex += (a.etx - lead - a.ex) * ease(24, dt); a.ey += (a.ety - a.pitch * 0.5 - a.ey) * ease(24, dt);
+  const turn = clamp((a.lookTo || 0) * 0.45 + a.yr * 0.08, -0.5, 0.5), lead = a.glance > 0 ? turn * 1.3 + a.etx : turn; let ety = a.ety;
+  if (sp.blink) { if (!(a.blinkT > M.t - 30)) a.blinkT = M.t + a.rand() * sp.blink[1]; if (M.t > a.blinkT) { ety = -1.15; if (M.t > a.blinkT + 0.13) a.blinkT = M.t + (a.rand() < 0.15 ? 0.2 : sp.blink[0] + a.rand() * (sp.blink[1] - sp.blink[0])); } } // corydoras roll the eye down for a moment
+  a.ex += (a.etx - lead - a.ex) * ease(24, dt); a.ey += (ety - a.pitch * 0.5 - a.ey) * ease(ety < -1 ? 45 : 24, dt);
   a.breath += dt * a.breathRate * (1 + a.fear * 0.9 + a.speed * 0.15) * 6.283;
   a.bite = Math.max(0, a.bite - dt * 4.5);
   const b = Math.sin(a.breath);
   a.mouth = Math.max(0.1 + b * 0.09, Math.sin(Math.min(1, a.bite) * Math.PI)) + (a.chew ? 0.25 + 0.25 * Math.sin(a.breath * 2.3) : 0); a.gill = 0.45 - b * 0.45 + a.bite * 0.5;
-  const slowK = clamp(1 - a.speed / 0.9, 0, 1), pecT = a.esc > 0 ? 0 : a.flut ?? Math.max(slowK, still ? 0.9 : 0) * sp.scull;
+  const slowK = clamp(1 - a.speed / 0.9, 0, 1), pecT = a.esc > 0 ? 0 : a.flut ?? Math.max(slowK, still ? 0.9 : 0) * sp.scullFin;
   a.pecBeat += (pecT - a.pecBeat) * ease(5, dt);
   a.pec = (a.pec + dt * 6.283 * sp.pecHz * (0.75 + 0.4 * a.pecBeat + a.fear * 0.4)) % 6283.185;
   a.pecOpen += ((a.esc > 0 ? 0 : clamp(0.16 + slowK * 0.42 + Math.abs(a.yr) * 0.12 + (a.brake || 0), 0, 1)) - a.pecOpen) * ease(6, dt);
@@ -229,9 +260,20 @@ export function writeFish(a, d) {
   let o = a.slot * STRIDE * 4; const q = a.q;
   d[o++] = a.x; d[o++] = a.y; d[o++] = a.z; d[o++] = a.len; d[o++] = q[0]; d[o++] = q[1]; d[o++] = q[2]; d[o++] = q[3];
   d[o++] = a.phase; d[o++] = a.amp; d[o++] = a.bend; d[o++] = a.female; d[o++] = a.spread; d[o++] = a.pec; d[o++] = a.pecBeat; d[o++] = a.pecOpen;
-  d[o++] = a.ex; d[o++] = a.ey; d[o++] = a.mouth; d[o++] = a.gill; d[o++] = a.pattern; d[o++] = a.light; d[o++] = a.belly; d[o] = a.seed;
+  d[o++] = a.ex; d[o++] = a.ey; d[o++] = a.mouth; d[o++] = a.gill; d[o++] = a.pattern; d[o++] = a.light; d[o++] = a.belly; d[o++] = a.seed;
+  d[o++] = a.bendB || 0; d[o++] = a.sway || 0; d[o++] = a.asym || 0; d[o] = a.arch || 0;
 }
 
+/** Picks at the ground or a wall: lines up, swims at it on a slant with its tail, bites, backs off with the pectorals and is level again. True when done. */
+export function peck(M, a, yaw, slope, bite) {
+  const k = (a.pk ||= { leg: 0, t: M.t }), t = M.t - k.t, c = Math.cos(slope), next = (leg) => { k.leg = leg; k.t = M.t; }; a.wx = Math.cos(yaw) * c; a.wz = Math.sin(yaw) * c; a.wy = Math.sin(slope); a.hover = false; a.face = null; a.steep = 0;
+  if (k.leg === 0) { a.hover = true; a.face = yaw; a.ws = 0; if (Math.abs(wrap(yaw - a.yaw)) < 0.3 || t > 1.5) next(1); }
+  else if (k.leg === 1) {
+    const f = a.len * 0.4, x = a.x + Math.cos(a.yaw) * Math.cos(a.pitch) * f, y = a.y + Math.sin(a.pitch) * f, z = a.z + Math.sin(a.yaw) * Math.cos(a.pitch) * f, d = Math.min(M.nav.hard(x, y, z), y - M.nav.live(x, z)); a.steep = Math.abs(slope); a.ws = d < 0.12 ? 0.5 : 0.95;
+    if (d < 0.05) { a.bite = 1; bite?.(x, z); a.stop = 0.22; next(2); } else if (t > 1.6) next(2);
+  } else { a.hover = true; a.face = yaw; a.wx = -Math.cos(yaw) * 0.8; a.wz = -Math.sin(yaw) * 0.8; a.wy = -Math.sign(slope) * 0.6; a.ws = 0.4; if (t > 0.75) { a.pk = null; return true; } }
+  return false;
+}
 /** Looks for food in reach and steers at it. Returns true while busy. zone(f) filters by height. */
 export function feed(M, a, zone, speed) {
   if (a.away > M.t) return a.awayGo || false;

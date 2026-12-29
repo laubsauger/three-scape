@@ -6,7 +6,7 @@ import { clamp, wrap, setState, toward, avoid, feed, startle, dist } from './bra
 export function makeShoals(M, species, fish, n) {
   const shoals = [];
   for (let i = 0; i < n; i++) shoals.push({ species, id: i, goal: null, mode: 'drift', until: 0, leader: null, leadUntil: 0, route: null, dir: 1, x: 0, y: 3, z: 0, size: 0 });
-  fish.forEach((a, i) => { a.shoal = shoals[i % n]; });
+  fish.forEach((a, i) => { a.shoal = a.home = shoals[i % n]; });
   return shoals;
 }
 /** How crowded a place is, or is about to be, with other shoals. */
@@ -39,7 +39,7 @@ function newGoal(M, s) {
 export function thinkShoals(M) {
   M.stations ||= M.nav.stations(M.rand);
   // A shoal that has swallowed the others falls apart again: one end of it goes its own way.
-  if (M.day > 0.12) for (const sp of ['cardinal', 'rummynose']) { const l = M.shoals.filter((s) => s.species === sp).sort((p, q) => q.size - p.size), big = l[0], small = l[l.length - 1]; if (big.size > M.by[sp].length * (sp === 'cardinal' ? 0.42 : 0.75) && small.size < 4 && big.mode !== 'flee' && big.mode !== 'huddle' && M.rand() < 0.02) { const t = M.rand() * 6.28, c = Math.cos(t), h = Math.sin(t); M.by[sp].filter((a) => a.shoal === big).sort((p, q) => (p.x - q.x) * c + (p.z - q.z) * h).slice(0, big.size / 2 | 0).forEach((a) => { a.shoal = small; a.own = M.t + 25; }); small.goal = null; } }
+  if (M.day > 0.12) for (const sp of ['cardinal', 'rummynose']) { const l = M.shoals.filter((s) => s.species === sp).sort((p, q) => q.size - p.size), big = l[0], small = l[l.length - 1]; if (big.size > M.by[sp].length * (sp === 'cardinal' ? 0.42 : 0.75) && small.size < 4 && big.mode !== 'flee' && big.mode !== 'huddle' && M.rand() < 0.02) { const t = M.rand() * 6.28, c = Math.cos(t), h = Math.sin(t); M.by[sp].filter((a) => a.shoal === big).sort((p, q) => (p.x - q.x) * c + (p.z - q.z) * h).slice(0, big.size / 2 | 0).forEach((a) => { a.shoal = a.home = small; a.own = M.t + 25; }); small.goal = null; } }
   for (const s of M.shoals) {
     let x = 0, y = 0, z = 0, n = 0, b = null, bs = -1;
     for (const a of M.by[s.species]) if (a.shoal === s) { x += a.x; y += a.y; z += a.z; n++; const v = a.bold + (a.lead || 0) + a.rand() * 0.5 - (a.food ? 1 : 0); if (v > bs) { bs = v; b = a; } }
@@ -72,7 +72,8 @@ export function thinkSchool(M, a) {
     let best = a.shoal, n = (c.get(a.shoal) || 0) + 1.5; for (const [k, v] of c) if (v > n) { n = v; best = k; }
     if (a.shoal.size > 1) a.shoal = best;
   }
-  if (a.rand() < 0.0012) a.shoal = M.shoals.filter((s) => s.species === a.species)[(a.rand() * 9) % M.shoals.filter((s) => s.species === a.species).length | 0];
+  // Who has strayed into another shoal goes back to its own after a while, unless that one is gone.
+  if (a.shoal === a.home) a.gone0 = M.t; else if (M.t - a.gone0 > 45 + 120 * a.seed && !night && a.fear < 0.3) { if (a.home.size > 2) { a.shoal = a.home; a.own = M.t + 40; } else a.home = a.shoal; }
   a.spreadT = night ? 0.35 : 0.6; a.resting = night; a.patternT = a.fear > 0.35 ? 1 : 0;
   if (a.state === 'spar' || a.state === 'eat' || a.state === 'dart' || a.state === 'display') { if (M.t < a.until) return; }
   // A ram coming near closes the ranks; one in a hurry starts a flight, see steerRam.
@@ -82,6 +83,8 @@ export function thinkSchool(M, a) {
   else if (a.rand() < 0.035 * a.active + 0.01) { // a nip at something on a leaf, a stone or drifting by
     setState(M, a, 'pick', 2.2 + a.rand() * 2);
     a.tx = a.x + Math.cos(a.yaw) * 0.7 + (a.rand() - 0.5) * 0.6; a.tz = a.z + Math.sin(a.yaw) * 0.7 + (a.rand() - 0.5) * 0.6; a.ty = a.y - a.rand() * 0.7 + 0.15;
+  } else if (a.rand() < 0.0009 && a.shoal.mode !== 'stream' && a.shoal.mode !== 'shade') { // a little play: one shoots ahead, a neighbour goes after it
+    const y = a.yaw + (a.rand() - 0.5) * 1.2, b = M.near(a.x, a.y, a.z, 0.9).find((q) => q !== a && q.shoal === a.shoal && q.state === a.shoal.mode); a.tx = a.x + Math.cos(y) * 2; a.ty = a.y + (a.rand() - 0.4) * 0.5; a.tz = a.z + Math.sin(y) * 2; a.after = null; a.dash = 2.4 + a.rand() * 0.8; setState(M, a, 'dart', 0.7 + a.rand() * 0.6); if (b) { b.after = a; b.dash = a.dash * 0.9; setState(M, b, 'dart', 0.9 + a.rand() * 0.6); }
   } else if (a.rand() < 0.012 * (1.4 - a.social) && a.shoal.mode !== 'stream') setState(M, a, 'dawdle', 3 + a.rand() * 6); // stays behind to look at something, then hurries after the others
   else if (M.t > a.until) setState(M, a, a.shoal.mode, 3);
 }
@@ -98,7 +101,7 @@ export function steerSchool(M, a) {
   a.face = null; a.shimmy = false; a.nose = 0;
   if (a.state === 'dart') { const q = a.after; toward(a, q ? q.x : a.tx, q ? q.y : a.ty, q ? q.z : a.tz, a.dash); if (t > a.until) { a.after = null; setState(M, a, 'drift', 2); } return avoid(M, a, 0.5, 0.2); }
   if (a.state === 'display') { // a male shows himself: fins wide, nose a little down, shivering on the spot
-    a.face = a.yaw + 0.05 * a.hand; a.wx = a.wy = a.wz = 0; a.ws = 0; a.spreadT = 1; a.nose = -0.22; a.shimmy = Math.sin(t * 2.3 + a.seed * 9) > 0; if (t > a.until) { a.nose = 0; setState(M, a, 'drift', 3); } return avoid(M, a, 0.3, 0.2); }
+    a.face = a.yaw + 0.05 * a.hand; a.wx = a.wy = a.wz = 0; a.ws = 0; a.spreadT = 1; a.nose = -0.1; a.shimmy = Math.sin(t * 2.3 + a.seed * 9) > 0; if (t > a.until) { a.nose = 0; setState(M, a, 'drift', 3); } return avoid(M, a, 0.3, 0.2); }
   if (a.state === 'pick') { const l = toward(a, a.tx, a.ty, a.tz, 1.5); if (l < L * 0.6 || t > a.until) { a.bite = 1; setState(M, a, 'drift', 2); } return avoid(M, a, 0.4, 0.2); }
   let rx = 0, ry = 0, rz = 0, ax = 0, az = 0, cx = 0, cy = 0, cz = 0, n = 0, na = 0;
   const mode = s.mode, loose = night ? 1.5 : (mode === 'forage' ? 1.7 : mode === 'shade' ? 1.4 : mode === 'stream' ? 1.05 : rummy ? 1.1 : 1.25) * (mode === 'huddle' ? 0.62 : 1 - 0.45 * clamp(a.fear * 1.6, 0, 1)), rep = L * 1.25 * loose, sight = L * (night ? 3.5 : 6.5);
@@ -132,7 +135,7 @@ export function steerSchool(M, a) {
   const river = mode === 'stream' && gl < 2.4; let into = 0;
   if (river) { const c = M.flowAt(a.x, a.y, a.z), v = Math.hypot(c[0], c[2]) + 1e-3, ux = -c[0] / v, uz = -c[2] / v; a.wash = 0.42; into = Math.max(0.3, v * 0.42 / L + (gx * ux + gz * uz) * 1.1); a.wx = a.wx * 0.4 + ux * 1.6; a.wz = a.wz * 0.4 + uz * 1.6; }
   const l = Math.hypot(a.wx, a.wy, a.wz) || 1; a.wx /= l; a.wy = clamp(a.wy / l, -0.6, 0.6); a.wz /= l;
-  if (a.state === 'dawdle' && mode !== 'flee') { a.ws = 0.12; a.nose = -0.12; a.lonely = 1; return avoid(M, a, 0.5, 0.4); }
+  if (a.state === 'dawdle' && mode !== 'flee') { a.ws = 0.12; a.nose = 0; a.lonely = 1; return avoid(M, a, 0.5, 0.4); }
   const base = { drift: 0.5, relocate: 1.45, travel: 1.8, mill: 0.95, settle: 0.12, forage: 0.75, shade: 0.22, flee: 3.4, huddle: 0.55 }[mode] ?? 0.6;
   a.ws = (night ? 0.1 + 0.05 * a.active + (gl > 2.6 ? 0.3 : 0) + (a.state === 'relocate' ? 0.4 : 0) : base * (0.75 + a.active * 0.5) + a.lonely * 1.4 + (mode === 'huddle' ? 0.2 : 0.8) * a.fear) * (0.8 + 0.35 * Math.sin(t * 0.31 + s.id * 2.1) * (mode === 'shade' ? 0 : 1)) * (1 - 0.15 * a.belly) + clamp((gl - 2.5) * 0.12, 0, 0.5);
   if (mode === 'huddle') a.ws += clamp((gl - 0.25) * 2.4, 0, 2.6); // hurry back to the others
@@ -184,7 +187,7 @@ export function steerHatchet(M, a) {
   if (a.air) return;
   const f = a.food, zone = (q) => q.y > WATER_Y - 0.5;
   if (feed(M, a, zone, 4 + a.bold * 3)) {
-    if (a.bite === 1) { M.ripple(a.x + Math.cos(a.yaw) * a.len * 0.3, a.z + Math.sin(a.yaw) * a.len * 0.3, 0.13, 0.035); if (f?.kind === 'insect') M.log('A hatchetfish snatched a fly from the surface'); }
+    if (a.bite === 1) { M.ripple(a.x + Math.cos(a.yaw) * a.len * 0.3, a.z + Math.sin(a.yaw) * a.len * 0.3, 0.2, 0.07); if (f?.kind === 'insect') M.log('A hatchetfish snatched a fly from the surface'); }
     return avoid(M, a, 0.3, 0);
   }
   const h = a.home || M.hatchHome, night = M.day < 0.12, r = a.rand, t = M.t; let rx = 0, rz = 0; const own = a.len * (1.4 + a.seed * 2.2);
@@ -199,7 +202,7 @@ export function steerHatchet(M, a) {
   else { // nose to the current, edging sideways to its spot
     const w = Math.min(1, d * 0.9), to = Math.atan2(uz + dz / (d + 0.1) * w * 1.2 + rz * 1.5, ux + dx / (d + 0.1) * w * 1.2 + rx * 1.5) + (a.look || 0); a.wx = Math.cos(to); a.wz = Math.sin(to); a.ws = night ? 0.22 : 0.4 + 0.5 * Math.min(1, d);
   }
-  if (t > (a.strokeT || 0) && t > a.freeze) { a.kt = 0; a.strokeT = t + (a.state === 'regroup' || d > 1.2 ? 0.35 + r() * 0.7 : 0.7 + r() ** 2 * 4.5) * (night ? 2 : 1); if (r() < 0.25) a.strokeT = t + 0.3; } // single strokes, sometimes two or three together
+  if (t > (a.strokeT || 0) && t > a.freeze) { a.kt = 0; M.ripple(a.x - Math.cos(a.yaw) * a.len * 0.4, a.z - Math.sin(a.yaw) * a.len * 0.4, 0.13, 0.018 + 0.012 * r()); a.strokeT = t + (a.state === 'regroup' || d > 1.2 ? 0.35 + r() * 0.7 : 0.7 + r() ** 2 * 4.5) * (night ? 2 : 1); if (r() < 0.25) a.strokeT = t + 0.3; } // single strokes, sometimes two or three together
   a.flut = a.kick > 0 ? 1.1 : t < a.strokeT - 0.4 && t > a.strokeT - 0.8 ? 0.6 : 0.12 + 0.12 * a.seed; a.wy = up;
   avoid(M, a, 0.6, 0.2); a.wy = clamp(a.wy, -0.7, 0.7);
 }

@@ -1,13 +1,13 @@
 // GPU rig shared by all animals. The CPU writes a few vec4s per animal into one storage buffer (this frame and last
 // frame); every species has its own vertex pose function that reads them, so an animal costs no matrices or bones.
 import { InstancedBufferGeometry, InstancedBufferAttribute, Mesh, StorageBufferAttribute, BufferAttribute } from 'three/webgpu';
-import { Fn, vec3, vec4, float, storage, uint, normalLocal, varyingProperty, cross, attribute, struct } from 'three/tsl';
+import { Fn, vec3, vec4, float, storage, uint, normalLocal, varyingProperty, cross, attribute, struct, mrt, normalize, cameraViewMatrix } from 'three/tsl';
 import { MeshoptSimplifier } from 'meshoptimizer';
 import { tankMaterial } from '../core/material.js';
 import { LAYER } from '../config.js';
 import { addPlatelets } from './guanine.js';
 
-export const STRIDE = 6, MAX = 800; // vec4s per animal, animals (food and tiny life included)
+export const STRIDE = 7, MAX = 800; // vec4s per animal, animals (food and tiny life included)
 /** A coarse index over the same vertices, for schools far away and for reflections. */
 function shortIndex(g, ratio, error = 0.03) {
   const p = g.attributes.position, b = g.attributes.fbase || g.attributes.base, pos = new Float32Array(p.count * 3), body = g.attributes.aux && b;
@@ -35,18 +35,24 @@ export function createRig(world) {
     end(camera) {
       attr.needsUpdate = true; 
       const c = camera.position, zoom = 1 / Math.tan((camera.fov * Math.PI) / 360);
-      for (const l of lods) { // whoever is large on screen gets the full mesh
+      camera.updateMatrixWorld(); const v = camera.matrixWorldInverse.elements, P = camera.projectionMatrix.elements, px = Math.hypot(P[0], 1), py = Math.hypot(P[5], 1);
+      const inView = (x, y, z, r) => { // is any of a ball with radius r inside the picture
+        const X = v[0] * x + v[4] * y + v[8] * z + v[12], Y = v[1] * x + v[5] * y + v[9] * z + v[13], Z = v[2] * x + v[6] * y + v[10] * z + v[14];
+        return Z < r && Math.abs(P[0] * X + P[8] * Z) < r * px - Z && Math.abs(P[5] * Y + P[9] * Z) < r * py - Z;
+      };
+      for (const l of lods) { // whoever is large on screen gets the full mesh. Out of the picture the far one is enough for reflections and side panes
         let n = 0, f = 0, y = 0; const N = l.near.attributes.who.array, F = l.far.attributes.who.array, Y = l.tiny.attributes.who.array;
-        for (let i = 0; i < l.count; i++) { const o = (l.base + i) * STRIDE * 4, s = data[o + 3]; if (!s) continue; const d = Math.hypot(data[o] - c.x, data[o + 1] - c.y, data[o + 2] - c.z); const big = (s * zoom) / d; if (big > l.nearAt) N[n++] = i; else if (big > 0.085) F[f++] = i; else Y[y++] = i; }
+        for (let i = 0; i < l.count; i++) { const o = (l.base + i) * STRIDE * 4, s = data[o + 3]; if (!s) continue; const d = Math.hypot(data[o] - c.x, data[o + 1] - c.y, data[o + 2] - c.z); const big = (s * zoom) / d; if (big > l.nearAt && inView(data[o], data[o + 1], data[o + 2], s)) N[n++] = i; else if (big > 0.085) F[f++] = i; else Y[y++] = i; }
         l.near.instanceCount = n; l.far.instanceCount = f; l.tiny.instanceCount = y; l.tinyMesh.visible = y > 0 && !l.hidden; l.near.attributes.who.needsUpdate = l.tiny.attributes.who.needsUpdate = l.far.attributes.who.needsUpdate = true;
         l.nearMesh.visible = n > 0 && !l.hidden; l.farMesh.visible = f > 0 && !l.hidden; l.allMesh.visible = !l.hidden;
+        for (const [a, b] of l.twins) b.visible = a.visible;
       }
     },
     settle() { data.copyWithin(half, 0, half); attr.needsUpdate = true;  },
     state: (base, prev = false) => (k) => buf.element(uint(attribute('who', 'float').add(0.5)).add(uint(base)).mul(STRIDE).add(k + (prev ? MAX * STRIDE : 0))),
     /**
      * One instanced draw. pose(state) returns { p, n, t } in world space (nodes); surface() returns tankMaterial options,
-     * plus `alpha` (float node) for real blending.
+     * plus `alpha` (float node) for real blending, and `airy` (with `mask`) for things that are partly as clear as glass.
      */
     draw({ name, geometry, base, count, pose, surface, where = 'wet', mirror = true, shadow = true, order = 0 }) {
       const short = geometry.index.count > 900 ? shortIndex(geometry, 0.3 * (geometry.userData.coarse || 1)) : geometry.index;
@@ -64,14 +70,24 @@ export function createRig(world) {
         return r.p;
       })();
       const prevWorld = Fn(() => pose(rig.state(base, true)).p)();
-      const o = surface(T);
-      const m = tankMaterial({ name, position, prevWorld, ...o });
-      if (o.plates) addPlatelets(m, ...o.plates);
-      if (o.alpha) { m.transparent = true; m.depthWrite = !!o.depthWrite; m.outputNode = vec4(m.outputNode.xyz, o.alpha); }
+      const material = (part) => {
+        const o = surface(T);
+        if (part) o.mask = o.mask.and(part === 'solid' ? o.alpha.greaterThan(0.65) : o.alpha.lessThanEqual(0.65));
+        const m = tankMaterial({ name, position, prevWorld, ...o });
+        if (o.plates) addPlatelets(m, ...o.plates);
+        if (o.alpha) { m.transparent = true; m.depthWrite = !!o.depthWrite && part !== 'clear'; m.outputNode = vec4(m.outputNode.xyz, o.alpha); }
+        // What lies behind something clear keeps its own shade: a normal that leans down and to the viewer takes no contact shadow.
+        if (part === 'clear') m.mrtNode = mrt({ ...m.mrtNode.outputNodes, normal: vec4(normalize(vec3(0, 0, 1).sub(cameraViewMatrix.transformDirection(vec3(0, 1, 0)).mul(0.5))).mul(0.5).add(0.5), 0) });
+        m.airy = !!o.airy; return m;
+      };
+      // The light in the water is added later, as far as the depth goes. Something clear must leave the depth alone, or it cuts
+      // a black hole into that light. So fins are drawn in two goes: the dense parts with depth, the clear parts without.
+      const m = material(), clear = m.airy && material('clear'), solid = m.airy && material('solid');
       const put = (index, tag, opts, mat = m) => { const mesh = new Mesh(make(index), mat); mesh.name = name + tag; mesh.renderOrder = order; world.place(mesh, where, opts); return mesh; };
-      const nearMesh = put(geometry.index, '', { mirror: false, shadow: false }), farMesh = put(short, ' far', { mirror: false, shadow: false }), tinyMesh = put(least, ' tiny', { mirror: false, shadow: false }), allMesh = put(least, ' reflected', { mirror, shadow });
+      const main = (index, tag) => put(index, tag, { mirror: false, shadow: false }, clear || m), nearMesh = main(geometry.index, ''), farMesh = main(short, ' far'), tinyMesh = main(least, ' tiny'), allMesh = put(least, ' reflected', { mirror, shadow });
       allMesh.layers.disable(LAYER.WET); allMesh.layers.disable(LAYER.DRY);
-      const l = { tinyMesh, tiny: tinyMesh.geometry, least: least.count / 3, near: nearMesh.geometry, far: farMesh.geometry, nearMesh, farMesh, allMesh, base, count, full: geometry.index.count / 3, nearAt: geometry.userData.nearAt || 0.24, short: short.count / 3, hidden: false };
+      const twins = solid ? [nearMesh, farMesh, tinyMesh].map((a) => { const b = new Mesh(a.geometry, solid); b.name = a.name + ' solid'; b.renderOrder = order; world.place(b, where, { mirror: false, shadow: false }); return [a, b]; }) : [];
+      const l = { twins, tinyMesh, tiny: tinyMesh.geometry, least: least.count / 3, near: nearMesh.geometry, far: farMesh.geometry, nearMesh, farMesh, allMesh, base, count, full: geometry.index.count / 3, nearAt: geometry.userData.nearAt || 0.24, short: short.count / 3, hidden: false };
       lods.push(l); return l;
     },
   };

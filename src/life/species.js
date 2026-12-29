@@ -39,7 +39,8 @@ export const FISH = {
   cory: {
     label: "Sterba's corydoras", count: 8, len: 0.6, rings: 96, seg: 60, cols: 3, coarse: 0.52,
     U: st('.020 .110 .180 .235 .260 .245 .210 .175 .135 .095 .085'), D: st('.020 .060 .085 .095 .100 .100 .095 .085 .070 .060 .065'), W: st('.020 .100 .135 .150 .150 .135 .115 .090 .060 .032 .016'),
-    exp: 2.7, snout: -0.05, mouth: 0.035, gill: 0.26, eye: [0.15, 0.125, 0.07], barbels: true,
+    exp: 2.7, snout: -0.05, mouth: 0.035, gill: 0.26, eye: [0.15, 0.125, 0.07],
+    barbels: 1, feelers: { r: 0.0062, hang: 1, at: [[0.024, 0.012, 0.03, 0.15, 0.3], [0.036, 0.016, 0.042, 0.115, -0.12]] }, // barbels: how far they sway. at: behind the snout, below it, to the side, length, lean forward
     dorsal: { s0: 0.38, s1: 0.54, h: 0.25, h1: 0.12, a0: 68, a1: 35, rays: 8, seg: 6, spines: 1 },
     anal: { s0: 0.74, s1: 0.8, h: 0.14, h1: 0.08, a0: 55, a1: 30, rays: 7, seg: 4 },
     caudal: { len: 0.29, fork: 0.42, spread: 30, rays: 14, seg: 8 },
@@ -63,5 +64,19 @@ export const FISH = {
     anal: { s0: 0.56, s1: 0.92, h: 0.12, h1: 0.045, a0: 50, a1: 25, rays: 30, seg: 3 },
     caudal: { len: 0.25, fork: 0.5, spread: 30, rays: 19, seg: 6 },
     pectoral: { s: 0.27, y: -0.03, len: 0.42, w: 26, rays: 11, seg: 7, droop: -0.35 }, pelvic: { s: 0.55, len: 0.05, w: 26, rays: 5, seg: 2 },
+  },
+};
+
+/** Has a body but no behaviour yet, so it is not in FISH: life.js starts everyone listed there. To let it live, move the entry over. */
+export const WAITING = {
+  kuhli: { // waves: body waves between head and tail. Any number turns on the eel spine in fishpose.js, which can also curl up
+    label: 'Kuhli loach', count: 5, len: 0.8, rings: 130, seg: 36, cols: 2, coarse: 0.36, waves: 1.6,
+    U: st('.013 .027 .037 .044 .049 .051 .051 .050 .048 .044 .038'), D: st('.013 .025 .033 .040 .046 .049 .049 .048 .046 .042 .038'), W: st('.014 .026 .032 .036 .039 .040 .039 .037 .032 .023 .010'),
+    exp: 2.1, snout: -0.006, mouth: 0.02, gill: 0.135, eye: [0.058, 0.017, 0.0125],
+    barbels: 0.3, feelers: { r: 0.0025, at: [[0.004, 0.0, 0.006, 0.036, 0.9], [0.008, 0.002, 0.012, 0.042, 0.5], [0.02, 0.008, 0.018, 0.045, -0.1], [0.024, 0.016, 0.008, 0.026, -0.3]] },
+    dorsal: { s0: 0.67, s1: 0.715, h: 0.058, h1: 0.04, a0: 58, a1: 30, rays: 8, seg: 6 },
+    anal: { s0: 0.79, s1: 0.83, h: 0.05, h1: 0.034, a0: 52, a1: 28, rays: 7, seg: 6 },
+    caudal: { len: 0.095, fork: 0.04, spread: 15, rays: 14, seg: 8 },
+    pectoral: { s: 0.15, y: -0.024, len: 0.066, w: 40, rays: 8, seg: 6, droop: 0.12 }, pelvic: { s: 0.6, len: 0.036, w: 34, rays: 6, seg: 4 },
   },
 };

@@ -112,7 +112,8 @@ export const shrimpPose = (st) => {
   const at = sin(s3.x.mul(0.11).add(side.mul(1.9)).add(idx.mul(2.1)).add(seed.mul(20))).mul(0.22).add(sin(s3.x.mul(0.043).add(side.mul(0.7)).add(seed.mul(9))).mul(0.3));
   const az = select(is(SH.leg), swing.sub(tuck), select(is(SH.claw), pick.mul(select(idx.greaterThan(1.5), 0.25, 1)), select(is(SH.swim), beat, select(is(SH.ant), at.mul(v).mul(0.9).add(s2.w.mul(-0.1)), 0)))).toVar();
   const ax = select(is(SH.leg), lift.add(s2.w.mul(side).mul(-0.35)), 0).toVar();
-  const ay = select(is(SH.ant), sin(s3.x.mul(0.07).add(side.mul(2.6)).add(idx)).mul(0.3).mul(v), select(is(SH.fan), side.mul(s2.w.mul(-0.12).add(s2.z.mul(0.25))), 0)).toVar();
+  // The feelers trail behind a turn, most at the tip, and swing past when it stops.
+  const ay = select(is(SH.ant), sin(s3.x.mul(0.07).add(side.mul(2.6)).add(idx)).mul(0.3).add(st(5).z.mul(0.5)).mul(v), select(is(SH.fan), side.mul(s2.w.mul(-0.12).add(s2.z.mul(0.25))), 0)).toVar();
   o.assign(select(limb, ry(rx(rz(o, az), ax), ay), o)); n.assign(select(limb, ry(rx(rz(n, az), ax), ay), n));
   // Berried and saddle parts vanish when the animal has none.
   o.assign(select(is(SH.eggs), mix(vec3(P.x, select(idx.lessThan(0.5), 0.02, -0.01), 0), o, select(idx.lessThan(0.5), s4.z, s4.w)), o));
@@ -181,21 +182,31 @@ const box2 = (x, a, b) => smoothstep(a, a + 0.03, x).mul(smoothstep(b, b - 0.03,
 
 // ================= zebra nerite =================
 export function snailGeo() {
-  const g = new Geo(SPEC), turns = 2.35 * 2 * Math.PI, b = 0.235, D = 0.4, R = 0.52, yaw = -0.6;
-  const f = (th, ph) => { const k = Math.exp(b * (th - turns)), r = R * (1 + 0.008 * Math.sin(th * 34)), c = D + r * Math.cos(ph), a = th - turns + Math.PI; const x = c * Math.cos(a) * k + D * 0.62, y = c * Math.sin(a) * k, z = (0.5 + r * 1.02 * Math.sin(ph)) * k - 0.5; return [x * Math.cos(yaw) + z * Math.sin(yaw), y * 0.92 + 0.1, z * Math.cos(yaw) - x * Math.sin(yaw)]; };
-  const sc = 0.62;
-  g.grid(120, 30, (u, v) => { const th = turns * (0.12 + 0.88 * u), ph = v * Math.PI * 2; const A = sub(f(th + 0.01, ph), f(th - 0.01, ph)), B = sub(f(th, ph + 0.01), f(th, ph - 0.01)); const p = f(th, ph), k = Math.exp(b * (th - turns)); const cen = [0, 0, 0]; return { position: p.map((x) => x * sc), normal: norm(cr(A, B)), aux: [0, th, ph, k], base: [0, 0, 0, 0] }; });
-  // Foot, snout and tentacles.
-  g.ball([0.02, 0.05, 0], [0.5, 0.075, 0.25], 28, 12, (n) => ({ aux: [1, n[0], n[1], n[2]], base: [0, 0, 0, 0] }));
-  g.ball([0.44, 0.09, 0], [0.12, 0.07, 0.11], 16, 10, (n) => ({ aux: [1, 1, n[1], n[2]] }));
-  for (const side of [1, -1]) { const p = [], r = []; for (let i = 0; i <= 12; i++) { const v = i / 12; p.push([0.34 * v, 0.06 * v - 0.1 * v * v, side * 0.24 * v]); r.push(0.016 * (1 - 0.82 * v)); } g.tube(p, r, 6, (v) => ({ aux: [2, v, 0, side], base: [0.48, 0.1, side * 0.07, 0] })); }
+  // The coil runs around the axis `up` that points to the spire: back and up, a little to the left. The opening rests flat on the foot.
+  const g = new Geo(SPEC), turns = 2.35 * 2 * Math.PI, b = 0.235, D = 0.4, R = 0.52, up = norm([-0.62, 0.72, 0.3]), e1 = norm(cr(up, [0.25, 0.1, 1])), e2 = cr(up, e1);
+  const f = (th, ph) => {
+    const k = Math.exp(b * (th - turns)), r = R * (1 + 0.008 * Math.sin(th * 34)), c = (D + r * Math.cos(ph)) * k, a = th - turns + Math.PI, h = 0.55 - (0.55 + r * 0.8 * Math.sin(ph)) * k;
+    const p = [0, 1, 2].map((i) => (e1[i] * c * Math.cos(a) - e2[i] * c * Math.sin(a) + up[i] * h) * 0.5), y = p[1] + 0.17;
+    return [p[0] + 0.1, y < 0.1 ? 0.1 - 0.05 * (1 - Math.exp((y - 0.1) / 0.05)) : y, p[2] - 0.11];
+  };
+  g.grid(120, 30, (u, v) => { const th = turns * (0.12 + 0.88 * u), ph = v * Math.PI * 2, A = sub(f(th + 0.01, ph), f(th - 0.01, ph)), B = sub(f(th, ph + 0.01), f(th, ph - 0.01)); return { position: f(th, ph), normal: norm(cr(A, B)), aux: [0, th, ph, Math.exp(b * (th - turns))], base: [0, 0, 0, 0] }; });
+  // Foot: a low cushion that runs out into a thin soft edge, a little below the ground line so that no gap shows. Then snout, feelers and eyes.
+  // The front end swells into the neck, on which the snout sits. The underside closes it, so nothing of the shell shows from below.
+  const sole = (t, r) => { const a = t * Math.PI * 2, c = Math.cos(a), w = 0.19 * (1 - 0.35 * Math.max(0, -c) ** 2), x = 0.42 * r * c; return [x, -0.008 + 0.02 * (1 - r ** 12) + 0.085 * Math.max(0, 1 - r * r) ** 0.75 + 0.06 * Math.exp(-(((x - 0.27) / 0.1) ** 2)) * Math.max(0, 1 - r * r), w * r * Math.sin(a)]; };
+  g.grid(40, 16, (t, v) => { const r = Math.max(0.01, 1 - (1 - v) ** 1.6), n = norm(cr(sub(sole(t + 0.01, r), sole(t - 0.01, r)), sub(sole(t, Math.min(1, r + 0.005)), sole(t, r - 0.005)))); return { position: sole(t, r), normal: n[1] < 0 ? n.map((x) => -x) : n, aux: [1, 0, 0, 0], base: [0, 0, 0, 0] }; });
+  g.grid(40, 4, (t, v) => { const p = sole(t, Math.max(0.01, v)); return { position: [p[0], -0.012 + 0.004 * v ** 6, p[2]], normal: [0, -1, 0], aux: [1, 0, 0, 0], base: [0, 0, 0, 0] }; });
+  g.ball([0.33, 0.052, 0], [0.15, 0.05, 0.095], 24, 14, () => ({ aux: [1, 1, 0, 0] }));
+  for (const side of [1, -1]) {
+    const p = [], r = []; for (let i = 0; i <= 12; i++) { const v = i / 12; p.push([0.3 * v, 0.06 * v - 0.08 * v * v, side * 0.2 * v]); r.push(0.013 * (1 - 0.82 * v)); }
+    g.tube(p, r, 6, (v) => ({ aux: [2, v, 0, side], base: [0.42, 0.085, side * 0.06, 0] })); g.ball([0.4, 0.098, side * 0.077], 0.011, 8, 6, () => ({ aux: [1.25, 1, 0, 0] }));
+  }
   return g.build();
 }
 export const snailPose = (st) => {
   const P = attribute('position', 'vec3'), N = attribute('normal', 'vec3'), A = attribute('aux', 'vec4'), B = attribute('base', 'vec4'), w = st(2).toVar();
   const shell = A.x.lessThan(0.5), ten = A.x.greaterThan(1.5);
   const rock = w.z, hs = rz(rx(P, rock.mul(0.7)), rock), hn = rz(rx(N, rock.mul(0.7)), rock);
-  const drop = vec3(0, w.y.mul(-0.05), 0);
+  const drop = vec3(0, w.y.mul(-0.01), 0);
   const sway = sin(w.x.mul(1.9).add(A.w.mul(1.4)).sub(A.y.mul(1.6))).mul(0.35).mul(A.y);
   const out = ry(P, sway).mul(float(1).sub(w.y.mul(0.95))).add(B.xyz.mul(vec3(float(1).sub(w.y.mul(0.45)), 1, 1)));
   // A slow wave of contraction runs along the sole.
@@ -214,10 +225,10 @@ export const snailSurface = (rig, base) => () => {
     const o = mix(gold, color(0x17120c), k).toVar();
     o.mulAssign(n3(th.mul(40), ph.mul(3), 1).mul(0.12).add(0.95)); // growth lines
     o.assign(mix(o, color(0xd9d2c0), smoothstep(0.2, 0.09, A.w).mul(0.85))); // eroded tip
-    const foot = mix(color(0x6d6a60), color(0x34322e), n3(P.x.mul(30), P.z.mul(30), seed.mul(9)).mul(0.5).add(0.5));
-    return select(shell, o, foot);
+    const skin = n3(P.x.mul(26), P.z.mul(34).add(P.y.mul(30)), seed.mul(9)).add(n3(P.x.mul(90), P.z.mul(90), 4).mul(0.6)).toVar(), foot = mix(color(0x77705c), color(0x37332b), smoothstep(-0.45, 0.5, skin)); // speckled, slightly wrinkled skin
+    return select(shell, o, select(abs(A.x.sub(1.25)).lessThan(0.1), vec3(0.004), foot.mul(smoothstep(0.02, -0.005, P.y).mul(select(A.x.lessThan(1.1), 0.4, 0)).add(1)))); // the thin edge of the foot is paler
   })();
-  return { color: c, roughness: select(shell, 0.24, 0.42), normal: normalize(N.mul(sg)).mul(sg) };
+  return { color: c, roughness: select(shell, 0.24, 0.5), normal: normalize(N.mul(sg)).mul(sg) };
 };
 
 // ================= mimic poison frog =================

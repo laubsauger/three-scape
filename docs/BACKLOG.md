@@ -3,6 +3,7 @@
 What the owner asked for, in their order of weight. Tick only after it is on the live page and has been looked at there.
 
 ## Animals
+- [ ] Movement that is alive, not on rails: thrust from tail beats, burst and coast, turns that start at the head and run down the body, small springy pitch and roll, fins that follow late, a rhythm of its own for every animal; the cichlid no longer tips over
 - [ ] Shrimp: right anatomy, tail clear of the ground, sizes from young to full grown, out in the open on leaves, moss, wood and sand; walk, graze, swim, squabble
 - [ ] Shrimp and snails walk on plants; no animal passes through a plant
 - [ ] Fish do not pass through each other: whole-body distance, visible dodge
@@ -47,11 +48,12 @@ What the owner asked for, in their order of weight. Tick only after it is on the
 - [ ] "Reset to default" as a plain button
 - [ ] 60 frames per second and full sharpness on a MacBook; culling keeps up with the added life
 
+- [ ] Sound: the two chosen recordings, streamed when needed, off until turned on, water muffled below the surface; artists named while loading, full credits with links in the menu and in a credits file
+
 ## Later
 - [ ] Time tracker and optional cleaning: in the browser only, prompts off until wanted, algae film wiped with slow strokes, automatic cleaning as a choice
-- [ ] Different scapes to switch between, in warmer and colder moods
+- [ ] Different scapes to switch between, each with its own fish, in warmer and colder moods
 - [ ] Re-roll: a new scape grown from a seed, following the same principles
 - [ ] Hands in the tank: plant, pull out, trim, move stones and sand
 - [ ] Own scape from an empty tank, saved and shared as a link
-- [ ] Licensed sound recordings, off by default
 - [ ] Window mode that follows the head by webcam

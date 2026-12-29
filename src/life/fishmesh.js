@@ -6,6 +6,9 @@ export const PIVOT = 0.36; // the point of the body that the brain steers
 export const PART = { body: 0, eye: 1, median: 2, anal: 3, caudal: 4, pectoral: 5, pelvic: 6, adipose: 7, barbel: 8, disc: 9 };
 const rad = Math.PI / 180, END = 1.075;
 
+/** Station where the flesh ends, a third of the way along the tail rays. It is as thin as a fin there. */
+export const tailEnd = (sp) => Math.min(END - 0.032, 0.97 + sp.caudal.len * 0.34);
+
 /** The body as a surface: raw(s, a) gives the point at station s and angle a (0 back, PI belly), rest pose. */
 function hull(sp) {
   const U = curve(S, sp.U), D = curve(S, sp.D), W = curve(S, sp.W);
@@ -25,7 +28,7 @@ function hull(sp) {
     const lip = sp.sucker ? 0 : near * Math.exp(-(((Math.abs(y) - lipR * 1.1) / lipR) ** 2)) * lipR * 0.42;
     z += lip * Math.min(1, Math.abs(q) * 1.5); if (!sp.sucker) y -= Math.abs(q) ** 6 * sp.mouth * 0.3 * sstep(0, sp.mouth * 1.3, s) * (1 - sstep(sp.mouth * 1.5, sp.mouth * 4, s));
     // Beyond the last vertebra the flesh runs out in a thin rounded tongue between the tail rays.
-    const end = Math.max(0, (s - 1) / (END - 1)); y *= 1 - 0.45 * end ** 2.2; z *= Math.max(0.04, 1 - end);
+    const end = Math.min(1, Math.max(0, (s - 0.94) / (tailEnd(sp) - 0.94))); y *= 1 - 0.3 * end ** 3; z *= Math.max(0.04, 1 - end ** 1.4);
     // Gill cover: a shallow plate that ends in a step.
     const ge = gillEdge(y), flank = sstep(0.25, 0.6, Math.abs(q));
     z += flank * Math.min(w(s), sp.sucker ? 0.03 : 0.08) * (0.1 * sstep(ge - 0.14, ge - 0.02, s) - 0.15 * sstep(ge - 0.007, ge + 0.007, s) + 0.05 * sstep(ge, ge + 0.09, s));
@@ -51,6 +54,16 @@ export function eyeFrame(sp) {
   return (sp.eyeAt = { r, f, u, o, c: [PIVOT - es - o[0] * r * 0.1, ey - o[1] * r * 0.1, z - o[2] * r * 0.1] });
 }
 
+// Kuhli loach, key 'kuhli' (species.js, WAITING). Body length 0.8 (snout to tail base), the tail fin adds a tenth.
+// Ride height on the ground: 0.052 * length from the ground to the axis (0.042 units), the belly then just touches.
+// Pose values it reads, the same places as every fish: 0 position and length, 1 quaternion,
+//   2.x phase: one per wave, rising phase sends the waves to the tail. 2.y amplitude: 0 straight, 0.5 calm, 1 strong (the heading swings 57 degrees
+//   at the tail, half of that at the head). A held phase with an amplitude is a lying S. 2.z bend: turn in radians per body length, positive turns the head
+//   towards +z as for the other fish; 1.5 is a wide turn, 3 a U, 5.5 nearly a ring. 2.w female: rounder.
+//   3.x fin spread, 3.y pectoral phase, 3.z pectoral beat, 3.w pectoral open, 4.z mouth, 4.w gill, 5.x fright (0..1 pales the bands), 5.y light, 5.z belly, 5.w seed.
+//   4.x and 4.y (eye) do next to nothing: the eyes lie under skin.
+// Length is kept in every curve. With x along the body from the pivot (0.36 behind the snout, positive to the head) the heading there is
+//   bend * x + amplitude * (0.5 + 0.5 * s) * cos(TAU * (waves * s - phase)), s = 0.36 - x, and the curve is its integral from the pivot.
 export function fishBody(sp) {
   const { raw } = hull(sp), g = new Geo({ position: 3, normal: 3, aux: 4 });
   // Rings crowd the head, where the eye looks first.
@@ -110,9 +123,10 @@ export function fishBody(sp) {
       return { position: f(t, r), normal: n.map((x) => x * up), aux: [PART.disc, r, t, 0] }; });
     for (const side of [1, -1]) g.tube([[x0 - 0.02, y0 - 0.004, side * k.wide * 0.9], [x0 - 0.034, y0 - 0.006, side * k.wide * 1.15], [x0 - 0.05, y0 - 0.004, side * k.wide * 1.25]], [0.005, 0.0036, 0.001], 6, (v) => ({ aux: [PART.barbel, v, 0, side] }));
   }
-  if (sp.barbels) for (const side of [1, -1]) for (const [k, l] of [[0, 0.14], [1, 0.1]]) {
-    const o = [PIVOT - 0.03 - k * 0.012, sp.snout - 0.028, side * (0.035 + k * 0.012)], pts = [], rr = [];
-    for (let i = 0; i <= 6; i++) { const v = i / 6; pts.push([o[0] + l * v * (0.55 - k * 0.7), o[1] - l * 0.75 * v + 0.02 * v * v, o[2] + side * l * 0.55 * v]); rr.push(0.0105 * (1 - v * 0.75)); }
+  if (sp.feelers) for (const side of [1, -1]) for (const [back, low, wide, l, lean] of sp.feelers.at) {
+    const o = [PIVOT - back, sp.snout - low, side * wide], pts = [], rr = [];
+    if (sp.feelers.hang) for (let i = 0; i <= 12; i++) { const v = i / 12; pts.push([o[0] + l * (lean * v - 0.42 * v * v * v), o[1] - l * (0.96 * v - 0.12 * v * v), o[2] + side * l * (0.62 * v - 0.42 * v * v)]); rr.push(sp.feelers.r * (1 - v * 0.8) * (1 + 0.35 * Math.exp(-v * 9))); } // soft ones: out at the root, then they hang and trail
+    else for (let i = 0; i <= 6; i++) { const v = i / 6; pts.push([o[0] + l * v * lean, o[1] - l * 0.75 * v + l * 0.15 * v * v, o[2] + side * l * 0.55 * v]); rr.push(sp.feelers.r * (1 - v * 0.75)); }
     g.tube(pts, rr, 5, (v) => ({ aux: [PART.barbel, v, 0, side] }));
   }
   const out = g.build(); out.userData.coarse = sp.coarse; return out;
