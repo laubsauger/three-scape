@@ -158,6 +158,7 @@ function materials(renderer, dug) {
     const mixed = smoothstep(0.85, 0.1, abs(seam)).toVar();
     const weigh = (p) => {
       const id = soil.c(p).w.sub(0.55).toVar(), peb = pum.c(p).w;
+      if (layout0.mud) return vec3(0, 0, 1);
       if (layout0.sand) return vec3(0, 1, 0); // sand all the way down
       const wp = max(over(p.y.add(id.mul(0.1)), hP), over(float(1).sub(mixed.mul(0.4)), peb)).toVar(), sunk = below.sub(ragS).max(0), wn = max(max(over(below.sub(p.y.sub(P2.y)).add(id.mul(0.24)), ragS), step(sand.m(p).w, exp(sunk.mul(-10)).mul(0.8).sub(0.03))).mul(step(0.02, hN)), 0), wc = over(below.add(id.mul(0.1)), hC);
       return vec3(wp, wn.mul(wp.oneMinus()), wc.mul(wn.oneMinus()).mul(wp.oneMinus()));
@@ -187,6 +188,11 @@ function materials(renderer, dug) {
     const thread = (v, wd) => smoothstep(wd, wd * 0.35, abs(v.sub(0.5)));
     const root = max(thread(rt.x, 0.0065), thread(rt2.x, 0.0055).mul(0.8)).mul(smoothstep(0.52, 0.6, cloud.sample(P2.mul(vec2(0.21, 0.13))).y)).mul(m0.y.oneMinus()).mul(m0.x.mul(-0.7).add(1));
     c = mix(c, color(0xa08c68).mul(0.62), root.mul(0.8));
+    if (layout0.mud) { // one body of fine mud: a brown skin where air and water reach it, blue-grey below, with dark rotten seams and old roots
+      const skin = smoothstep(0.62, 0.12, below.add(w2.x.sub(0.5).mul(0.5)).add(vein.z.sub(0.5).mul(0.35))), rot = smoothstep(0.52, 0.68, cloud.sample(vec2(P2.x.mul(0.16), P2.y.mul(1.1).add(w.x))).y);
+      const body = mix(mix(color(0x4b4d49), color(0x5f5f58), w2.y), color(0x6b5336), skin).toVar(); body.mulAssign(rot.mul(skin.oneMinus()).mul(-0.45).add(1)); body.mulAssign(t.w.mul(0.35).add(0.75));
+      c = mix(body, color(0x3a2618), root.mul(0.8));
+    }
     const nn = tm.xy.sub(0.5).mul(2).mul(root.mul(-0.7).add(1));
     return tankMaterial({ name: 'section', solid: true, mask: P2.y.sub(g.z).lessThan(sand.c(P2).w.sub(0.62).mul(0.09)) /* the top row stands up grain by grain */, color: c, normal: normalize(N.add(U.mul(nn.x)).add(vec3(0, nn.y, 0))), ao: tm.z, roughness: float(0.92), specular: float(0.1) });
   })();
