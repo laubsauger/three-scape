@@ -3,10 +3,24 @@ import {
   DirectionalLight, SpotLight, Group, Mesh, BoxGeometry, SphereGeometry, PlaneGeometry, CylinderGeometry, MeshStandardNodeMaterial, MeshBasicNodeMaterial,
   Scene, PMREMGenerator, BackSide, Color, Vector3,
 } from 'three/webgpu';
-import { Fn, vec3, float, positionWorld, positionLocal, uniform, mix, smoothstep, uv, fract, floor, length, min, dot, sin, step, select, hash } from 'three/tsl';
+import { Fn, vec3, float, positionWorld, positionLocal, uniform, mix, smoothstep, uv, fract, floor, length, min, dot, sin, step, select, hash, vec2, cos, If, texture, interleavedGradientNoise, screenCoordinate } from 'three/tsl';
 import { LAMPS, LAYER, RIG } from '../config.js';
 import { U } from './env.js';
 import { lampAt, lampPos, windowAt } from './medium.js';
+import { path } from './optics.js';
+
+// Soft shadow edge: five points on a disk that turns from pixel to pixel. Three of them settle it wherever they agree; the other two only count in the edge. One does in mirrors.
+const disk = Array.from({ length: 5 }, (_, i) => { const r = Math.sqrt((i + 0.5) / 5), a = i * 2.399963229728653; return [Math.cos(a) * r, Math.sin(a) * r]; });
+const softEdge = Fn(({ depthTexture, shadowCoord, shadow }) => {
+  const w = shadow.radius / shadow.mapSize.x; // fixed, and a number costs nothing to keep up to date
+  const phi = interleavedGradientNoise(screenCoordinate.xy).mul(6.28318530718).toVar(), c = cos(phi).toVar(), s = sin(phi).toVar(), out = float(0).toVar();
+  const at = (i) => { const [x, y] = disk[i]; return texture(depthTexture, shadowCoord.xy.add(vec2(c.mul(x).sub(s.mul(y)), s.mul(x).add(c.mul(y))).mul(w))).compare(shadowCoord.z); };
+  If(path.mirrorOn.greaterThan(0.5), () => { out.assign(at(1)); }).Else(() => {
+    const a = at(1).add(at(3)).add(at(4)).toVar();
+    If(a.lessThan(0.001).or(a.greaterThan(2.999)), () => { out.assign(a.div(3)); }).Else(() => { out.assign(a.add(at(0)).add(at(2)).div(5)); });
+  });
+  return out;
+});
 
 const kelvin = (k, out = new Color()) => { // approximate black body, linear, normalised to luminance 1
   const t = k / 100;
@@ -22,8 +36,8 @@ const DAY = [
   [4.8, 0.1, 19000, 0, 8000, 0.14, 16000, 4],
   [5.8, 0.09, 10000, 0.08, 7500, 0.17, 13000, 3.3],
   [6.8, 0.12, 4600, 0.36, 4200, 0.34, 9500, 2.2],
-  [8.5, 0.45, 4000, 0.55, 3900, 0.35, 6300, 1.9],
-  [11, 1, 4300, 0.14, 5200, 0.55, 5600, 1.62],
+  [7.7, 0.5, 4000, 0.55, 3900, 0.38, 6300, 1.85],
+  [9.2, 1, 4250, 0.2, 5000, 0.55, 5600, 1.62],
   [15, 1, 4200, 0.18, 4900, 0.55, 5600, 1.62],
   [17.5, 0.5, 3500, 0.5, 3300, 0.42, 5000, 1.8],
   [19.3, 0.14, 2900, 0.42, 2800, 0.2, 5800, 2.3],
@@ -44,6 +58,7 @@ export function createLights(renderer, tier) {
     Object.assign(l.shadow.camera, { near: LAMPS.aim ? 0.6 : 4.6, far: LAMPS.aim ? 30 : 21 });
     l.shadow.camera.layers.set(LAYER.SHADOW);
     l.shadow.bias = -0.0002; l.shadow.normalBias = 0.012; l.shadow.radius = 1.7;
+    l.shadow.filterNode = softEdge;
     l.shadow.autoUpdate = false;
     l.colorNode = Object.assign(() => U.keyColor.mul(lampAt[i](positionWorld)), { getCacheKey: () => i + 1 });
     group.add(l, l.target);
@@ -56,6 +71,7 @@ export function createLights(renderer, tier) {
   Object.assign(win.shadow.camera, { left: -13, right: 13, top: 9, bottom: -9, near: 1, far: 60 });
   win.shadow.camera.layers.set(LAYER.SHADOW);
   win.shadow.bias = -0.0012; win.shadow.normalBias = 0.05; win.shadow.radius = 4;
+  win.shadow.filterNode = softEdge;
   win.shadow.autoUpdate = false;
   win.colorNode = U.winColor.mul(windowAt(positionWorld));
   win.target.position.set(0, 5, 0);
