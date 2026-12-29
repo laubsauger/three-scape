@@ -90,7 +90,7 @@ function stage(name, share = 0) {
 const world = await buildWorld({ renderer, scene, layout, tier, lights, water, env }, (n) => stage(n));
 world.touch = createTouch(renderer);
 const frame = createFrame({ renderer, scene, camera, tier, water, lights, culler: world.culler });
-frame.ground = world.life.agents.filter((a) => a.species === 'cory' || a.species === 'kuhli');
+frame.ground = (world.life?.agents ?? []).filter((a) => a.species === 'cory' || a.species === 'kuhli');
 water.uni.mirror.value = frame.targets.mirror.texture; water.uni.depth.value = frame.targets.main.depthTexture; water.uni.shafts.value = frame.targets.vol.texture; water.uni.mirrorDepth.value = frame.targets.mirror.depthTexture;
 scene.add(createGlass({ env, fresnel: water.fresnel, mirrorTex: water.uni.mirror, beams: water.beams }));
 
