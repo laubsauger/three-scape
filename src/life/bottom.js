@@ -131,7 +131,7 @@ export function ramDisplay(M) {
 const step2 = [0, 0], hop = [0, 0, 0];
 // What a corydoras does with its day: how much it likes it, how long it stays with it (s), and how much its own temper changes that. What it did just now bores it.
 const WAYS = {
-  forage: [1, 150, 0.3], dig: [0.4, 60, 0.7], perch: [0.2, 24, 0.6], 'pile rest': [0.11, 110, 0.6], follow: [0.08, 12, 0.8], nudge: [0.01, 9, 0.9], squeeze: [0.08, 24, 0.8], scurry: [0.012, 2.5, 0.8],
+  forage: [1, 150, 0.3], dig: [0.4, 60, 0.7], perch: [0.2, 24, 0.6], 'pile rest': [0.18, 110, 0.6], follow: [0.08, 12, 0.8], nudge: [0.01, 9, 0.9], squeeze: [0.08, 24, 0.8], scurry: [0.012, 2.5, 0.8],
 };
 /** How it moves along the ground: weight while searching and while travelling, seconds, share of the wanted speed while searching and while travelling, smooth or in bursts. */
 const GAITS = {
@@ -170,9 +170,10 @@ export function makeGang(M) {
     let best = null, bs = 0.3; for (let k = 0; k < 12; k++) { const t = k * 0.5236, mx = x + Math.cos(t) * 0.75, mz = z + Math.sin(t) * 0.75; if (Math.abs(mx) > HALF.x - 0.5 || Math.abs(mz) > HALF.z - 0.5 || over((x + mx) / 2, (z + mz) / 2, 0.13) < 0.12 || n.leaf(mx, n.bedAt(mx, mz) + 0.2, mz) > 0.5) continue; const v = Math.min(over(mx, mz, 0.2), over(mx, mz, 0.6), 0.6); if (v > bs && way.dist(mx, mz) < 1e6) { bs = v; best = [mx, mz]; } }
     if (best) gaps.push({ in: [x, z], out: best, user: null });
   }
-  // How much of the ground round a place is free of stones and low leaves: a whole group grazes there for minutes.
-  const room = (p) => { let k = 0; for (let i = 0; i < 120; i++) { const t = i * 2.4, r = 1.4 * Math.sqrt((i + 0.5) / 120), x = p[0] + Math.cos(t) * r, z = p[2] + Math.sin(t) * r; if (Math.abs(x) < HALF.x - 0.5 && Math.abs(z) < HALF.z - 0.5 && n.roofAt(x, z) > 0.25 && over(x, z, 0.2) > 0.3) k++; } return k / 120; };
-  const reach = spots.filter((s) => way.dist(s.p[0], s.p[2]) < 1e6), wide = reach.filter((s) => (s.room = room(s.p)) > 0.3);
+  // How much of the ground round a place is free of stones and low leaves, and level: a whole group grazes there for minutes.
+  const room = (p) => { let k = 0; for (let i = 0; i < 120; i++) { const t = i * 2.4, r = 1.4 * Math.sqrt((i + 0.5) / 120), x = p[0] + Math.cos(t) * r, z = p[2] + Math.sin(t) * r; if (Math.abs(x) < HALF.x - 0.5 && Math.abs(z) < HALF.z - 0.5 && n.roofAt(x, z) > 0.25 && over(x, z, 0.2) > 0.3 && Math.hypot(n.bedAt(x + 0.2, z) - n.bedAt(x - 0.2, z), n.bedAt(x, z + 0.2) - n.bedAt(x, z - 0.2)) < 0.14) k++; } return k / 120; };
+  for (const s of spots) if (way.dist(s.p[0], s.p[2]) < 1e6 && (s.room = room(s.p)) < 0.7) { const [x0, , z0] = s.p; for (let i = 1; i < 60; i++) { const t = i * 2.4, r = 1.8 * Math.sqrt(i / 60), x = x0 + Math.cos(t) * r, z = z0 + Math.sin(t) * r; if (Math.abs(x) > HALF.x - 0.8 || Math.abs(z) > HALF.z - 0.8 || way.dist(x, z) > 1e5) continue; const p = [x, n.bedAt(x, z), z], v = room(p); if (v > s.room + 0.05 && !spots.some((o) => o !== s && Math.hypot(o.p[0] - x, o.p[2] - z) < 1.5)) { s.room = v; s.p = p; } } } // out of the plants, to the widest ground close by
+  const reach = spots.filter((s) => way.dist(s.p[0], s.p[2]) < 1e6), wide = reach.filter((s) => s.room > 0.5);
   return { gaps, find: null, spots: wide.length > 2 ? wide : reach, way, p: M.coryPile, t0: M.t, until: M.t + 40 + M.rand() * 60, rest: false };
 }
 export function thinkGang(M) {
@@ -204,7 +205,7 @@ export function thinkCory(M, a) {
   if (a.state === 'pile rest') for (const b of M.near(a.x, a.y, a.z, 1.3)) if (b !== a && b.state === 'pile rest' && b.until > M.t + 6 && a.rand() < 0.75) b.until = M.t + 0.8 + a.rand() * 5; // one gets up, then the next
   leave(a); a.did ||= {}; a.did[a.state] = M.t;
   const mates = M.near(a.x, a.y, a.z, 2.6).filter((b) => b !== a && b.species === 'cory' && b.state !== 'air dash'), going = mates.filter((b) => b.speed > 0.4 && b.state !== 'follow'), lying = mates.filter((b) => b.state === 'pile rest' && b.speed < 0.2), gap = G.gaps.filter((g) => !g.user && Math.hypot(g.out[0] - a.x, g.out[1] - a.z) < 2.6 && !(M.t - (a.gapT?.get(g) ?? -999) < 300));
-  const fits = { forage: 1, dig: 0.7 + a.hunger, perch: 1, 'pile rest': (far < 2.5 && M.t > late ? 1 : 0.2) * (1 + (G.rest ? 7 : 0) + (1 - a.energy) * 2 + lying.length * 0.6), follow: going.length ? 1 : 0, nudge: lying.length ? 1.5 : 0, squeeze: gap.length ? 1 : 0, scurry: 0.4 + a.active };
+  const fits = { forage: 1, dig: 0.7 + a.hunger, perch: 1, 'pile rest': (far < 2.5 && M.t > late ? 1 : 0.2) * (1 + (G.rest ? 4 : 0) + (1 - a.energy) * 2 + lying.length * 0.6), follow: going.length ? 1 : 0, nudge: lying.length ? 1.5 : 0, squeeze: gap.length ? 1 : 0, scurry: 0.4 + a.active };
   let sum = 0; const names = Object.keys(WAYS), like = names.map((k, q) => { const w = WAYS[k], v = w[0] * fits[k] * (1 + w[2] * temper(a, q)) * (1 - 0.8 * Math.exp((a.did[k] ?? -999) / BORED - M.t / BORED)); sum += v; return v; });
   let k = a.rand() * sum, q = 0; while (q < names.length - 1 && (k -= like[q]) > 0) q++;
   setState(M, a, names[q], WAYS[names[q]][1] * (0.6 + a.rand() * 0.9)); a.goal = null; a.pausing = 0; a.probe = 0;
@@ -231,7 +232,7 @@ function pick(M, a, R) {
   const G = M.gang; let best = null, bs = -99; a.searched ||= new Float32Array(MX * MZ).fill(-9999);
   for (let i = 0; i < 12; i++) {
     const t = homeward(M, a) + (a.rand() - 0.5) * (i < 8 ? 2.4 : 6), r = 0.25 + a.rand() * R, x = clamp(a.x + Math.cos(t) * r, -HALF.x + 0.45, HALF.x - 0.45), z = clamp(a.z + Math.sin(t) * r, -HALF.z + 0.6, HALF.z - 0.6), y = M.nav.bedAt(x, z);
-    if (M.nav.hard(x, y + 0.2, z) < 0.3 || M.nav.roofAt(x, z) < 0.2) continue;
+    if (M.nav.hard(x, y + 0.2, z) < 0.3 || M.nav.roofAt(x, z) < 0.32) continue;
     let s = (M.nav.sandAt(x, z) < 0 ? 0.9 : 0) - M.nav.leaf(x, y + 0.2, z) * 1.5 - Math.max(0, Math.hypot(x - G.p[0], z - G.p[2]) - 1.3) * 0.5 * (0.5 + a.social) + a.rand() * 0.6 + Math.min(0.3, M.scent(x, z));
     s -= 0.9 * searched(M, a, x, z); for (const b of M.by.cory) if (b !== a && Math.hypot((b.pit || b).x - x, (b.pit || b).z - z) < 0.5) s -= 0.7; // not where another one is at it
     if (s > bs) { bs = s; best = [x, 0, z]; }
@@ -315,7 +316,7 @@ export function steerCory(M, a) {
     a.goal = a.rand() < 0.24 ? pick(M, a, 1.9) : ahead();
   }
   function ahead() {
-    const t = homeward(M, a) + (a.rand() - 0.5) * 1.8, r = 0.28 + a.rand() * 0.4, x = a.x + Math.cos(t) * r, z = a.z + Math.sin(t) * r; const free = (k) => { const u = a.x + Math.cos(t) * k, v = a.z + Math.sin(t) * k, y = M.nav.bedAt(u, v) + 0.2; return M.nav.hard(u, y, v) > 0.3 && M.nav.roofAt(u, v) > 0.2 && M.nav.leaf(u, y, v) < 0.6; };
+    const t = homeward(M, a) + (a.rand() - 0.5) * 1.8, r = 0.28 + a.rand() * 0.4, x = a.x + Math.cos(t) * r, z = a.z + Math.sin(t) * r; const free = (k) => { const u = a.x + Math.cos(t) * k, v = a.z + Math.sin(t) * k, y = M.nav.bedAt(u, v) + 0.2; return M.nav.hard(u, y, v) > 0.3 && M.nav.roofAt(u, v) > 0.32 && M.nav.leaf(u, y, v) < 0.6; };
     return Math.abs(x) < HALF.x - 0.5 && Math.abs(z) < HALF.z - 0.6 && free(r) && free(r * 0.5 + 0.15) && !M.by.cory.some((b) => b !== a && Math.hypot(b.x - x, b.z - z) < 0.45) ? [x, 0, z] : pick(M, a, 1.2);
   }
 }
@@ -351,7 +352,7 @@ function squeeze(M, a, f, h, lie) {
 /** Keeps a bottom fish on the bed: follows the slope and settles on its fins. */
 export function ground(M, a, dt) {
   if (!a.low || a.esc > 0.1) { a.gv = (a.gv || 0) * Math.exp(-dt * 6); a.y += a.gv * dt; return; }
-  a.rise = (a.rise || 0) + (Math.min(a.speed, 3) * (a.even ? 0.015 : 0.045) - (a.rise || 0)) * (1 - Math.exp(-dt * 6));
+  a.rise = (a.rise || 0) + (Math.min(a.speed, 3) * (a.even ? 0.015 : 0.03) - (a.rise || 0)) * (1 - Math.exp(-dt * 6));
   a.bury = (a.bury || 0) + ((a.buryT || 0) - (a.bury || 0)) * (1 - Math.exp(-dt * 4)); const tip = (a.tilt || 0) - a.pitch;
   const f = Math.cos(a.yaw), h = Math.sin(a.yaw), seat = M.nav.bedTop(a.x, a.z) + a.len * 0.115 + a.rise + Math.max(0, tip) * a.len * 0.26 * (1 - a.bury) + Math.max(0, -tip - 0.05) * a.len * 0.3; // rises with each burst, at the tail when it noses down, and in front when it props itself up
   a.gv = (a.gv || 0) + (clamp((seat - a.y) * 8, -0.42, 1.6) - (a.gv || 0)) * (1 - Math.exp(-dt * 14)); a.y = Math.max(a.y + a.gv * dt, seat - 0.09); // sinks no faster than a fish with its fins out

@@ -73,7 +73,7 @@ export function createLeaves(world) {
         const into = px * f + pz * g; if (into < -0.6) { const o = S.subarray(b * 7, b * 7 + 7), c = ((o[0] + o[3]) / 2 - a.x) * -g + ((o[2] + o[5]) / 2 - a.z) * f, u = c > 0.03 ? -1 : c < -0.03 ? 1 : a.hand; px += -g * u * 0.9; pz += f * u * 0.9; } // head-on: round the nearer edge
         X += px * w; Y += py * w; Z += pz * w; top = Math.max(top, w);
       }
-      if (!top) return; a.wx += X * 1.2; a.wz += Z * 1.2; if (!a.low) a.wy += Y * 0.7; const m = Math.hypot(a.wx, a.wy, a.wz) || 1; a.wx /= m; a.wy = clamp(a.wy / m, -0.75, 0.75); a.wz /= m; a.ws *= 1 - 0.35 * clamp(top, 0, 1);
+      if (!top) return; a.wx += X * 1.8; a.wz += Z * 1.8; if (!a.low) a.wy += Y * 1.1; const m = Math.hypot(a.wx, a.wy, a.wz) || 1; a.wx /= m; a.wy = clamp(a.wy / m, -0.75, 0.75); a.wz /= m; a.ws *= 1 - 0.35 * clamp(top, 0, 1);
       if (a.esc > 0) { const c = -g * X + f * Z; a.escYaw += (Math.sign(c) || a.hand) * 0.35 * Math.min(1, top); }
     },
     /** Moves a body out of the leaves, softly over a few frames. */
