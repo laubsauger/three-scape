@@ -245,6 +245,7 @@ function woodMaterial(renderer, feet) {
   const halfPixel = cameraPosition.sub(positionLocal).length().div(cameraProjectionMatrix.element(1).y.mul(screenSize.y)).min(0.03);
   // Capillary water: whole at the waterline, torn into patches higher up, and it leaves cracks and moss open.
   const soak = film.mul(smoothstep(0.34, 0.56, smoothstep(0.8, 0.05, y).add(blot2.x.sub(0.5).mul(0.7)).add(s1.x.sub(0.5).mul(0.35)))).mul(cover.oneMinus()).mul(crack.oneMinus()).toVar();
+  if (SC.flood) c = mix(c, c.mul(vec3(0.3, 0.27, 0.235)), smoothstep(0.12, -0.12, y.add(rag.mul(0.7)).sub(SC.flood)).mul(dry).mul(0.9)); // the season's high water left the bark dark up to here
   c = c.mul(vec3(...(SC.woodTint ?? [1, 1, 1])));
   const m = tankMaterial({
     name: 'wood', solid: true, position: positionLocal.add(normalLocal.mul(halfPixel.mul(1.1))), color: c.max(0.003), normal, ao,
@@ -335,7 +336,7 @@ export function buildWood(world) {
   // W6: five thin stems far back, for false distance.
   for (let i = 0; i < (N2 ? 0 : 5); i++) { const x = 1.8 + r() * 2.2, z = -3.6 - r() * 0.7; twig(new Vector3(x, ground.bed(x, z) - 0.1, z), v.set((r() - 0.5) * 0.5, 1, 0).clone(), 1.2 + r() * 1.3, 0.04 + r() * 0.05, { depth: 2, fork: 0.25, kink: 0.18, lift: 0.5 }); }
   // Twig litter on the bed and terrace.
-  for (let i = 0, t = 0; i < (layout.litter ?? 46) && t < 1500; t++) {
+  for (let i = 0, t = 0; i < (layout.litter ?? 46) && t < (layout.litter ? 1500 : 900); t++) {
     const x = (r() - 0.5) * 23, z = (r() - 0.5) * 8.4, land = ground.isLand(x, z), e = ground.pathEdge(x, z);
     if (!land && (e < -0.35 || world.solid(x, ground.bed(x, z) + 0.1, z) > 0.5 + r())) continue;
     const y = (land ? ground.land(x, z) : ground.bed(x, z)) + 0.02, a = r() * 6.283;

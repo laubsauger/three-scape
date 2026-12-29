@@ -722,7 +722,7 @@ export function buildAquatic(world) {
   {
     const r = rng(18), items = [], f = [];
     for (let i = 0; i < 900 && items.length + f.length < (layout.floaters ?? 46); i++) {
-      const x = P2 ? (r() * 2 - 1) * 11.6 : 7.6 + r() * 4.2, z = P2 ? (r() * 2 - 1) * 4.2 : -4.2 + r() * 3.9, frog = r() < 0.3, rad = frog ? 0.62 : 0.3;
+      const x = P2 ? (r() * 2 - 1) * 11.6 : 7.6 + r() * 4.2, z = P2 ? (r() * 2 - 1) * 4.2 : -4.2 + r() * 3.9, frog = r() < (layout.frogbit ?? 0.3), rad = frog ? 0.62 : 0.3;
       if (Z.floaters(x, z) < 0.1 || drift(x, z, 1.4) < -0.12 || !ground.inside(x, z, rad * 0.75) || world.solid(x, WATER_Y, z) < rad * 0.6) continue;
       if ([...items, ...f].some((q) => Math.hypot(q.x - x, q.z - z) < (q.rad + rad) * 0.62)) continue;
       (frog ? f : items).push({ x, z, rad, m: placeMatrix([x, WATER_Y + 0.006, z], [(r() - 0.5) * 0.06, 1, (r() - 0.5) * 0.06], r() * 6.28, 0.8 + r() * 0.4), v: Math.floor(r() * 3), s: seeds(r) });

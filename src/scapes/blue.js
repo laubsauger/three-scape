@@ -11,11 +11,12 @@ export default base({
   bed: { x: [-120, -60, 0, 40, 80, 120], z: [45, 20, 0, -22, -45], y: [[7, 6, 5, 4.5, 5, 6], [10, 9, 6.5, 5.5, 6, 8], [15, 13, 8, 7, 8, 12], [22, 19, 12, 10, 13, 18], [29, 25, 17, 14, 19, 25]] },
   path: [[-119, 0, 70], [119, 0, 70]], rocks, crisp: 0.12, round: 0.86, worn: 0.45, sand: true, rubble: 340, litter: 0, leaves: 0.5, floaters: 0, pearls: 0, stoneTint: [1.75, 1.6, 1.35],
   epi: { anub: 0, buce: 0, bolb: 0, wood: 0, stone: 0, tufts: 0, sprigs: 0 }, noEpi: true,
-  look: kelvinLook(-0.95, 1.25, (U) => { U.fogColor.value.setRGB(0.045, 0.24, 0.6); U.absorb.value.set(0.055, 0.0135, 0.0045); U.scatter.value = 0.0035; U.halo.value = 0.35; U.godray.value = 1.25; U.backPool.value.setRGB(0.012, 0.075, 0.15); U.backAt.value.set(4.5, 6.6, 0); U.backReach.value.set(7, 2.2, 0); U.backWash.value.setRGB(0.004, 0.035, 0.1); }),
+  chemistry: { absorb: [0.08, 0.016, 0.005], scatter: 0.0035, haze: [0.045, 0.24, 0.6] },
+  look: kelvinLook(-0.5, 1.35, (U) => { U.halo.value = 0.35; U.godray.value = 1.25; U.backPool.value.setRGB(0.012, 0.075, 0.15); U.backAt.value.set(4.5, 6.6, 0); U.backReach.value.set(7, 2.2, 0); U.backWash.value.setRGB(0.004, 0.035, 0.1); }),
   rig: { lamps: [
     { x: 9, z: -4, power: 3.4, aim: [3.6, 0.5, 1.4], cone: [8, 22] }, // one sun, on the town of shells
-    { x: -11, z: -4, power: 1.5, aim: [-5.5, 5, 0.5], cone: [9, 24], tint: [0.85, 1, 1.12] }, // skims the boulder tops
-    { x: 0, z: 6, power: 0.3, aim: [-1, 3, 0], cone: [25, 44], tint: [0.6, 0.95, 1.3] }] },
+    { x: -11, z: -4, power: 1.5, aim: [-5.5, 5, 0.5], cone: [9, 24], tint: [0.96, 1, 1.04] }, // skims the boulder tops
+    { x: 0, z: 6, power: 0.3, aim: [-1, 3, 0], cone: [25, 44], tint: [0.9, 1, 1.06] }] },
   plant() {},
   async dry(world) { // the shells
     const { BufferGeometry, BufferAttribute, Matrix4, Vector3, Quaternion, Euler } = await import('three/webgpu'), T = await import('three/tsl'), { tankMaterial } = await import('../core/material.js'), r = rng(5);
@@ -27,20 +28,44 @@ export default base({
     for (let i = 0, t = 0; i < 95 && t < 4000; t++) { const c = r() < 0.75 ? [4.2, 2.0, 3.1, 1.3] : [-0.6, 3.2, 1.6, 0.8], x = c[0] + (r() + r() - 1) * c[2], z = Math.min(4.2, c[1] + (r() + r() - 1) * c[3]), y = world.ground.bed(x, z); if (world.solid(x, y + 0.1, z) < 0.15) continue; const k = 0.17 + r() * 0.13; ms.push(new Matrix4().compose(new Vector3(x, y + k * 0.32, z), new Quaternion().setFromEuler(new Euler(1.2 + r() * 0.8, r() * 6.28, (r() - 0.5) * 0.8)), new Vector3(k, k, k))); i++; }
     world.place(world.instances(g, mat, ms, null, 3), 'wet'); world.shells = ms;
   },
-  fish(F) {
-    F.cardinal.count = 44; F.cardinal.len = 0.78; for (const k of ['U', 'D']) F.cardinal[k] = F.cardinal[k].map((v) => v * 0.78); Object.assign(F.cardinal, { dorsal: { s0: 0.32, s1: 0.86, h: 0.11, h1: 0.14, a0: 66, a1: 25, rays: 20, seg: 6 }, caudal: { len: 0.24, fork: 0.5, spread: 26, rays: 18, seg: 8 }, anal: { s0: 0.66, s1: 0.85, h: 0.1, h1: 0.12, a0: 58, a1: 22, rays: 10, seg: 5 }, adipose: { s: 0.86, len: 0.001 } });
-    F.rummynose.count = 18; F.rummynose.len = 0.42; for (const k of ['U', 'D']) F.rummynose[k] = F.rummynose[k].map((v) => v * 1.12); Object.assign(F.rummynose, { dorsal: { s0: 0.28, s1: 0.88, h: 0.12, h1: 0.14, a0: 70, a1: 25, rays: 20, seg: 5 }, caudal: { len: 0.24, fork: 0.02, spread: 22, rays: 16, seg: 7 }, adipose: { s: 0.86, len: 0.001 } });
-    F.ram.count = 2; F.oto.count = 1; F.cory.count = 1; F.hatchet.count = 1;
-  }, amano: 1, cherry: 1, shoals: 1,
+  // Tanganyika: sardine cichlids stream past in open water, shell dwellers each keep to their snail shell, a pair of Julidochromis has the cleft in the rocks.
+  shoals: 2, amano: 0, cherry: 0, snails: 0,
+  shoalAt: [[3, 6.4, 0.5], [-3, 6.8, 0], [4.4, 0, 2.2], [0, 0, 3]],
+  bands: { cardinal: [4.2, 8], rummynose: [0, 2.6] },
+  fish(F, MOTION, BODY, NAMES) {
+    const st = (t) => t.trim().split(/\s+/).map(Number);
+    F.oto.count = F.cory.count = F.hatchet.count = 0;
+    Object.assign(F.cardinal, { // Cyprichromis leptosoma
+      label: 'Sardine cichlids', count: 38, len: 0.86, rings: 88, seg: 52, cols: 3, coarse: 0.42,
+      U: st('.008 .034 .058 .080 .096 .101 .096 .083 .061 .041 .037'), D: st('.008 .032 .058 .082 .100 .106 .100 .085 .058 .039 .036'), W: st('.008 .028 .044 .054 .058 .057 .051 .042 .029 .018 .010'),
+      snout: 0.004, mouth: 0.05, gill: 0.26, eye: [0.085, 0.012, 0.07],
+      dorsal: { s0: 0.32, s1: 0.86, h: 0.09, h1: 0.15, a0: 66, a1: 24, rays: 22, seg: 8, spines: 13 }, anal: { s0: 0.66, s1: 0.85, h: 0.07, h1: 0.13, a0: 58, a1: 22, rays: 12, seg: 6 },
+      caudal: { len: 0.24, fork: 0.5, spread: 27, rays: 18, seg: 9 }, pectoral: { s: 0.28, y: -0.03, len: 0.18, w: 30, rays: 11, seg: 6, droop: 0.15 }, pelvic: { s: 0.36, len: 0.17, w: 18, rays: 6, seg: 5 }, adipose: { s: 0.86, len: 0.001 },
+    });
+    Object.assign(F.rummynose, { // Neolamprologus multifasciatus, the smallest cichlid there is
+      label: 'Shell dwellers', count: 16, len: 0.4,
+      U: st('.010 .052 .086 .112 .128 .130 .120 .102 .080 .062 .058'), D: st('.012 .046 .072 .092 .104 .106 .100 .087 .070 .057 .055'), W: st('.012 .044 .060 .068 .069 .065 .057 .046 .033 .020 .011'),
+      snout: -0.002, mouth: 0.055, gill: 0.28, eye: [0.115, 0.04, 0.105],
+      dorsal: { s0: 0.28, s1: 0.88, h: 0.1, h1: 0.14, a0: 70, a1: 24, rays: 24, seg: 6, spines: 16 }, anal: { s0: 0.62, s1: 0.86, h: 0.08, h1: 0.13, a0: 58, a1: 24, rays: 14, seg: 5 },
+      caudal: { len: 0.22, fork: 0.02, spread: 24, rays: 16, seg: 8 }, pectoral: { s: 0.3, y: -0.03, len: 0.2, w: 40, rays: 11, seg: 6, droop: 0.15 }, pelvic: { s: 0.34, len: 0.16, w: 18, rays: 6, seg: 5 }, adipose: { s: 0.86, len: 0.001 },
+    });
+    Object.assign(MOTION.rummynose, { hold: 0.05, drive: 'row', pecHz: 3.2 }); MOTION.rummynose.pace = 0.4;
+    Object.assign(F.ram, { // Julidochromis ornatus: a long body that lies close along the stone
+      label: 'Golden Julies', len: 0.72,
+      U: st('.012 .046 .074 .092 .101 .102 .098 .090 .078 .064 .060'), D: st('.012 .042 .064 .080 .088 .090 .086 .078 .068 .058 .056'), W: st('.012 .040 .056 .064 .066 .063 .057 .048 .035 .022 .012'),
+      snout: 0.004, mouth: 0.05, gill: 0.26, eye: [0.105, 0.03, 0.072],
+      dorsal: { s0: 0.25, s1: 0.9, h: 0.085, h1: 0.12, a0: 72, a1: 30, rays: 28, seg: 8, spines: 22 }, anal: { s0: 0.6, s1: 0.88, h: 0.07, h1: 0.11, a0: 60, a1: 30, rays: 12, seg: 6 }, caudal: { len: 0.2, fork: -0.05, spread: 26, rays: 18, seg: 10 },
+    });
+    NAMES.ram = ['Malaika', 'Juma'];
+  },
   skins: {
     cardinal: ({ s, y, seed, vec3, vec4, mix, smoothstep, float, step }) => ({ c: mix(mix(vec3(0.05, 0.075, 0.16), vec3(0.16, 0.17, 0.2), smoothstep(0.02, -0.07, y)), vec3(0.34, 0.21, 0.01), smoothstep(0.86, 1.0, s).mul(step(0.45, seed))), gp: vec4(500, 0.8, 0.16, 1.0) }),
     rummynose: ({ s, y, vec3, vec4, sin, mix, smoothstep, float }) => ({ c: mix(vec3(0.32, 0.28, 0.22), vec3(0.045, 0.032, 0.022), smoothstep(-0.1, 0.35, sin(s.mul(88))).mul(smoothstep(0.2, 0.26, s))), gp: vec4(500, 0.3, 0.04, 0.4), m: float(0) }),
+    ram: ({ s, y, py, light, wave, fine, dust, vec3, vec4, mix, smoothstep, float, abs }) => { // three dark lines on gold, a blot at the root of the tail
+      const j = wave.mul(0.004).add(fine.mul(0.005)), line = (at, w) => smoothstep(w + 0.007, w - 0.006, abs(py.sub(at)).add(j)), c = mix(vec3(0.4, 0.3, 0.13), vec3(0.34, 0.2, 0.03), smoothstep(-0.02, 0.07, y)).toVar();
+      c.mulAssign(fine.mul(0.14).add(dust.mul(0.1)).add(1)); const ink = line(0.018, 0.012).max(line(0.055, 0.011)).max(line(0.09, 0.011)).mul(smoothstep(0.97, 0.9, s)).max(smoothstep(0.05, 0.035, abs(s.sub(0.985)).add(j))).toVar();
+      c.assign(mix(c, vec3(0.02, 0.014, 0.01), ink.mul(0.93))); c.mulAssign(light.mul(0.3).add(0.7)); return { c, ink, gp: vec4(560, 0.4, 0.03, 0.35), m: float(0) };
+    },
   },
-  fins: { cardinal: [0x4a5a90, 0xb89a40, 0.35, 0.65], rummynose: [0xa89a80, 0xb0a080, 0.3, 0.6] },
-  arrange(by, M) {
-    const R = (() => { let k = 17; return () => (k = (k * 16807) % 2147483647) / 2147483647; })(), n = by.cardinal.length;
-    by.cardinal.forEach((a, i) => { const t = i / n; a.x = -3.4 + t * 12 + (R() - 0.5) * 1.4; a.y = 7.3 - Math.sin(t * 3.0) * 1.7 + (R() - 0.5) * 1.7; a.z = 0.2 + (R() - 0.5) * 4.4; a.yaw = 3.0 + (t - 0.5) * 0.8 + (R() - 0.5) * 0.3; a.pitch = 0.08; });
-    by.rummynose.forEach((a, i) => { const s = M.world.shells[(i * 5) % M.world.shells.length].elements; a.x = s[12] + (R() - 0.5) * 0.4; a.z = s[14] + (R() - 0.5) * 0.4; a.y = M.nav.bedAt(a.x, a.z) + 0.3 + R() * 0.45; a.yaw = R() * 6.28; a.pitch = 0; });
-    for (const k of ['ram', 'cory', 'hatchet', 'amano', 'cherry', 'oto']) for (const a of by[k]) a.y = -60;
-  },
+  fins: { cardinal: [0x4a5a90, 0xb89a40, 0.35, 0.65], rummynose: [0xa89a80, 0xb0a080, 0.3, 0.6], ram: [0x8a7a50, 0xb8a060, 0.3, 0.7] },
 });

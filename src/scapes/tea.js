@@ -15,14 +15,15 @@ export default base({
   views: { near: { p: [-30, 26, 185], t: [-38, 26, 15], mm: 56, f: 165 } },
   bed: { x: [-120, -80, -40, 0, 40, 80, 120], z: [45, 20, 0, -22, -45], y: [[4, 3.5, 3.5, 4, 4, 4.5, 5], [6, 5, 5, 6, 7, 8, 8], [9, 7, 7, 9, 11, 13, 13], [13, 11, 10, 13, 16, 19, 20], [18, 16, 14, 17, 21, 25, 27]] },
   path: [[-119, 0, 70], [119, 0, 70]],
-  rocks: [], wood, rubble: 0, litter: 60, leaves: 1, floaters: 34, pearls: 0, woodTint: [0.8, 0.62, 0.5],
-  zones: { floaters: [[20, -44], [118, -44], [118, 10], [40, 6]] },
-  epi: { anub: 0, buce: 0, bolb: 0, wood: 5, stone: 0, tufts: 5, up: 0.4, gap: 0.6, moss: 0.2, sprigs: 700 },
-  look: kelvinLook(0.55, 1.25, (U) => { U.fogColor.value.setRGB(0.24, 0.115, 0.03); U.absorb.value.set(0.024, 0.05, 0.12); U.scatter.value = 0.0034; U.godray.value = 1.0; U.backWash.value.setRGB(0.05, 0.0175, 0.002); U.halo.value = 0.35; U.backPool.value.setRGB(0.12, 0.03, 0.002); U.backAt.value.set(-5, 2.4, 0); U.backReach.value.set(8, 3, 0); }),
+  rocks: [], wood, sand: true, rubble: 0, litter: 60, leaves: 1, floaters: 40, frogbit: 0, pearls: 0, woodTint: [0.8, 0.62, 0.5],
+  flood: 2.3, zones: { floaters: [[20, -44], [118, -44], [118, 10], [40, 6]] },
+  epi: { anub: 0, buce: 0, bolb: 0, wood: 0, stone: 0, tufts: 0, up: 0.4, gap: 0.6, moss: 0, sprigs: 0 }, noEpi: true,
+  chemistry: { absorb: [0.02, 0.11, 0.5], scatter: 0.0034, haze: [0.24, 0.115, 0.03] },
+  look: kelvinLook(0.1, 1.5, (U) => { U.godray.value = 1.0; U.backWash.value.setRGB(0.05, 0.0175, 0.002); U.halo.value = 0.35; U.backPool.value.setRGB(0.12, 0.03, 0.002); U.backAt.value.set(-5, 2.4, 0); U.backReach.value.set(8, 3, 0); }),
   rig: { lamps: [
-    { x: 12, z: -4.5, power: 3.0, aim: [0, 1, 1], cone: [9, 27], tint: [1.08, 0.96, 0.5] }, // the low sun behind the tree
-    { x: -10, z: 1, power: 1.7, aim: [-6.2, 0, 2], cone: [6, 15], tint: [1.08, 0.95, 0.5] }, // one pool on the open sand
-    { x: 4, z: 6, power: 0.75, aim: [2, 2, 0], cone: [18, 36], tint: [1.05, 0.95, 0.8] }] },
+    { x: 12, z: -4.5, power: 3.0, aim: [0, 1, 1], cone: [9, 27], tint: [1.04, 1, 0.9] }, // the low sun behind the tree
+    { x: -10, z: 1, power: 1.7, aim: [-6.2, 0, 2], cone: [6, 15], tint: [1.04, 1, 0.9] }, // one pool on the open sand
+    { x: 4, z: 6, power: 0.75, aim: [2, 2, 0], cone: [18, 36], tint: [1, 1, 0.96] }] },
   plant() {},
   async dry(world) {
     const P = await import('./parts.js'), r = P.rng(12), g = world.ground;
@@ -31,6 +32,13 @@ export default base({
     const river = (x) => 2.3 + 1.1 * Math.sin(x * 0.33 + 1.2), open = (x, z) => P.ss(0.35, 1.7, Math.abs(z - river(x)) + (P.noise3(x * 0.7, z * 0.7, 3) - 0.5) * 1.3 + P.ss(-2, 7, x) * 1.3);
     P.fall(world, { count: 1600, variants: vs, material: mat, seed: 21, size: (r) => 0.38 + 0.95 * r() ** 1.7, density: (x, z) => { const d = world.solid(x, g.bed(x, z) + 0.2, z), heap = P.ss(1.7, 0.1, d); return P.cl(open(x, z) * (0.12 + 0.35 * P.ss(0.42, 0.66, P.noise3(x * 0.42, z * 0.5, 9)) + 0.75 * heap) + 0.012); } });
     P.perch(world, { count: 95, seed: 5, variants: vs, material: mat, size: (r) => 0.35 + 0.5 * r(), accept: (p, n) => n.y > 0.72 && p.y < 6.4 && Math.abs(p.z) < 4 });
+    { // Air plants above the mark of the high water, where the bark stays dry
+      const E = await import('../plants/em_plants.js'), { plantMaterial } = await import('../plants/em_mat.js'), r = P.rng(77), dryBark = (p, n) => p.y > 9.7 && n.y > 0.05 && p.x < 9.5;
+      const grey = plantMaterial({ name: 'tillandsia', move: { lean: 0.2, give: 15, most: 0.12 }, gain: 0.55, dark: 0x6f8068, mid: 0x8a9a84, light: 0xa9b5a0, young: 0xb9a090, old: 0x8a7a5a, back: 0xa4b09c, stem: 0x6a5a44, trans: 0.2, rough: 0.75, specular: 0.4, parts: { 2: 0x5a3a86, 3: 0xd8b84a } });
+      const green = plantMaterial({ name: 'aechmea', move: { lean: 0.1, give: 20, most: 0.1 }, wax: 0.6, pool: true, sat: 0.9, dark: 0x3f5a2a, mid: 0x567036, light: 0x74904a, young: 0x8a9c50, old: 0x7a6a34, back: 0x8c9874, stem: 0x6a5a34, trans: 0.7, rough: 0.28, vein: 'parallel', veinN: 11, veinAmt: 0.12, parts: { 4: 0x141a12 } });
+      P.perch(world, { count: 5, seed: 14, variants: [E.bromeliad(r, { leaves: 15, len: 1.1 }), E.bromeliad(r, { leaves: 12, len: 0.8 })], material: green, size: (r) => 0.75 + 0.5 * r(), accept: dryBark, where: 'dry' });
+      P.perch(world, { count: 9, seed: 9, variants: [E.airPlant(r), E.airPlant(r, { leaves: 24, len: 0.8, flower: 0 })], material: grey, size: (r) => 0.5 + 0.45 * r(), accept: dryBark, where: 'dry' });
+    }
     const cone = P.merge([P.ball(0, 0.5, 0, 0.62, 0.5, 0.5, P.hex(0x2a1a10), 12), P.tube([[0.5, 0.5, 0, 0.09], [0.95, 0.62, 0.05, 0.07], [1.3, 0.6, 0.1, 0.05]], 5, () => P.hex(0x3a2616))]), at = [];
     { const q = cone.attributes.position; for (let i = 0; i < q.count; i++) { const x = q.getX(i), y = q.getY(i) - 0.5, z = q.getZ(i); if (Math.abs(x) < 0.6) { const k = 1 + 0.16 * Math.sin(x * 26 + Math.atan2(z, y) * 5); q.setXYZ(i, x, 0.5 + y * k, z * k); } } cone.computeVertexNormals(); }
     for (let i = 0; i < 80; i++) { const x = (r() * 2 - 1) * 11.3, z = (r() * 2 - 1) * 4.1; if (world.solid(x, g.bed(x, z) + 0.1, z) < 0.12) continue; const k = 0.11 + r() * 0.09; at.push(new P.Matrix4().compose(new P.Vector3(x, g.bed(x, z) + 0.01, z), new P.Quaternion().setFromAxisAngle(new P.Vector3(0, 1, 0), r() * 6.28), new P.Vector3(k, k, k))); }
@@ -73,7 +81,7 @@ export default base({
       return { c, gp: vec4(596, float(0.55), gold.mul(0.1).add(smoothstep(-0.03, -0.06, y).mul(0.06)), gold.mul(1.2).add(0.12)), m: float(0), r: float(0.36), rim: 0.5 };
     },
     ram: ({ s, y, ps, py, sc, light, mood, female, wave, fine, dust, vec3, vec4, mix, smoothstep, float, abs, fract }) => { // two rows of dark blocks, set like a draughtboard
-      const jit = fine.mul(0.008).add(dust.mul(0.006)), c = mix(vec3(0.27, 0.22, 0.145), vec3(0.12, 0.092, 0.05), smoothstep(0.03, 0.12, y)).toVar();
+      const jit = fine.mul(0.008).add(dust.mul(0.006)), c = mix(vec3(0.15, 0.115, 0.07), vec3(0.06, 0.044, 0.022), smoothstep(0.03, 0.12, y)).toVar();
       const row = (at, h, off, n) => smoothstep(h + 0.007, h - 0.006, abs(py.sub(at)).add(jit)).mul(smoothstep(0.3, 0.24, abs(fract(ps.mul(n).add(off).add(wave.mul(0.06))).sub(0.5)).add(jit.mul(2)))).mul(smoothstep(0.23, 0.27, s));
       const ink = row(0.012, 0.022, 0.1, 7.2).max(row(0.088, 0.026, 0.6, 7.2)).mul(mood.max(0).mul(0.3).add(0.72)).max(smoothstep(0.011, 0.005, abs(y.sub(s.mul(0.16)).add(0.004)).add(jit.mul(0.6))).mul(smoothstep(0.13, 0.1, s)).mul(0.8)).toVar();
       c.mulAssign(sc.id.mul(0.2).add(0.88).add(fine.mul(0.12))); c.mulAssign(sc.net.mul(0.25).oneMinus()); c.assign(mix(c, vec3(0.016, 0.01, 0.007), ink.mul(0.94)));

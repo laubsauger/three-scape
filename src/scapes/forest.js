@@ -1,3 +1,4 @@
+import { SHAPE } from '../plants/leaf.js';
 import { base, kelvinLook, trunk } from './common.js';
 export default base({
   name: 'The Standing Wood', water: 8.0, hour: 12, seed: 7,
@@ -19,10 +20,11 @@ export default base({
     { id: 'F1', solo: true, pts: [[-24, 9, 22, 3.6], [-4, 9, 15, 3.2], [10, 11, 9, 2.4], [20, 15, 5, 1]] },
   ],
   rocks: [{ id: 'K1', p: [-22, 9, 12], s: [15, 10, 12], r: [20, 0, -10] }, { id: 'K2', p: [50, 8, 13], s: [17, 11, 12], r: [-30, 0, -10] }, { id: 'K3', p: [30, 9, -14], s: [9, 7, 8], r: [10, 0, -10] }, { id: 'K4', p: [-70, 14, 20], s: [14, 9, 11], r: [40, 0, -10] }],
-  rubble: 40, litter: 60, leaves: 70, floaters: 26, pearls: 40, woodTint: [0.85, 0.82, 0.78],
+  rubble: 40, litter: 60, leaves: 70, floaters: 26, frogbit: 0, pearls: 40, woodTint: [0.85, 0.82, 0.78],
   zones: { floaters: [[-118, -42], [-70, -42], [-74, 0], [-118, 6]] },
-  epi: { anub: 34, buce: 20, bolb: 14, fern: 34, fernY: 1.6, fernK: -0.02, wood: 150, stone: 14, tufts: 40, up: -0.25, gap: 0.42, moss: 0.52, sprigs: 11000, anubY: 3 },
-  look: kelvinLook(-0.05, 1.05, (U) => { U.fogColor.value.setRGB(0.15, 0.3, 0.17); U.absorb.value.set(0.024, 0.006, 0.02); U.scatter.value = 0.0024; U.godray.value = 1.5; U.halo.value = 0.6; U.backPool.value.setRGB(0.09, 0.115, 0.04); U.backAt.value.set(2.2, 4.6, 0); U.backReach.value.set(4.2, 4.4, 0); }),
+  epi: { anub: 0, buce: 0, bolb: 30, fern: 64, fernY: 1.6, fernK: -0.02, wood: 150, stone: 14, tufts: 40, up: -0.25, gap: 0.42, moss: 0.52, sprigs: 11000, anubY: 3 },
+  chemistry: { absorb: [0.024, 0.006, 0.02], scatter: 0.0024, haze: [0.15, 0.3, 0.17] },
+  look: kelvinLook(-0.05, 1.05, (U) => { U.godray.value = 1.5; U.halo.value = 0.6; U.backPool.value.setRGB(0.09, 0.115, 0.04); U.backAt.value.set(2.2, 4.6, 0); U.backReach.value.set(4.2, 4.4, 0); }),
   rig: { lamps: [
     { x: 5, z: -6, power: 3.0, aim: [2.2, 0, 0.8], cone: [11, 28], tint: [1.06, 1.02, 0.85] }, // falls down the path from the far end
     { x: -9, z: 5, power: 1.25, aim: [-5, 2.5, 0], cone: [14, 32] },
@@ -31,7 +33,12 @@ export default base({
     const { sow, plant, stems, inner, many, seeds, drift, step, clamp, ground, world, S, placeMatrix, rng, free, box } = k, r = rng(4), pe = ground.pathEdge, soil = (x, z) => step(0.0, 0.4, pe(x, z) + drift(x, z, 2.5) * 0.25);
     const mc = (x, z) => step(0.9, 0.2, pe(x, z)) * 0.7 + step(2.0, 3.8, z);
     plant('hairgrass', [0.32, 0.46, 0.62, 0.8].flatMap((h, i) => [S.makeHairgrass(200 + i, h, 17, 0.09), S.makeHairgrass(210 + i, h, 15, 0.13)]), S.MAT.hairgrass(), sow(box, 0.17, 2, (x, z) => soil(x, z) * 0.7 * step(3, -1, z)).map((p) => ({ m: placeMatrix([p.x, p.y, p.z], [(r() - 0.5) * 0.3, 1, (r() - 0.5) * 0.3], r() * 6.28, 0.9 + r() * 0.3), v: Math.floor(r() * 8), s: seeds(r, 0.5) })), { shadow: false, mirror: () => false });
-    plant('monteCarlo', many(5, (i) => S.makeMonteCarlo(100 + i)), S.MAT.monteCarlo(), sow(box, 0.13, 1, (x, z) => soil(x, z) * clamp(mc(x, z)), 0.07).map((p) => ({ m: placeMatrix([p.x, p.y, p.z], [(r() - 0.5) * 0.4, 1, (r() - 0.5) * 0.4 + 0.1], r() * 6.28, 0.8 + r() * 0.5), v: Math.floor(r() * 5), s: seeds(r, 0.45) })), { shadow: false, mirror: () => false });
+// Cryptocoryne minima in front, hand high at most; Barclaya motleyi with its round leaves at the feet of the trunks.
+    const low = many(4, (i) => S.makeCrypt(430 + i, { n: 7, L: 0.24, W: 0.095, lift: 0.6, ny: 8 })), round = many(3, (i) => S.makeCrypt(440 + i, { n: 8 + i, L: 0.5, W: 0.34, lift: 0.62, ny: 14, shape: SHAPE.round }));
+    const at = (p, k) => ({ foot: [p.x, p.y, p.z], m: placeMatrix([p.x, p.y, p.z], [(r() - 0.5) * 0.3, 1, 0.1], r() * 6.28, k), s: seeds(r) });
+    const mat = sow(box, 0.2, 1, (x, z) => soil(x, z) * clamp(mc(x, z))).map((p) => ({ ...at(p, 0.75 + r() * 0.5), v: Math.floor(r() * 4), dark: drift(p.x * 1.2 + 9, p.z, 1.6) + (r() - 0.5) * 0.3 > 0.16 })); // green and deep purple side by side, as in the swamp
+    plant('cryptLow', low, S.MAT.cryptGreen(), mat.filter((q) => !q.dark), { shadow: false, mirror: () => false }); plant('cryptLowDark', low, S.MAT.cryptDark(), mat.filter((q) => q.dark), { shadow: false, mirror: () => false });
+    plant('barclaya', round, S.MAT.cryptDark(), sow(box, 0.62, 21, (x, z) => step(0.3, 0.9, pe(x, z)) * step(0.0, 0.2, drift(x + 12, z, 1.7)) * (z < 3 ? 0.8 : 0.3)).filter((p) => free(p.x, p.y + 0.25, p.z, 0.2)).map((p) => ({ ...at(p, 0.8 + r() * 0.5), v: Math.floor(r() * 3) })), {});
     const items = [], big = many(4, (i) => S.makeCrypt(400 + i, { n: 12 + i, L: 0.95, W: 0.21 })), small = many(3, (i) => S.makeCrypt(410 + i, { n: 11, L: 0.55, W: 0.13, lift: 0.75, ny: 12 }));
     for (const p of sow(box, 0.34, 13, (x, z) => step(0.2, 0.7, pe(x, z)) * step(-0.18, 0.06, drift(x - 7, z, 1.5)) * (z < 3.4 ? 0.95 : 0.2) * step(1.5, 2.4, Math.hypot(x + 4.0, (z - 1.4) * 0.8)) * step(1.0, 1.6, Math.hypot(x - 6.4, z - 0.6)))) { if (!free(p.x, p.y + 0.25, p.z, 0.16)) continue; const s = 0.75 + r() * 0.5, tiny = r() < step(1.4, 3.2, p.z); items.push({ foot: [p.x, p.y, p.z], g: drift(p.x * 1.3 + 60, p.z) > -0.12, m: placeMatrix([p.x, p.y, p.z], [(r() - 0.5) * 0.25, 1, 0.12], r() * 6.28, s), v: tiny ? 4 + Math.floor(r() * 3) : Math.floor(r() * 4), s: seeds(r) }); world.occ.splat(p.x, p.y + 0.3 * s, p.z, 0.4 * s, 0.15, [0.08, 0.14, 0.03]); }
     plant('cryptGreen', [...big, ...small], S.MAT.cryptGreen(), items.filter((q) => q.g), {}); plant('cryptBrown', [...big, ...small], S.MAT.cryptBrown(), items.filter((q) => !q.g), {});

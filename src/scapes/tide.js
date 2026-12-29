@@ -25,7 +25,8 @@ export default base({
   path: [[118, 45, 24], [70, 38, 26], [20, 30, 20], [-20, 40, 14]],
   rocks: [], wood, rubble: 0, litter: 120, leaves: 1, floaters: 0, pearls: 0, woodTint: [0.86, 0.78, 0.7], bark: 2,
   epi: { anub: 0, buce: 0, bolb: 0, wood: 0, stone: 0, tufts: 0, sprigs: 0 }, noEpi: true,
-  look: kelvinLook(0.35, 1.3, (U) => { U.fogColor.value.setRGB(0.26, 0.32, 0.17); U.absorb.value.set(0.02, 0.012, 0.03); U.scatter.value = 0.0026; U.halo.value = 0.4; U.mist.value = 0.00035; U.godray.value = 1.5; U.backPool.value.setRGB(0.17, 0.078, 0.022); U.backAt.value.set(-3.5, 5.4, 0); U.backReach.value.set(12, 4.2, 0); }),
+  chemistry: { absorb: [0.02, 0.012, 0.03], scatter: 0.0026, haze: [0.26, 0.32, 0.17] },
+  look: kelvinLook(0.35, 1.3, (U) => { U.halo.value = 0.4; U.mist.value = 0.00035; U.godray.value = 1.5; U.backPool.value.setRGB(0.17, 0.078, 0.022); U.backAt.value.set(-3.5, 5.4, 0); U.backReach.value.set(12, 4.2, 0); }),
   rig: { lamps: [
     { x: -17, z: -7, power: 3.6, aim: [0, 3.6, 1], cone: [17, 34], tint: [1.25, 0.92, 0.55] }, // the low sun, behind the leaves
     { x: 9, z: 5, power: 0.75, aim: [1, 3, 0], cone: [20, 40], tint: [1.0, 0.98, 0.95] },
@@ -73,17 +74,27 @@ export default base({
     const K = []; for (const [x, z, yaw, s] of [[-7.3, 1.15, 2.6, 1.15], [-9.3, 0.4, 0.4, 1.0], [-6.5, 0.1, 3.4, 0.9], [-8.4, -1.2, 5.6, 1.05], [9.6, -2.2, 0.5, 0.95], [-10.4, 1.5, 2.2, 0.85]]) { let X = x, Z = z; for (let i = 0; i < 40 && (g.bed(X, Z) < 4.42 || world.solid(X, g.bed(X, Z) + 0.15, Z) < 0.15); i++) { Z -= 0.12; X += (i % 2 ? 1 : -1) * i * 0.05; } const n = new V(...g.normal(g.bed, X, Z)); K.push(new M4().compose(new V(X, g.bed(X, Z), Z), new Q().setFromUnitVectors(UP, n).multiply(new Q().setFromAxisAngle(UP, yaw)), new V(s, s, s))); }
     world.place(world.instances(skip, wet('mudskipper', { rough: 0.22, spec: 0.8, grain: 2.2 }), K, null, 7), 'both');
   },
-  fish(F) {
-    F.hatchet.count = 5; F.hatchet.len = 0.9; F.cardinal.count = 1; F.rummynose.count = 1; F.cory.count = 1; F.oto.count = 7; F.oto.len = 0.75; F.ram.count = 2;
-    F.hatchet.U = [0.01, 0.045, 0.075, 0.1, 0.125, 0.15, 0.165, 0.15, 0.115, 0.07, 0.06]; F.hatchet.D = [0.012, 0.06, 0.11, 0.15, 0.185, 0.2, 0.2, 0.17, 0.115, 0.065, 0.055]; F.hatchet.W = [0.01, 0.035, 0.055, 0.07, 0.078, 0.078, 0.07, 0.056, 0.038, 0.022, 0.012];
-    Object.assign(F.hatchet, { eye: [0.13, 0.028, 0.085], dorsal: { s0: 0.6, s1: 0.86, h: 0.17, h1: 0.08, a0: 58, a1: 25, rays: 16, seg: 6 }, anal: { s0: 0.6, s1: 0.88, h: 0.17, h1: 0.07, a0: 58, a1: 25, rays: 18, seg: 6 }, caudal: { len: 0.2, fork: 0.05, spread: 26, rays: 18, seg: 8 }, pectoral: { s: 0.3, y: -0.02, len: 0.2, w: 24, rays: 11, seg: 6, droop: 0.2 } });
-  }, amano: 1, cherry: 1, shoals: 1, settle: 90,
-  skins: { hatchet: ({ s, y, vec3, vec4, float, mix, smoothstep }) => ({ c: mix(mix(vec3(0.16, 0.155, 0.13), vec3(0.085, 0.08, 0.035), smoothstep(0.02, 0.14, y)), vec3(0.012, 0.011, 0.008), [0.19, 0.38, 0.57, 0.76, 0.96].reduce((m, c, i) => m.max(smoothstep(0.045 - i * 0.004, 0.03 - i * 0.003, s.sub(c).abs()).mul(smoothstep(-0.05, 0.02, y))), float(0))), gp: vec4(580, 0.2, 0.05, 0.8), m: float(0.15) }) },
-  fins: { hatchet: [0x8a8a60, 0x9a9050, 0.3, 0.7] },
-  arrange(by, M) {
-    const P = [[3.4, 3.7, 2.2, 2.7], [5.2, 3.55, 1.4, 2.9], [6.4, 3.2, 2.9, 3.3], [1.9, 3.0, 2.9, 2.6], [4.6, 2.5, 3.1, 3.05]];
-    by.hatchet.forEach((a, i) => { [a.x, a.y, a.z, a.yaw] = P[i]; a.pitch = i < 2 ? 0.45 : 0.15; });
-    const R = (() => { let k = 21; return () => (k = (k * 16807) % 2147483647) / 2147483647; })();
-    for (const k of ['cardinal', 'rummynose', 'ram', 'cory', 'amano', 'cherry', 'oto']) for (const a of by[k]) a.y = -60;
+  // Archerfish hunt under the surface in the part of the hatchetfish: they take the flies that come down. Glassfish hang between the roots.
+  shoals: 2, amano: 0, cherry: 0, snails: 0, settle: 90,
+  shoalAt: [[3.5, 2.2, 2.4], [-2, 2, 2.8], [0, 2, 2], [0, 2, 2]],
+  bands: { cardinal: [1.2, 3.8] },
+  fish(F, MOTION, BODY, NAMES) {
+    const st = (t) => t.trim().split(/\s+/).map(Number);
+    F.rummynose.count = F.cory.count = F.oto.count = F.ram.count = 0; BODY.hatchet = [0.3, 0.16];
+    Object.assign(F.hatchet, { // Toxotes jaculatrix: flat back, eyes and mouth close under the surface
+      label: 'Banded archerfish', count: 5, len: 0.9, rings: 104, seg: 60, cols: 4, coarse: 0.5, keel: false,
+      U: st('.010 .045 .075 .100 .125 .150 .165 .150 .115 .070 .060'), D: st('.012 .060 .110 .150 .185 .200 .200 .170 .115 .065 .055'), W: st('.010 .035 .055 .070 .078 .078 .070 .056 .038 .022 .012'), eye: [0.13, 0.028, 0.085],
+      dorsal: { s0: 0.6, s1: 0.86, h: 0.17, h1: 0.08, a0: 58, a1: 25, rays: 16, seg: 6 }, anal: { s0: 0.6, s1: 0.88, h: 0.17, h1: 0.07, a0: 58, a1: 25, rays: 18, seg: 6 },
+      caudal: { len: 0.2, fork: 0.05, spread: 26, rays: 18, seg: 8 }, pectoral: { s: 0.3, y: -0.02, len: 0.2, w: 24, rays: 11, seg: 6, droop: 0.2 },
+    });
+    Object.assign(F.cardinal, { // Ambassis: glass clear, a silver sac and a fine spine show through
+      label: 'Glassfish', count: 26, len: 0.42,
+      U: st('.008 .050 .092 .124 .144 .148 .138 .114 .080 .052 .046'), D: st('.008 .048 .092 .128 .150 .154 .142 .114 .076 .048 .044'), W: st('.008 .028 .044 .052 .054 .051 .044 .035 .024 .015 .009'), eye: [0.095, 0.022, 0.11],
+      dorsal: { s0: 0.34, s1: 0.8, h: 0.2, h1: 0.09, a0: 70, a1: 32, rays: 17, seg: 5, spines: 7 }, anal: { s0: 0.56, s1: 0.82, h: 0.14, h1: 0.07, a0: 62, a1: 30, rays: 13, seg: 4 }, caudal: { len: 0.27, fork: 0.55, spread: 32, rays: 19, seg: 7 }, adipose: { s: 0.86, len: 0.001 },
+    });
   },
+  skins: {
+    cardinal: ({ s, y, py, vec3, vec4, float, mix, smoothstep, abs }) => { const sac = smoothstep(0.12, 0.02, abs(s.sub(0.34))).mul(smoothstep(-0.13, -0.05, y)).mul(smoothstep(0.06, 0.02, y)), spine = smoothstep(0.012, 0.004, abs(py.sub(0.01))).mul(smoothstep(0.3, 0.4, s)); return { c: mix(mix(vec3(0.075, 0.08, 0.06), vec3(0.03, 0.03, 0.022), spine), vec3(0.42, 0.43, 0.4), sac.mul(0.8)), gp: vec4(560, 0.4, sac.mul(0.25).add(0.03), 0.6), m: float(0) }; },
+    hatchet: ({ s, y, vec3, vec4, float, mix, smoothstep }) => ({ c: mix(mix(vec3(0.16, 0.155, 0.13), vec3(0.085, 0.08, 0.035), smoothstep(0.02, 0.14, y)), vec3(0.012, 0.011, 0.008), [0.19, 0.38, 0.57, 0.76, 0.96].reduce((m, c, i) => m.max(smoothstep(0.045 - i * 0.004, 0.03 - i * 0.003, s.sub(c).abs()).mul(smoothstep(-0.05, 0.02, y))), float(0))), gp: vec4(580, 0.2, 0.05, 0.8), m: float(0.15) }) },
+  fins: { hatchet: [0x8a8a60, 0x9a9050, 0.3, 0.7], cardinal: [0x808878, 0x9aa090, 0.04, 0.3] },
 });
