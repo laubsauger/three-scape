@@ -1,4 +1,4 @@
-// Whose recordings are heard. The menu, the opening line and the player all read this list; CREDITS.md repeats it for the repository.
+// Whose recordings are heard. The menu and the player all read this list; CREDITS.md repeats it for the repository.
 export const MUSIC = {
   by: 'Chris Zabriskie', title: 'Preludes', source: 'https://chriszabriskie.bandcamp.com/album/preludes', note: 'Levelled and compressed for streaming.',
   licence: { name: 'CC BY 4.0', url: 'https://creativecommons.org/licenses/by/4.0/' },

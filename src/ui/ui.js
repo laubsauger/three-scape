@@ -228,8 +228,6 @@ export function createUI({ rig, world, lights, camera, canvas, sound, tierName, 
       if (cls.contains('open')) { knob.style.left = `${(hour / 24) * 100}%`; $('#now').style.left = `${(nowHour() / 24) * 100}%`; }
       if (label.textContent !== text) { label.textContent = text; strip.setAttribute('aria-valuenow', hour.toFixed(2)); strip.setAttribute('aria-valuetext', text); }
       if (Math.abs(hour - glow) > 0.1) { glow = hour; document.documentElement.style.setProperty('--glow', `color-mix(in srgb, ${lights.swatch(hour)} 55%, #fff)`); }
-      const ev = world.life?.events;
-      if (ev?.length) { const last = ev[ev.length - 1], id = last.id ?? last.t ?? ev.length; if (id !== seen) { seen = id; if (!hidden && !cls.contains('idle')) say(last.text ?? String(last)); } }
       if (saidAt && now - saidAt > 6000) { $('#caption').classList.remove('on'); saidAt = 0; }
       if (feeding && now > feeding) feed(false);
       if (now > hideAt) { if (cls.contains('open')) { if (!byKey) open(false); } else cls.add('idle'); }

@@ -1,7 +1,6 @@
 // The opening: a picture of the tank comes into focus while the real one is built, with a few quiet words on what is going on.
 // First paint is in index.html. The motion is CSS on the compositor, because this thread is busy for seconds at a time.
 // The stills come from scripts/stills.mjs.
-import { SOUND, MUSIC } from './credits.js';
 
 export function createOpening() {
   const load = document.querySelector('#load'), line = load.querySelector('p'), picture = load.querySelector('i'), track = load.querySelector('s'), bar = track.querySelector('s'), count = load.querySelector('small');
@@ -19,7 +18,6 @@ export function createOpening() {
     if (x !== shown) { shown = x; count.textContent = `${x} %`; track.setAttribute('aria-valuenow', x); }
   }, 120);
   const waits = [[40, 'Good water takes its time. It opens by itself.'], [90, 'Still at it. A first visit takes the longest, the next one is quick.']].map(([s, text]) => setTimeout(() => say(text), s * 1000));
-  if (SOUND) waits.push(setTimeout(() => say(`Music by ${MUSIC.by}.`), 3000));
   const rest = () => { clearInterval(tick); clearTimeout(timer); waits.forEach(clearTimeout); };
   return {
     say,
