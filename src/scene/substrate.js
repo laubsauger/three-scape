@@ -142,7 +142,7 @@ function materials(renderer, dug) {
     const c = mix(cn, cs.mul(fresh.mul(-0.25).add(1)), isSoil).mul(nook), nx = mix(nm.xy, sm.xy, isSoil).sub(0.5).mul(2).mul(blur.mul(isSoil.oneMinus()).mul(-0.6).add(1)).add(nn2.xy.sub(0.5).mul(drift).mul(0.9)).toVar();
     const contact = smoothstep(-0.05, 0.4, g.y).mul(0.5).add(0.5);
     const ao = mix(mix(nm.z, 0.85, blur.mul(0.6)), sm.z, isSoil).mul(contact).mul(nook), gloss = nm.w.mul(0.24).add(0.34).add(flock.mul(0.4)).add(blur.mul(0.04)); // a wet film over every stone
-    const m = tankMaterial({ name: 'ground', solid: true, position: positionLocal.add(vec3(0, digAt(positionLocal.xz).mul(g.z.oneMinus()), 0)), color: c, normal: normalize(N.mul(dot(nx, nx).oneMinus().max(0.05).sqrt()).add(vec3(nx.x, 0, nx.y)).add(lean)), ao, roughness: mix(gloss, float(0.92), isSoil), specular: mix(mix(float(0.5), 0.3, under), 0.12, isSoil) });
+    const m = tankMaterial({ name: 'ground', solid: true, position: positionLocal.add(vec3(0, digAt(positionLocal.xz).mul(g.z.oneMinus()), 0)), color: layout0.mud ? mix(vec3(dot(c, vec3(0.3, 0.6, 0.1))), c, 0.4).mul(vec3(0.8, 0.84, 0.8)) : c, /* mud is grey, only its skin has some brown */ normal: normalize(N.mul(dot(nx, nx).oneMinus().max(0.05).sqrt()).add(vec3(nx.x, 0, nx.y)).add(lean)), ao, roughness: mix(gloss, float(0.92), isSoil), specular: mix(mix(float(0.5), 0.3, under), 0.12, isSoil) });
     m.castShadowPositionNode = positionLocal.add(vec3(0, digAt(positionLocal.xz).sub(0.03).mul(g.z.oneMinus()), 0)); // a little lower: the coarse mesh that casts must not shade the fine one
     return m;
   })();
@@ -214,7 +214,7 @@ function materials(renderer, dug) {
     c = mix(c, color(0xa08c68).mul(0.62), root.mul(0.8));
     if (layout0.mud) { // one body of fine mud: a brown skin where air and water reach it, blue-grey below, with dark rotten seams and old roots
       const skin = smoothstep(0.62, 0.12, below.add(w2.x.sub(0.5).mul(0.5)).add(vein.z.sub(0.5).mul(0.35))), rot = smoothstep(0.52, 0.68, cloud.sample(vec2(P2.x.mul(0.16), P2.y.mul(1.1).add(w.x))).y);
-      const body = mix(mix(color(0x2f2b26), color(0x3d3931), w2.y), color(0x54402a), skin).mul(rot.mul(skin.oneMinus()).mul(-0.45).add(1)).mul(t.w.mul(0.35).add(0.75));
+      const body = mix(mix(color(0x2f2b26), color(0x3d3931), w2.y), color(0x463c2e), skin).mul(rot.mul(skin.oneMinus()).mul(-0.45).add(1)).mul(t.w.mul(0.35).add(0.75));
       c = mix(body, color(0x3a2618), root.mul(0.8));
     }
     if (layout0.paneTint) c = c.mul(vec3(...layout0.paneTint)); // the bed behind the glass in the tone of the ground on top of it, where the lamps do not reach the pane
