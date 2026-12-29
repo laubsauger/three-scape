@@ -10,6 +10,7 @@ import { U } from '../core/env.js';
 import { FILM } from '../plants/natural.js';
 import { HALF, WATER_Y } from '../config.js';
 import { SCAPE as layout0 } from '../scapes/index.js';
+const CLEAN = layout0.sand && !(layout0.litter > 20); // open sand with nothing rotting in it: pale to the bottom
 import { createHollow } from './ground.js';
 import { createSand, SIZE } from './sand.js';
 import { vertexNormals, placeSplit, fb, sstep, toEye, march } from './meshkit.js';
@@ -185,10 +186,10 @@ function materials(renderer, dug) {
     // Coarser and darker stones lie mixed in, singly and in short streaks.
     const odd = smoothstep(0.52, 0.66, clump.x.add(nm.w.sub(0.5).mul(0.5))).mul(m0.y).toVar();
     let c = mix(tone(t), sandMean, blur.mul(m0.y).mul(0.6)).mul(mix(mix(mix(vec3(0.62, 0.65, 0.68), vec3(0.52, 0.56, 0.6), m0.z), vec3(0.5, 0.485, 0.45), m0.y), vec3(0.5, 0.52, 0.55), m0.x)).mul(mix(cavity(tm, 0.18), cavity(tm, 0.45), m0.y));
-    c = mix(c, tone(nc).mul(vec3(0.34, 0.31, 0.28)).mul(nm.z.mul(0.7).add(0.3)), odd.mul(0.8)).mul(mix(1, clump.y.sub(0.5).mul(1.1).add(clump.z.sub(0.5).mul(0.6)).add(1), m0.y));
+    c = mix(c, tone(nc).mul(vec3(0.34, 0.31, 0.28)).mul(nm.z.mul(0.7).add(0.3)), odd.mul(CLEAN ? 0.12 : 0.8)).mul(mix(1, clump.y.sub(0.5).mul(1.1).add(clump.z.sub(0.5).mul(0.6)).mul(CLEAN ? 0.25 : 1).add(1), m0.y));
     // Damp and darker towards the soil, and what has washed out of it has browned the lowest grains.
     const deep = smoothstep(0.35, 1.05, below.div(ragS.max(0.05)).add(clump.x.sub(0.5).mul(0.9))).mul(m0.y).toVar();
-    c = mix(c, c.mul(vec3(0.42, 0.37, 0.32)), deep.mul(0.85));
+    if (!CLEAN) c = mix(c, c.mul(vec3(0.42, 0.37, 0.32)), deep.mul(0.85));
     // Fine sand has washed into the soil below and thins out downwards, so no pellet stands as a dark hole beside a pale stone.
     c = mix(c, sandMean.mul(vec3(0.2, 0.175, 0.15)).mul(cavity(tm, 0.4)), exp(below.sub(ragS).max(0).mul(-7)).mul(under_path).mul(m0.y.oneMinus()).mul(0.6));
     // Fines sift down into the drainage layer; a little algae greens the lit top edge.
