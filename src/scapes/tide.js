@@ -30,7 +30,7 @@ export default base({
   chemistry: { absorb: [0.04, 0.011, 0.02], scatter: 0.0033, haze: [0.17, 0.33, 0.25] },
   look: kelvinLook(0.35, 1.3, (U) => { U.halo.value = 0.4; U.mist.value = 0.00008; U.godray.value = 1.5; U.backSky.value = 1; U.backPool.value.setRGB(0.3, 0.235, 0.15); U.backAt.value.set(-3.5, 6.6, 0); U.backReach.value.set(15, 5.5, 0); /* a pale, misty evening */ }),
   rig: { lamps: [
-    { x: -17, z: -7, power: 2.6, aim: [0, 3.6, 1], cone: [17, 34], tint: [1.25, 0.92, 0.55] }, // the low sun, behind the leaves
+    { x: -17, z: -7, power: 2.6, aim: [0, 3.6, 0], cone: [15, 27], tint: [1.25, 0.92, 0.55] }, // the low sun, behind the leaves
     { x: 9, z: 5, power: 2.3, aim: [1, 1.2, 0], cone: [20, 40], tint: [1.0, 0.98, 0.95] },
     { x: 13, z: -6, power: 0.9, aim: [6, 3, 0], cone: [12, 30], tint: [1.2, 0.9, 0.6] }] },
   plant() {},
