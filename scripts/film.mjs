@@ -1,18 +1,18 @@
 // Renders the shots of docs/film/shots.js frame by frame at a fixed time step, so the film runs smoothly however slow the machine is.
-// node scripts/film.mjs --cut wide|tall [--only eye,night] [--look] [--url http://localhost:5199/] [--out shots/film]
+// node scripts/film.mjs --cut wide|tall [--only eye,night] [--look] [--tank tea] [--url http://localhost:5199/] [--out shots/film]
 // --look saves the first, middle and last picture of each shot instead of a film.
 import { chromium } from 'playwright-core';
 import { spawn } from 'node:child_process';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { SHOTS } from '../docs/film/shots.js';
 const arg = (n, or) => { const i = process.argv.indexOf(`--${n}`); return i < 0 ? or : process.argv[i + 1]; }, look = process.argv.includes('--look');
-const cut = arg('cut', 'wide'), out = arg('out', 'shots/film'), only = arg('only', '')?.split(',').filter(Boolean), [W, H] = cut === 'tall' ? [1080, 1920] : [1920, 1080], FPS = 30;
+const cut = arg('cut', 'wide'), tank = arg('tank', ''), named = (n) => (tank ? tank : n), out = arg('out', 'shots/film'), only = arg('only', '')?.split(',').filter(Boolean), [W, H] = cut === 'tall' ? [1080, 1920] : [1920, 1080], FPS = 30;
 mkdirSync(out, { recursive: true });
 const b = await chromium.launch({ channel: 'chrome', headless: true, args: ['--enable-unsafe-webgpu', '--use-angle=metal', '--enable-gpu', '--ignore-gpu-blocklist'] });
 const p = await b.newPage({ viewport: { width: W, height: H }, deviceScaleFactor: look ? 1 : 1.5 });
 p.on('pageerror', (e) => console.log('[error]', String(e.stack).slice(0, 400)));
 let sink; await p.exposeFunction('__take', (data, name) => sink(Buffer.from(data, 'base64'), name));
-await p.goto(`${arg('url', 'http://localhost:5199/')}?shot=1&hdr=0&tier=ultra&hour=13`); await p.waitForFunction(() => window.__dio?.ready, null, { timeout: 170000 });
+await p.goto(`${arg('url', 'http://localhost:5199/')}?shot=1&hdr=0&tier=ultra&hour=13${tank ? `&tank=${tank}` : ''}`); await p.waitForFunction(() => window.__dio?.ready, null, { timeout: 170000 });
 await p.evaluate(() => {
   const d = window.__dio, C = d.camera; d.renderer.setAnimationLoop(null); d.frame.ui.scale = 1; d.frame.ui.aperture.value = 0;
   const tick = (dt, draw) => {
@@ -51,11 +51,11 @@ await p.evaluate(() => {
 const src = (await import('node:fs')).readFileSync(new URL('../docs/film/shots.js', import.meta.url), 'utf8').replace(/^export \{.*$/m, '').replace('export const SHOTS', 'window.__shots');
 await p.evaluate(`(() => { ${src} })()`);
 for (const [i, shot] of SHOTS.entries()) {
-  if (only.length && !only.includes(shot.name)) continue;
+  if (only.length ? !only.includes(shot.name) : shot.only) continue;
   let ff, end; const t0 = Date.now();
-  if (look) sink = (buf, name) => writeFileSync(`${out}/${cut}_${name}.jpg`, buf);
+  if (look) sink = (buf, name) => writeFileSync(`${out}/${cut}_${tank}${name}.jpg`, buf);
   else {
-    ff = spawn('ffmpeg', ['-y', '-v', 'error', '-f', 'image2pipe', '-c:v', 'mjpeg', '-framerate', String(FPS), '-i', '-', '-vf', `scale=${W}:${H}:flags=lanczos`, '-c:v', 'libx264', '-crf', '10', '-preset', 'fast', '-pix_fmt', 'yuv420p', `${out}/${cut}_${shot.name}.mp4`], { stdio: ['pipe', 'inherit', 'inherit'] });
+    ff = spawn('ffmpeg', ['-y', '-v', 'error', '-f', 'image2pipe', '-c:v', 'mjpeg', '-framerate', String(FPS), '-i', '-', '-vf', `scale=${W}:${H}:flags=lanczos`, '-c:v', 'libx264', '-crf', '10', '-preset', 'fast', '-pix_fmt', 'yuv420p', `${out}/${cut}_${named(shot.name)}.mp4`], { stdio: ['pipe', 'inherit', 'inherit'] });
     end = new Promise((r) => ff.on('close', r)); sink = (buf) => new Promise((r) => (ff.stdin.write(buf) ? r() : ff.stdin.once('drain', r)));
   }
   console.log(await p.evaluate(([i, tall, look, fps]) => window.__film(window.__shots[i], tall, look, fps), [i, cut === 'tall', look, FPS]), `${((Date.now() - t0) / 1000).toFixed(0)} s`);

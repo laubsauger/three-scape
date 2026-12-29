@@ -36,7 +36,7 @@ export const SHOTS = [
   },
   {
     name: 'cory', sec: 4.5, hour: 12, warm: 1,
-    pick: (d) => d.world.life.agents.filter((a) => a.species === 'cory' && a.z > 0.3 && a.y < 1.6 && Math.abs(Math.sin(a.yaw)) < 0.8).sort((a, b) => b.z - a.z),
+    pick: (d) => d.world.life.agents.filter((a) => a.species === 'cory' && a.z > 0.3 && a.y < 1.6 && Math.sin(a.yaw) < 0.3).map((a, i, l) => [l.filter((b) => Math.hypot(a.x - b.x, a.z - b.z) < 1.4).length, a]).filter(([n]) => n > 2).sort((a, b) => b[0] - a[0]).map(([, a]) => a),
     cam: (d, s, u, dt) => { const f = s.fish, at = [f.x, f.y + 0.08, f.z]; s.at = s.at ? mix(s.at, at, 1 - Math.exp(-dt * 1.6)) : at; const [x, y, z] = s.at; return { p: [x + 1.1 - 0.5 * u, y + 0.4, z + 2.3], t: [x, y + 0.05, z], fov: s.tall ? 50 : 30 }; },
   },
   {
@@ -44,12 +44,14 @@ export const SHOTS = [
     cam: move({ p: [5.6, 4.9, 4.0], t: [3.7, 5.6, 1.4], fov: 44 }, { p: [5.3, 4.8, 4.0], t: [3.7, 5.4, 1.4], fov: 44 }),
   },
   {
-    name: 'shrimp', sec: 4, hour: 13, warm: 1,
-    pick: (d) => d.world.life.agents.filter((a) => (a.species === 'amano' || a.species === 'cherry') && a.ny > 0.5 && a.z > -1).sort((a, b) => b.len - a.len),
+    name: 'shrimp', /* on the sand if possible, where it stands out */ sec: 4, hour: 13, warm: 1,
+    pick: (d) => d.world.life.agents.filter((a) => (a.species === 'amano' || a.species === 'cherry') && a.ny > 0.5 && a.z > -1).sort((a, b) => Math.hypot(a.x - 3.2, a.z - 1.4) - Math.hypot(b.x - 3.2, b.z - 1.4)).slice(0, 8),
     cam: (d, s, u, dt) => { const f = s.fish, at = [f.x, f.y + 0.05, f.z]; s.at = s.at ? mix(s.at, at, 1 - Math.exp(-dt * 1.5)) : at; const [x, y, z] = s.at; return { p: [x + 0.55 - 0.25 * u, y + 0.42, z + 1.05], t: [x, y, z], fov: s.tall ? 46 : 28 }; },
   },
   { name: 'leaves', sec: 4, hour: 9, warm: 1, cam: move({ p: [-3.2, 8.2, 6.6], t: [-7.6, 8.3, 0], fov: 30 }, { p: [-4.2, 8.0, 6.2], t: [-7.8, 8.2, 0], fov: 30 }) },
   { name: 'path', sec: 5, hour: 13, warm: 2, cam: (d, s, u) => { const k = glide(u); return s.tall ? { p: [5.4 - 1.2 * k, 3, 20 - 1.5 * k], t: [2.2, 2.9, 0], fov: 30 } : { p: [6.6 - 1.2 * k, 3, 22 - 1.8 * k], t: [3 - 0.4 * k, 2.6, 0], fov: 24 }; } },
+  // The other tanks: --tank tea --only tank
+  { name: 'tank', sec: 3.4, hour: 13, warm: 4, only: true, cam: (d, s, u) => (s.tall ? { p: [3.6 - 2 * u, 4.6, 31 - 1.5 * u], t: [1.4 - 0.5 * u, 5.2, 0], fov: 27 } : { p: [5.2 - 1.6 * u, 4.4, 27 - 1.2 * u], t: [0, 4.7, 0], fov: 25 }) },
   {
     name: 'night', sec: 12, hour: (u) => 17.5 + 5.7 * glide(Math.min(1, u / 0.72)), warm: 2,
     cam: (d, s, u) => { const k = glide(u); return s.tall ? { p: [6 - 2 * k, 4.6, 34], t: [0.4, 5.2, 0], fov: 33 - 2 * k } : { p: [10.5 - 1.6 * k, 4.4, 29.5 - 1.2 * k], t: [-0.3, 5.3, 0], fov: 29 }; },

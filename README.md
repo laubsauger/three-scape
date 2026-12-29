@@ -18,7 +18,7 @@ A river bank has given way. An old trunk slid into the water and stayed there, a
 Put it on full screen, touch it once for the piano, and leave it running. It follows your clock, so it is morning in there when it is morning where you are.
 
 <p align="center">
-  <img src="docs/media/school.webp" width="100%" alt="A school of cardinal tetras swimming under the trunk.">
+  <img src="docs/media/school.webp" width="100%" alt="A school of cardinal tetras between the trunk and the red plants.">
 </p>
 
 ## Who lives there
@@ -34,9 +34,12 @@ Put it on full screen, touch it once for the piano, and leave it running. It fol
 
 Nobody follows a fixed path. Each animal gets hungry, tired, curious or scared, and decides what to do about it. The corydoras really move the sand, so a place they like becomes a hollow, and it is still there on your next visit.
 
-<p align="center">
-  <img src="docs/media/cory.jpg" width="100%" alt="Three spotted corydoras with their noses in the sand, under the trunk.">
-</p>
+<table>
+  <tr>
+    <td width="50%"><img src="docs/media/cory.jpg" alt="Spotted corydoras with their noses in the sand, under the trunk."></td>
+    <td width="50%"><img src="docs/media/shrimp.jpg" alt="A clear shrimp with long feelers, walking between small round leaves."></td>
+  </tr>
+</table>
 
 ## A day in the tank
 
@@ -54,6 +57,35 @@ Nobody follows a fixed path. Each animal gets hungry, tired, curious or scared, 
 </table>
 
 The lamps warm up in the evening, and at night there is only a little moonlight. If you don't want to wait, drag the time yourself, let a whole day pass in 24 minutes, or pick a light and keep it: warm evening, daylight, plant light or moonlight.
+
+## Five more tanks
+
+The icon with the small tank, or `T`, brings up the others. Each has its own water, light and animals, and the page remembers which one you were in.
+
+<table>
+  <tr>
+    <td width="50%"><img src="docs/media/tank-tea.jpg" alt="Roots and fallen leaves in dark golden water."></td>
+    <td width="50%"><img src="docs/media/tank-forest.jpg" alt="Tree trunks standing in green water, with moss at their feet."></td>
+  </tr>
+  <tr>
+    <td align="center"><sub>Black Tea</sub></td>
+    <td align="center"><sub>The Standing Wood</sub></td>
+  </tr>
+  <tr>
+    <td><img src="docs/media/tank-stones.jpg" alt="Grey stones on a meadow under water."></td>
+    <td><img src="docs/media/tank-blue.jpg" alt="Pale rocks in clear blue water, with beams of light."></td>
+  </tr>
+  <tr>
+    <td align="center"><sub>Wind Over Grass</sub></td>
+    <td align="center"><sub>The Blue Shore</sub></td>
+  </tr>
+  <tr>
+    <td colspan="2"><img src="docs/media/tank-tide.jpg" width="100%" alt="Mangroves on stilt roots, half above and half below the water."></td>
+  </tr>
+  <tr>
+    <td colspan="2" align="center"><sub>Low Tide</sub></td>
+  </tr>
+</table>
 
 ## Things to try
 
