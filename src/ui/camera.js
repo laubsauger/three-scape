@@ -44,28 +44,33 @@ export function createRig({ camera, canvas, world, layout, frame, veil }) {
   }
   // Read the picture itself: this sees leaves and animals, and distances as the water bends them.
   // Under water a photographer focuses on the animal that fills most of the middle of the frame.
-  let star = null;
+  // One that brushes past the lens is not the subject, and a new one has to stay for half a second before the focus goes to it.
+  let star = null, doubt = 0;
   function subject() {
     if (!inTank(pos) || pos.y > WATER_Y) return null;
     let best = 0.035, pick = null;
     for (const a of world.life?.agents ?? []) {
       v.set(a.x, a.y, a.z); const d = v.distanceTo(pos); v.project(camera);
-      if (v.z > 1 || Math.abs(v.x) > 0.6 || Math.abs(v.y) > 0.8 || d < 0.5) continue;
+      if (v.z > 1 || Math.abs(v.x) > 0.6 || Math.abs(v.y) > 0.8 || d < (chase?.a === a ? 0.5 : 1.3)) continue;
       const size = (a.len / d) * (1 - 0.6 * Math.hypot(v.x, v.y)) * (a === star?.a ? 1.6 : 1);
       if (size > best) { best = size; pick = { a, d, u: v.x * 0.5 + 0.5, v: 0.5 - v.y * 0.5 }; }
     }
-    return (star = pick);
+    if (pick?.a !== star?.a && ++doubt < 4) return undefined;
+    doubt = 0; return (star = pick);
   }
   let probing = false;
   function autofocus(dt) {
     if ((idle += dt) < 0.15 || probing) return;
-    idle = 0; probing = true;
-    const s = subject();
-    (s ? frame.probe(s.u, s.v) : frame.probe()).then((d) => {
-      const aim = s?.d ?? ((shot?.follow || chase) && pos.distanceTo(tgt) * 0.88), near = d[Math.floor(d.length * 0.3)];
+    idle = 0;
+    const s = subject(); if (s === undefined) return;
+    probing = true;
+    (s ? frame.probe(s.u, s.v) : frame.probe()).then((all) => {
+      // Animals come with a negative depth. One that only swims through the middle does not pull the focus; the one being watched does.
+      const aim = s?.d ?? ((shot?.follow || chase) && pos.distanceTo(tgt) * 0.88), calm = aim ? [] : all.filter((z) => z > 0);
+      const d = calm.length > all.length * 0.1 ? calm : all.map(Math.abs).sort((a, b) => a - b), near = d[Math.floor(d.length * 0.3)];
       const f = aim ? d.reduce((a, b) => (Math.abs(b - aim) < Math.abs(a - aim) ? b : a), near) : near;
       // Nothing but the void in the middle: keep what we had.
-      if (f < 90) wantFocus = f;
+      if (f < 90) wantFocus = aim ? f : Math.max(1.3, f);
     }).catch(() => {}).finally(() => { probing = false; });
   }
   function keepClear(p) {
