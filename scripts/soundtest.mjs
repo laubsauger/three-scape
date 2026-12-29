@@ -1,4 +1,4 @@
-// The sound as a visitor meets it: silent until asked for, short pieces in small groups, then minutes of quiet, water only on request,
+// The sound as a visitor meets it: silent until asked for, short pieces one after the other without end, water only on request,
 // muffled below the surface, credits with links. Needs the dev server.
 import { chromium } from 'playwright-core';
 const b = await chromium.launch({ channel: 'chrome', headless: true, args: ['--enable-unsafe-webgpu', '--use-angle=metal', '--ignore-gpu-blocklist'] });
@@ -24,7 +24,7 @@ const db = () => p.evaluate(() => { if (!window.__ear) return -200; const d = ne
 // A louder level left behind by an earlier version, never chosen: it must not count.
 await p.addInitScript(() => { if (!sessionStorage.once) { sessionStorage.once = 1; localStorage.dioLook = JSON.stringify({ sound: false, music: 0.8, water: 0.8 }); } });
 await p.goto(url); await p.waitForSelector('#load.ask', { timeout: 60000 }); ok('the opening asks for a touch without words', await p.locator('#ask').getAttribute('aria-label') === 'Play music' && !(await p.locator('#ask').innerText()).trim());
-ok('the musician stands below, not in the lines', await p.evaluate(() => /^Music by Chris Zabriskie\.?$/.test(document.querySelector('#load cite').textContent.trim())));
+ok('the musician stands below, after the maker', await p.evaluate(() => /Music by Chris Zabriskie\.?$/.test(document.querySelector('#load cite').textContent.trim())));
 await p.screenshot({ path: 'shots/ui/touch.png' }); ok('at most the beginning of one piece is fetched before', files().length <= 1, files().join());
 await p.evaluate(() => { addEventListener('pointerdown', (e) => { window.__lag = performance.now() - e.timeStamp; }, true); }); await p.mouse.click(430, 330); await p.waitForTimeout(700); await p.screenshot({ path: 'shots/ui/ring.png' }); ok('the icon shows that it is on', await p.evaluate(() => document.querySelector('#load').classList.contains('heard')));
 ok('the touch sends rings', await p.locator('#load em').count() > 0, `answered after ${Math.round(await p.evaluate(() => window.__lag))} ms`);
@@ -34,14 +34,13 @@ ok('at the soft level, whatever an earlier version left behind', await p.evaluat
 let s = await until((s) => s.music); const first = s.piece;
 ok('a piece plays', s.music && !!first, JSON.stringify(s)); ok('only that one is fetched, and no water', files().length === 1 && files()[0] === first && !s.water.length, files().join());
 
-// A whole group, and the quiet after it.
-const heard = [first]; let breath = null;
-for (let n = 0; n < 4; n++) {
-  await p.waitForTimeout(700); await toEnd('prelude'); s = await until((s) => !s.music && s.wait > 0);
-  if (s.left <= 0) break;
-  breath = s.wait; await p.evaluate(() => __dio.sound.skip()); s = await until((s) => s.music); heard.push(s.piece);
+// The music never ends: more pieces than there are in the deck, so it has to be dealt anew, and only a breath between any two.
+const heard = [first], breaths = [];
+for (let n = 0; n < 21; n++) {
+  await toEnd('prelude'); s = await until((s) => !s.music && s.wait > 0); breaths.push(s.wait);
+  await p.evaluate(() => __dio.sound.skip()); s = await until((s) => s.music && s.piece !== heard.at(-1)); if (!s.music) break; heard.push(s.piece);
 }
-ok('one to three pieces in a row', heard.length <= 3, heard.join()); ok('with a short breath between', breath === null || (breath > 4 && breath <= 14), breath ?? 'a group of one'); ok('then minutes of quiet', s.left <= 0 && s.wait > 170 && s.wait <= 420, s.wait);
+ok('it plays on past the last piece', heard.length === 22 && new Set(heard).size < heard.length, `${heard.length} pieces, ${new Set(heard).size} different`); ok('never more than a breath of quiet', breaths.every((x) => x > 4 && x <= 14), breaths.map((x) => x.toFixed(0)).join());
 ok('no early repeats', await p.evaluate(async () => { const { deck } = await import('/src/ui/sound.js'); const next = deck(Array.from({ length: 23 }, (_, i) => i), 14), seq = Array.from({ length: 2300 }, next); return new Set(seq.slice(0, 23)).size === 23 && seq.every((x, i) => !seq.slice(Math.max(0, i - 14), i).includes(x)); }));
 
 // Water, for those who ask for it.

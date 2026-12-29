@@ -1,10 +1,10 @@
-// What you hear: a few short piano pieces, then minutes of quiet, and so on. Lapping water only for those who ask for it.
+// What you hear: short piano pieces one after the other, with a breath between them, for as long as the page is open. Lapping water only for those who ask for it.
 // Every recording is streamed when its turn comes, so none of them weighs on the first load.
 import { HALF, WATER_Y, TANK } from '../config.js';
 import { MUSIC, WATER } from './credits.js';
 
 const url = (file) => `${import.meta.env.BASE_URL}sound/${file}`;
-const IN = 2.4, BREATH = [6, 14], REST = [180, 420], GROUP = [1, 2, 2, 3]; // seconds: how gently the first piece comes in (heard in full after three times as long), between two, and of quiet after a group
+const IN = 2.4, BREATH = [6, 14]; // seconds: how gently the first piece comes in (heard in full after three times as long), and between two
 const LAP = 5, WATER_LEVEL = 0.4, MUSIC_LEVEL = 0.68; // the needle starts at 0.64 and so a good way below what the recordings could do
 // seconds over which one stretch of water hands over to the next
 const between = ([a, b]) => a + Math.random() * (b - a);
@@ -23,10 +23,10 @@ export function deck(list, apart) {
 
 export function createSound() {
   let ctx = null, master = null, lids = null, on = false, sleep = 0, last = 0, under = false;
-  let playing = null, heard = null, wait = 0, early = null, left = 0, waves = [], dry = 0;
+  let playing = null, heard = null, wait = 0, early = null, waves = [], dry = 0;
   // Another tank means a fresh page. The piece goes on there where it was, or the quiet does.
   let kept = null; try { kept = JSON.parse(sessionStorage.dioMusic ?? 'null'); delete sessionStorage.dioMusic; if (!kept || Date.now() - kept.at > 60000 || (kept.file && !MUSIC.files.includes(kept.file))) kept = null; } catch { /* storage is off: it begins anew */ }
-  if (kept) { wait = kept.wait; left = kept.left; }
+  if (kept) wait = kept.wait;
   const opener = kept?.file ?? MUSIC.openers[Math.floor(Math.random() * MUSIC.openers.length)], nextPiece = deck(MUSIC.files.filter((x) => !MUSIC.busy.includes(x)), 14), nextWave = deck(WATER.files, 2), levels = { music: 1, water: 0 }, bus = {};
   const gainOf = (k) => levels[k] ** 2 * (k === 'water' ? WATER_LEVEL : MUSIC_LEVEL);
   const G = (v, to) => { const g = ctx.createGain(); g.gain.value = v; g.connect(to); return g; };
@@ -55,10 +55,8 @@ export function createSound() {
     if (playing) {
       const { el } = playing;
       if (!el.ended && !el.error) { play(playing); return; }
-      if (el.error) left = 0; else left--;
-      playing.end(); playing = null; wait = between(left > 0 ? BREATH : REST);
+      playing.end(); playing = null; wait = between(BREATH);
     } else if ((wait -= 0.5) <= 0) {
-      if (left <= 0) left = GROUP[Math.floor(Math.random() * GROUP.length)];
       const first = !heard; heard = first ? opener : nextPiece(); playing = player(heard, bus.music, first ? IN : 0.02); early = null;
       if (first && kept?.file) { const { el } = playing, go = () => { el.currentTime = Math.min(kept.t, el.duration - 1); }; if (el.readyState) go(); else el.addEventListener('loadedmetadata', go, { once: true }); }
       play(playing);
@@ -93,13 +91,13 @@ export function createSound() {
     /** False while the browser still waits for a gesture. */
     get awake() { return ctx?.state === 'running'; },
     // For checks: what is heard at the moment, and the way to the next piece.
-    get state() { return { piece: heard, music: !!playing && !playing.el.paused, wait, left, water: waves.map((w) => [w.file, w.el.paused, +w.el.currentTime.toFixed(1)]), under }; },
+    get state() { return { piece: heard, music: !!playing && !playing.el.paused, wait, water: waves.map((w) => [w.file, w.el.paused, +w.el.currentTime.toFixed(1)]), under }; },
     /** Lets the browser fetch the beginning of the first piece, so that a touch is answered at once. */
     prepare() { if (!ctx && !early) { early = new Audio(); early.preload = 'auto'; early.src = url(opener); } },
     /** True when music was playing in the tank the visitor comes from. */
     carried: !!kept,
     /** Before the page changes: remember the place and fade out. */
-    carry() { if (!on || ctx?.state !== 'running') return; try { sessionStorage.dioMusic = JSON.stringify({ file: playing?.file, t: playing?.el.currentTime, wait: playing ? 0 : wait, left, at: Date.now() }); } catch { /* as above */ } ramp(master.gain, 0, 0.25); },
+    carry() { if (!on || ctx?.state !== 'running') return; try { sessionStorage.dioMusic = JSON.stringify({ file: playing?.file, t: playing?.el.currentTime, wait: playing ? 0 : wait, at: Date.now() }); } catch { /* as above */ } ramp(master.gain, 0, 0.25); },
     skip() { wait = 0; }, players: () => [playing, ...waves].filter(Boolean).map((p) => p.el),
     set(v) { on = v; settle(); return on; },
     level(k, v) { levels[k] = v; if (ctx) ramp(bus[k].gain, gainOf(k), 0.15); },
