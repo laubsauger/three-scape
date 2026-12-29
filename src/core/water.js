@@ -10,7 +10,7 @@ import {
 } from 'three/tsl';
 import { TANK, HALF, WATER_Y, IOR, LAYER, FILTER } from '../config.js';
 import { U } from './env.js';
-import { setCausticTexture, transmit, inscatter, jetAt } from './medium.js';
+import { setCausticTexture, transmit, inscatter, openWater, jetAt } from './medium.js';
 import { path, vApparent, refractedClip, waterEntry, portLine } from './optics.js';
 
 const MAX_DROPS = 12;
@@ -182,7 +182,7 @@ export function createWater(renderer, tier) {
       // Edge-on through a pane, the thin strip of surface repeats what lies just under it, broken by glints of the lamps.
       const under1 = uni.opaque.sample(screenUV.add(vec2(off.x, abs(off.y).add(0.014))).clamp(0.001, 0.999)).level(0).rgb;
       const glint = smoothstep(0.02, 0.24, N.x.add(N.z.mul(0.6))).pow(1.5).mul(U.keyColor).mul(0.07);
-      const fill = select(through, under1.mul(0.75).add(glint), U.fogColor.mul(U.skyColor.add(U.keyColor.mul(0.04))).mul(0.2)).toVar();
+      const fill = select(through, under1.mul(0.75).add(glint), openWater()).toVar();
       const under = mix(select(through, envNode(refract(V, Nf, IOR), float(0.3)).mul(0.5), seen), mix(fill, mirrored.rgb.div(mirrored.a.max(1e-3)), mirrored.a), F);
       const isSplit = path.split.greaterThan(0.5);
       const aboveR = mix(envR.mul(select(isSplit, 0.3, 1)), mirrored.rgb.div(mirrored.a.max(1e-3)), mirrored.a);

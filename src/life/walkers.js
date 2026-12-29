@@ -28,7 +28,7 @@ export function footing(M, a, dt, reach, foot, belly) {
   if (a.node.kind === 'glass' || a.from.kind === 'glass') { a.tn = null; return; }
   const n = [a.nx, a.ny, a.nz], L = a.len;
   if ((a.feel = (a.feel || 0) - dt) <= 0) {
-    a.feel = 0.09 + 0.02 * a.seed;
+    const e = M.viewer; a.feel = (e && (e[0] - a.x) ** 2 + (e[1] - a.y) ** 2 + (e[2] - a.z) ** 2 > 49 ? 0.24 : 0.09) + 0.03 * a.seed; // from afar nobody sees the feet
     const h = a.h, d = h[0] * n[0] + h[1] * n[1] + h[2] * n[2]; let f = [h[0] - n[0] * d, h[1] - n[1] * d, h[2] - n[2] * d]; const l = Math.hypot(...f) || 1; f = f.map((v) => v / l);
     const s = [f[1] * n[2] - f[2] * n[1], f[2] * n[0] - f[0] * n[2], f[0] * n[1] - f[1] * n[0]], [lf, lb, w] = reach.map((v) => v * L), x = foot * L;
     const soft = a.node.top || a.from.top, up = (u, v) => { if (soft) { const c = M.world.canopy(a.x + f[0] * u + s[0] * v, a.z + f[2] * u + s[2] * v, a.y); if (c !== null) return (c - a.y - f[1] * u - s[1] * v) * n[1]; } return M.nav.surface(a.x + f[0] * u + s[0] * v, a.y + f[1] * u + s[1] * v, a.z + f[2] * u + s[2] * v, n[0], n[1], n[2]); };
@@ -97,7 +97,7 @@ export function thinkOto(M, a) {
   choose(M, a, [['rasp', 0.7 + a.hunger * 0.4, 40], ['hop', 0.2 + a.active * 0.15 + (a.node.algae < 0.3 ? 0.3 : 0), 1], ['cluster rest', 0.3 + (1 - a.energy) * 0.4 + (M.day < 0.12 ? 0.4 : 0), 60]]);
   if (a.state === 'hop' || (a.state === 'cluster rest' && a.rand() < 0.5)) {
     const mate = M.by.oto[(a.rand() * M.by.oto.length) | 0], near = a.rand() < a.social ? mate : a;
-    const n = spotNear(M, { ...near, rand: a.rand }, near === a ? 3 : 1, otoOk); if (n) { takeOff(M, a, n, 1.1 + a.rand() * 0.8); setState(M, a, 'hop', 2); }
+    const n = (a.rand() < 0.4 && leafNear(M, a, 3.5)) || spotNear(M, { ...near, rand: a.rand }, near === a ? 3 : 1, otoOk); if (n) { takeOff(M, a, n, 1.1 + a.rand() * 0.8); setState(M, a, 'hop', 2); }
   }
 }
 export function moveOto(M, a, dt) {
@@ -106,8 +106,8 @@ export function moveOto(M, a, dt) {
   else {
     a.speed = 0; const rasp = a.state === 'rasp';
     a.chew = rasp; const stroke = Math.max(0, Math.sin(a.breath * 1.1)); // forward in little strokes, as the mouth rasps
-    if (rasp && crawl(a, dt, 0.028 + 0.06 * stroke, 1.6)) { a.node.algae *= 0.6; a.hunger = clamp(a.hunger - 0.004, 0, 1); if (!nextNode(M, a, otoOk, null, 1)) a.until = 0; }
-    a.amp += (0.06 + (rasp ? 0.1 * stroke : 0) - a.amp) * ease(5, dt); a.freq += (1.1 - a.freq) * ease(5, dt); footing(M, a, dt, [0.3, 0.45, 0.14], 0.1, 0.02); pose(a, dt, 5);
+    if (a.leafOn) walkLeaf(M, a, dt, rasp ? 0.02 + 0.05 * stroke : 0, 1.4); else if (rasp && crawl(a, dt, 0.028 + 0.06 * stroke, 1.6)) { a.node.algae *= 0.6; a.hunger = clamp(a.hunger - 0.004, 0, 1); if (!nextNode(M, a, otoOk, null, 1)) a.until = 0; }
+    a.amp += (0.06 + (rasp ? 0.1 * stroke : 0) - a.amp) * ease(5, dt); a.freq += (1.1 - a.freq) * ease(5, dt); if (!a.leafOn) footing(M, a, dt, [0.3, 0.45, 0.14], 0.1, 0.02); pose(a, dt, 5);
   }
   a.bend += (clamp(Math.sin(M.t * 0.21 + a.seed * 30) * 0.35, -1, 1) * (a.fly ? 0.2 : 1) - a.bend) * ease(2, dt);
   a.phase = (a.phase + a.freq * dt) % 1; a.yr = 0; small(M, a, dt, false); a.pecBeat = a.fly ? 0.3 : 0.08; a.pecOpen += (0.75 - a.pecOpen) * 0.1 * (a.fly ? 0 : 1);
@@ -129,7 +129,7 @@ const leafNear = (M, a, R) => { const l = M.world.perch; if (!l?.length) return 
 export function startOnLeaf(M, a) { const n = leafNear(M, a, 6); if (!n) return; if (a.node?.user === a) a.node.user = null; aim(M, n); attach(a, n); land(M, a, n); }
 const freeWay = (M, a, q) => { const x = q[0] ?? q.x, y = q[1] ?? q.y, z = q[2] ?? q.z; if (Math.hypot(x - a.x, y - a.y, z - a.z) > 12) return true; for (const k of [0.3, 0.5, 0.7]) if (M.nav.clear(a.x + (x - a.x) * k, a.y + (y - a.y) * k + 0.25, a.z + (z - a.z) * k) < 0.05) return false; return true; };
 /** Walks along the midrib and its edges; the feet stay on the leaf while it sways. Returns the speed over the leaf. */
-function walkLeaf(M, a, dt, v) {
+function walkLeaf(M, a, dt, v, turn = 3.2) {
   const w = a.leafOn, p = w.p, L = p.long || long(p); let going = 0;
   if (v > 0) { const d = w.to - w.u, s = Math.min(Math.abs(d), (v * dt) / L); if (Math.abs(d) < 0.02) w.to = -1; else if (w.turned > 0.6) { w.u += Math.sign(d) * s; going = (s * L) / dt; } if (w.to >= 0) w.dir = Math.sign(d) || w.dir; }
   if (w.to < 0) { w.to = w.u > 0.6 ? 0.12 + a.rand() * 0.4 : 0.6 + a.rand() * 0.34; w.edge = (a.rand() - 0.5) * 1.1; } // at the tip it turns, and comes back along the other edge
@@ -138,7 +138,7 @@ function walkLeaf(M, a, dt, v) {
   let x = tip.x - root.x, y = tip.y - root.y, z = tip.z - root.z; const l = Math.hypot(x, y, z) || 1; x /= l; y /= l; z /= l;
   const k = w.side * p.w * Math.sin(Math.PI * clamp(w.u * 0.9 + 0.08, 0, 1)) * 0.6, sx = y * spot.nz - z * spot.ny, sy = z * spot.nx - x * spot.nz, sz = x * spot.ny - y * spot.nx, m = ease(9, dt);
   a.x = spot.x + sx * k; a.y = spot.y + sy * k; a.z = spot.z + sz * k; a.nx += (spot.nx - a.nx) * m; a.ny += (spot.ny - a.ny) * m; a.nz += (spot.nz - a.nz) * m; const q = Math.hypot(a.nx, a.ny, a.nz) || 1; a.nx /= q; a.ny /= q; a.nz /= q;
-  const h = a.h, e = ease(3.2, dt); x *= w.dir; y *= w.dir; z *= w.dir; w.turned = h[0] * x + h[1] * y + h[2] * z; if (w.turned < -0.9) { h[0] += sx * 0.12; h[1] += sy * 0.12; h[2] += sz * 0.12; }
+  const h = a.h, e = ease(turn, dt); x *= w.dir; y *= w.dir; z *= w.dir; w.turned = h[0] * x + h[1] * y + h[2] * z; if (w.turned < -0.9) { h[0] += sx * 0.12; h[1] += sy * 0.12; h[2] += sz * 0.12; }
   const was = h[0] + h[2]; h[0] += (x - h[0]) * e; h[1] += (y - h[1]) * e; h[2] += (z - h[2]) * e; const r = Math.hypot(...h) || 1; h[0] /= r; h[1] /= r; h[2] /= r; a.turning = Math.abs(h[0] + h[2] - was) / dt; return going;
 }
 
@@ -170,7 +170,7 @@ export function thinkShrimp(M, a) {
   if (a.state === 'graze' && a.rand() < 0.05) { const b = M.near(a.x, a.y, a.z, 0.4).find((q) => q !== a && q.anim && q.attached && !q.leafOn && q.state !== 'moult'); if (b && a.len * (0.7 + a.bold * 0.6) > b.len) { a.goal = [b.x, b.y, b.z]; setState(M, a, 'search', 1.6); if (b.rand() < 0.45) { b.pend = 0.35; b.pendX = a.x; b.pendZ = a.z; } else { b.until = M.t + 5; b.goal = [2 * b.x - a.x, b.y, 2 * b.z - a.z]; setState(M, b, 'walk', 5); } return; } }
   if (a.prey?.gone) { a.prey = null; a.until = 0; }
   if (!a.mark || M.t - a.mark[3] > 150) { // grazed the same few points for minutes: hop somewhere new
-    if (a.mark && Math.hypot(a.x - a.mark[0], a.y - a.mark[1], a.z - a.mark[2]) < 0.3 && a.state !== 'eat') { const n = elsewhere(M, a, 5); if (n) { a.mark = null; a.prey = null; setState(M, a, 'swim', 1); takeOff(M, a, n, 1); return; } }
+    if (a.mark && Math.hypot(a.x - a.mark[0], a.y - a.mark[1], a.z - a.mark[2]) < 0.3 && a.state !== 'eat') { const n = elsewhere(M, a, 5) || spotNear(M, a, 3, shrimpOk); if (n) { a.mark = null; a.prey = null; setState(M, a, 'swim', 1); takeOff(M, a, n, 1); return; } }
     a.mark = [a.x, a.y, a.z, M.t];
   }
   if (M.t < a.until) return;
@@ -213,6 +213,7 @@ export function moveShrimp(M, a, dt) {
     if (st === 'moult') { pickT = 0; flexT = 0.3 + 0.25 * Math.max(0, Math.sin(M.t * 7)) * (a.until - M.t < 3 ? 1 : 0); if (M.t > a.until - 0.05 && a.moulting) { a.moulting = false; M.castShell(a); flick(M, a, a.x + a.h[0], a.z + a.h[2]); setState(M, a, 'hide', 60); } }
     if (st === 'hide') pickT = 0.35;
   }
+  a.x = clamp(a.x, -HALF.x + 0.05, HALF.x - 0.05); a.z = clamp(a.z, -HALF.z + 0.05, HALF.z - 0.05);
   const s = a.anim, L = a.len;
   s.flex += (flexT - s.flex) * ease(a.fly?.flick ? 55 : 5, dt); s.swim += (swimT - s.swim) * ease(6, dt); s.walkA += (walkT - s.walkA) * ease(12, dt); a.touch = (a.touch ?? 1) + ((a.attached ? 1 : 0) - (a.touch ?? 1)) * ease(a.attached ? 9 : 30, dt); s.pickA += (pickT - s.pickA) * ease(4, dt);
   s.walk = (s.walk + (a.going || 0) * dt / (L * 0.18) * 6.283) % 6283.2; s.pick = (s.pick + dt * 6.283 * (3.2 + a.seed * 1.4)) % 6283.2; s.beat = (s.beat + dt * 6.283 * (a.fly ? 6 : 1.2)) % 6283.2;
@@ -248,8 +249,16 @@ export function moveSnail(M, a, dt) {
   if (a.pend > 0) { a.pend = 0; a.tuck = 1; a.tuckT = M.t + 8 + a.rand() * 14; }
   a.tuck += ((M.t < (a.tuckT || 0) ? 1 : 0) - a.tuck) * ease(M.t < (a.tuckT || 0) ? 5 : 0.5, dt);
   a.going = 0; const v = (a.state === 'rest' ? 0 : a.state === 'climb' ? 0.0115 : 0.0055 + a.active * 0.005) * (1 - a.tuck);
-  if (v > 0 && crawl(a, dt, v, 0.35)) { a.node.algae *= 0.3; nextNode(M, a, a.ok, a.state === 'climb' ? [a.x, 9, a.z] : a.y > WATER_Y - 0.1 && M.day > 0.12 ? [a.x, 0, a.z] : null, 1); }
-  footing(M, a, dt, [0.42, 0.4, 0.2], 0, 0.02); pose(a, dt, 1.2); a.wave = (a.wave + dt * (0.6 + v * 60)) % 628.3;
+  if (a.leafOn) { // over a broad leaf and back down its stalk
+    const w = a.leafOn; if (M.t > w.until) w.to = 0.03; walkLeaf(M, a, dt, v, 0.35);
+    if (M.t > w.until && w.u < 0.06) { const f = w.p.foot, n = M.nav.nearest(f[0], f[1], f[2], a.ok, 0.8); if (n) { leaveLeaf(a); a.node = a.from = n; a.tn = null; } else w.until = M.t + 300; }
+    pose(a, dt, 1.2); a.wave = (a.wave + dt * (0.6 + v * 60)) % 628.3; return;
+  }
+  if (a.node.perch) aim(M, a.node);
+  if (v > 0 && crawl(a, dt, v, 0.35)) {
+    if (a.node.perch) { const n = a.node; if (n.perch.user) { a.node = a.from; return; } land(M, a, n); a.leafOn.until = M.t + 240 + a.rand() * 500; return; }
+    if (a.rand() < 0.12 && M.world.perch) { const p = M.world.perch.find((q) => !q.user && q.w > a.len * 0.4 && (q.long ||= long(q)) > a.len * 2 && Math.hypot(q.foot[0] - a.x, q.foot[1] - a.y, q.foot[2] - a.z) < 0.3 && Math.hypot(q.pts[0][0] - a.x, q.pts[0][1] - a.y, q.pts[0][2] - a.z) < 0.5); if (p) { a.node = leafNode(p, 0.05); aim(M, a.node); a.tn = null; return; } } a.node.algae *= 0.3; nextNode(M, a, a.ok, a.state === 'climb' ? [a.x, 9, a.z] : a.y > WATER_Y - 0.1 && M.day > 0.12 ? [a.x, 0, a.z] : null, 1); }
+  if (!a.node.perch) footing(M, a, dt, [0.42, 0.4, 0.2], 0, 0.02); pose(a, dt, 1.2); a.wave = (a.wave + dt * (0.6 + v * 60)) % 628.3;
 }
 export function writeSnail(a, d) {
   let o = a.slot * STRIDE * 4; d[o++] = a.x; d[o++] = a.y; d[o++] = a.z; d[o++] = a.len; for (let i = 0; i < 4; i++) d[o++] = a.q[i];

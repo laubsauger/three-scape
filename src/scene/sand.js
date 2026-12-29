@@ -3,13 +3,14 @@
 export const SIZE = [256, 96], SPAN = [24, 9]; // u = (x + 12) / 24, v = (z + 4.5) / 9
 export const SLOPE = { sand: Math.tan((33 * Math.PI) / 180), gravel: Math.tan((38 * Math.PI) / 180), soil: Math.tan((45 * Math.PI) / 180) };
 const [W, H] = SIZE, CX = SPAN[0] / W, CZ = SPAN[1] / H, AREA = CX * CZ, KINDS = ['sand', 'gravel', 'soil'];
-const DEEP = 0.5, STILL = 0.0006; // most a cell may sink or rise; excess height that no longer moves
+const DEEP = 0.5, STILL = 0.0006, FAR = 0.6; // most a cell may sink or rise; excess height that no longer moves; furthest a loose stone gets from its first place
 const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
 const NEAR = [[1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [-1, -1], [1, -1], [-1, 1]].map(([i, j]) => [i, j, i + j * W, Math.hypot(i * CX, j * CZ)]);
 
 /** at(x, z) describes the resting ground: { y, edge: distance to the sand path (negative on it), gap: distance to stone and wood, land: distance inside the terrace }. */
 export function createSand(at) {
   const n = W * H, rest = new Float64Array(n), off = new Float64Array(n), fresh = new Float32Array(n), lo = new Float32Array(n), hi = new Float32Array(n), kind = new Uint8Array(n), steep = new Float32Array(n);
+  const drift = new Float32Array(n * 2); // how far the loose stones that first lay in a cell have been moved: x, z
   const keeps = new Uint8Array(n); // built on purpose: does not fade
   for (let j = 0, c = 0; j < H; j++) for (let i = 0; i < W; i++, c++) {
     const x = (i + 0.5) * CX - SPAN[0] / 2, z = (j + 0.5) * CZ - SPAN[1] / 2, g = at(x, z), pane = clamp((Math.min(SPAN[0] / 2 - Math.abs(x), SPAN[1] / 2 - Math.abs(z)) - 0.3) * 0.5, 0, DEEP);
@@ -48,21 +49,33 @@ export function createSand(at) {
   };
   /** The same, spreading further and further until all of it lies somewhere. */
   const drop = (x, z, r, v, lasting) => { for (let k = 0; k < 7 && v > 1e-12; k++, r *= 1.7) v = lay(x, z, r, 1, bowl, v, lasting); return v; };
+  /** Loose stones that now lie within r are rolled out towards the rim, share k of the way, and ahead along (fx, fz). There they stay. */
+  const roll = (x, z, r, k, fx = 0, fz = 0) => disc(x, z, r, 1.2 + FAR / r, (c) => {
+    const i = c * 2, hx = ((c % W) + 0.5) * CX - SPAN[0] / 2, hz = (((c / W) | 0) + 0.5) * CZ - SPAN[1] / 2, px = hx + drift[i] - x, pz = hz + drift[i + 1] - z, d = Math.hypot(px, pz); if (d > r * 1.2) return;
+    let ax = px + fx * r * 0.8, az = pz + fz * r * 0.8; const l = Math.hypot(ax, az); if (l < 1e-4) return;
+    const t = ((r * 1.2 - d) * k) / l; ax = drift[i] + ax * t; az = drift[i + 1] + az * t;
+    if (Math.hypot(ax, az) > FAR || lo[cellAt(hx + ax, hz + az)] > -0.01) return; // never against stone, wood or glass
+    drift[i] = ax; drift[i + 1] = az; if (!isDirty[c]) { isDirty[c] = 1; dirty[nDirty++] = c; }
+  });
   const wide = (r) => Math.max(r, 1.6 * CX); // a smaller bowl would fall between the cells
   const cellAt = (x, z) => clamp(Math.floor((x + SPAN[0] / 2) / CX), 0, W - 1) + W * clamp(Math.floor((z + SPAN[1] / 2) / CZ), 0, H - 1);
+  const between = (A, x, z) => {
+    const u = clamp((x + SPAN[0] / 2) / CX - 0.5, 0, W - 1.001), v = clamp((z + SPAN[1] / 2) / CZ - 0.5, 0, H - 1.001), i = u | 0, j = v | 0, a = u - i, b = v - j, c = j * W + i;
+    return (A[c] * (1 - a) + A[c + 1] * a) * (1 - b) + (A[c + W] * (1 - a) + A[c + W + 1] * a) * b;
+  };
 
   const sand = {
-    size: SIZE, off, fresh, rest, kinds: kind, slopes: steep, lo, hi,
+    size: SIZE, off, fresh, drift, rest, kinds: kind, slopes: steep, lo, hi,
     /** Height offset at a point, exactly as the texture shows it. */
-    offset(x, z) {
-      const u = clamp((x + SPAN[0] / 2) / CX - 0.5, 0, W - 1.001), v = clamp((z + SPAN[1] / 2) / CZ - 0.5, 0, H - 1.001), i = u | 0, j = v | 0, a = u - i, b = v - j, c = j * W + i;
-      return (off[c] * (1 - a) + off[c + 1] * a) * (1 - b) + (off[c + W] * (1 - a) + off[c + W + 1] * a) * b;
-    },
+    offset: (x, z) => between(off, x, z),
+    /** The live surface as it is drawn, ripples and all. */
+    surface: (x, z) => between(rest, x, z) + between(off, x, z),
     /** 'sand', 'gravel' or 'soil'; null where nothing can be dug. */
     kind(x, z) { if (Math.abs(x) > SPAN[0] / 2 || Math.abs(z) > SPAN[1] / 2) return null; const c = cellAt(x, z); return lo[c] > -0.01 ? null : KINDS[kind[c]]; },
     /** Takes a bowl of radius r out and lays it around as a rim. Returns the volume moved. */
     dig(x, z, r, depth) {
       const R = wide(r), D = (depth * r) / R, lasting = depth >= 0.1, v = take(x, z, R, D, lasting); if (!v) return 0;
+      roll(x, z, R, Math.min(0.85, depth * 4));
       drop(x, z, R, lay(x, z, R, 1.8, rim, v, lasting), lasting); return v * AREA;
     },
     /** Shoves the top layer, `amount` thick and 2 r wide, along (dx, dz). What is carried ends up ahead, a little of it at the sides. */
@@ -71,6 +84,7 @@ export function createSand(at) {
       const steps = Math.ceil(len / (R * 0.4)), D = (amount * r / R) * (len / steps / (1.067 * R)), lasting = amount >= 0.1, sx = -dz / len, sz = dx / len; let v = 0, all = 0;
       for (let i = 0; i < steps; i++) {
         const k = (i + 0.5) / steps, px = x + dx * k, pz = z + dz * k, t = take(px, pz, R, D, lasting); all += t; v += t;
+        if (t) roll(px, pz, R, Math.min(0.6, amount * 4), dx / len, dz / len);
         for (const s of [1.15, -1.15]) { const side = t * 0.12; v += drop(px + sx * R * s, pz + sz * R * s, R * 0.5, side, lasting) - side; }
       }
       drop(x + dx + (dx / len) * R * 0.6, z + dz + (dz / len) * R * 0.6, R, v, lasting); return all * AREA;
@@ -115,8 +129,8 @@ export function createSand(at) {
         if (!live) { old[c] = 0; aged[q] = aged[--nOld]; }
       }
     },
-    /** Hands every cell that changed since the last call to f(cell, offset, fresh). Returns whether there was any. */
-    flush(f) { const any = nDirty > 0; for (let i = 0; i < nDirty; i++) { const c = dirty[i]; isDirty[c] = 0; f(c, off[c], fresh[c]); } nDirty = 0; return any; },
+    /** Hands every cell that changed since the last call to f(cell, offset, fresh, drift x, drift z). Returns whether there was any. */
+    flush(f) { const any = nDirty > 0; for (let i = 0; i < nDirty; i++) { const c = dirty[i]; isDirty[c] = 0; f(c, off[c], fresh[c], drift[c * 2], drift[c * 2 + 1]); } nDirty = 0; return any; },
   };
   return sand;
 }

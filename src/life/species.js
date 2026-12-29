@@ -46,14 +46,14 @@ export const FISH = {
     pectoral: { s: 0.24, y: -0.075, len: 0.22, w: 34, rays: 9, seg: 5, droop: 0.22, spines: 1 }, pelvic: { s: 0.46, len: 0.14, w: 36, rays: 6, seg: 4 },
     adipose: { s: 0.82, len: 0.05 },
   },
-  oto: {
-    label: 'Otocinclus', count: 6, len: 0.36, rings: 72, seg: 44, cols: 2, coarse: 0.44,
-    U: st('.012 .045 .075 .095 .105 .100 .085 .070 .055 .045 .042'), D: st('.010 .030 .045 .055 .060 .060 .055 .048 .042 .038 .038'), W: st('.030 .075 .100 .110 .105 .092 .075 .058 .042 .028 .014'),
-    exp: 2.3, snout: -0.025, mouth: 0.02, gill: 0.23, eye: [0.13, 0.05, 0.06],
-    dorsal: { s0: 0.4, s1: 0.5, h: 0.2, h1: 0.1, a0: 66, a1: 38, rays: 8, seg: 5, spines: 1 },
-    anal: { s0: 0.62, s1: 0.67, h: 0.14, h1: 0.09, a0: 45, a1: 30, rays: 6, seg: 4 },
-    caudal: { len: 0.25, fork: 0.2, spread: 24, rays: 16, seg: 6 },
-    pectoral: { s: 0.24, y: -0.04, len: 0.2, w: 32, rays: 7, seg: 5, droop: 0.12, spines: 1 }, pelvic: { s: 0.38, len: 0.14, w: 34, rays: 6, seg: 4 },
+  oto: { // flat: the belly is a plate that lies on glass and leaves. sucker: the mouth is a disc on the underside, built on its own
+    label: 'Otocinclus', count: 6, len: 0.36, rings: 80, seg: 52, cols: 2, coarse: 0.36, flat: 5, sucker: { s: 0.074, len: 0.05, wide: 0.056 },
+    U: st('.016 .052 .080 .098 .106 .101 .088 .073 .058 .047 .044'), D: st('.010 .030 .040 .045 .047 .047 .046 .044 .041 .038 .038'), W: st('.036 .078 .100 .110 .106 .092 .075 .058 .042 .028 .014'),
+    exp: 2.3, snout: -0.012, mouth: 0.02, gill: 0.23, eye: [0.135, 0.046, 0.054],
+    dorsal: { s0: 0.4, s1: 0.5, h: 0.2, h1: 0.1, a0: 66, a1: 38, rays: 8, seg: 8, spines: 1 },
+    anal: { s0: 0.62, s1: 0.67, h: 0.14, h1: 0.09, a0: 45, a1: 30, rays: 6, seg: 6 },
+    caudal: { len: 0.25, fork: 0.2, spread: 24, rays: 16, seg: 10 },
+    pectoral: { s: 0.24, y: -0.036, len: 0.2, w: 34, rays: 7, seg: 8, droop: 0.06, spines: 1 }, pelvic: { s: 0.38, len: 0.14, w: 36, rays: 6, seg: 6 },
   },
   hatchet: {
     label: 'Marbled hatchetfish', count: 7, len: 0.34, rings: 72, seg: 48, cols: 2, coarse: 0.44,

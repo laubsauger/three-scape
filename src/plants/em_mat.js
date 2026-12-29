@@ -208,10 +208,13 @@ const fronds = (renderer) => bake(renderer, 512, Fn(() => {
     Loop({ start: int(-1), end: int(1), condition: '<=', name: 'fx' }, ({ fx: x }) => {
       Loop({ start: int(0), end: int(24), condition: '<', name: 'fk' }, ({ fk: k }) => {
         const o = vec2(float(x), float(y)), c = i.add(o).add(per).mod(per).add(float(k).mul(11.7)).toVar(), q = hash1(c.add(3.3)).toVar();
-        const d = f.sub(o).sub(hash2(c)).toVar(), a = q.mul(6.2832), g = d.x.mul(cos(a)).add(d.y.mul(sin(a))).add(0.1).toVar(), b = abs(d.y.mul(cos(a)).sub(d.x.mul(sin(a)))).toVar();
+        const d = f.sub(o).sub(hash2(c)).toVar(), a = q.mul(6.2832), g = d.x.mul(cos(a)).add(d.y.mul(sin(a))).add(0.1).toVar();
+        // Every frond is bent, and no leaflet is like the next. Even combs side by side read as a herringbone.
+        const off = d.y.mul(cos(a)).sub(d.x.mul(sin(a))).add(g.mul(g).mul(q.sub(0.5)).mul(0.55)).toVar(), b = abs(off).toVar(), right = select(off.greaterThan(0), 1, 0);
         const t = g.div(0.95).toVar(), wide = float(0.25).mul(t.oneMinus()).mul(smoothstep(0, 0.22, t)).toVar();
-        const comb = cos(g.sub(b.mul(0.9)).mul(64)).mul(0.5).add(0.5), stem = smoothstep(0.016, 0.004, b);
-        const inside = t.greaterThan(0).and(t.lessThan(1)).and(b.lessThan(wide));
+        const leaflet = g.sub(b.mul(q.mul(0.7).add(0.5))).mul(q.mul(4).add(8)).add(right.mul(0.43)).toVar(), own = hash1(vec2(floor(leaflet).add(right.mul(37)), q.mul(91))).toVar();
+        const comb = cos(fract(leaflet).sub(0.5).mul(6.2832)).mul(0.5).add(0.5).mul(own.mul(0.6).add(0.4)), stem = smoothstep(0.016, 0.004, b);
+        const inside = t.greaterThan(0).and(t.lessThan(1)).and(b.lessThan(wide.mul(own.mul(0.5).add(0.6))));
         const h = select(inside, max(comb.mul(0.42).add(0.42).mul(b.div(wide.max(0.001)).mul(-0.45).add(1)), stem.mul(0.72)).mul(q.mul(0.4).add(0.6)), 0).toVar();
         best.assign(h.greaterThan(best.x).select(vec3(h, q, t), best));
       });
@@ -221,7 +224,7 @@ const fronds = (renderer) => bake(renderer, 512, Fn(() => {
 })(), { name: 'moss fronds' });
 
 /** Pixel size (world units) from which the far mesh of the coat is good enough. */
-export const COAT_FAR = 0.0085;
+export const COAT_FAR = 0.0075;
 /** Cushions of moss: domes of two sizes that meet in dark creases. r height and g random of the large ones, b and a of the small ones. */
 const domes = (renderer) => bake(renderer, 512, Fn(() => {
   const field = (per, seed, id) => {
@@ -245,24 +248,33 @@ const domes = (renderer) => bake(renderer, 512, Fn(() => {
 export function coatMaterial(renderer, shells) {
   const A = varying(attribute('aA', 'vec4')), s0 = varying(attribute('iSeed', 'vec4')).x, n = abs(normalWorldGeometry), stars = shoots(renderer), flat = fronds(renderer), mounds = domes(renderer);
   const lying = n.y.greaterThan(n.x.max(n.z)), side = n.x.greaterThan(n.z);
-  const tri = (t, k, at = positionWorld) => { const q = at.mul(k); return select(lying, texture(t, q.xz), select(side, texture(t, q.zy), texture(t, q.xy))); };
+  const tri = (t, k, at = positionWorld, turn = null) => {
+    const q = at.mul(k), p = select(lying, q.xz, select(side, q.zy, q.xy)).toVar();
+    return texture(t, turn ? vec2(p.x.mul(turn.x).sub(p.y.mul(turn.y)), p.x.mul(turn.y).add(p.y.mul(turn.x))) : p);
+  };
   // A shell is a slab, not a sheet: each pixel samples another depth of it and temporal AA blends them, which hides the steps.
-  const dither = fract(interleavedGradientNoise(screenCoordinate.xy).add(fract(U.time.mul(37.17)))).toVar();
-  const s = s0.add(dither.sub(0.5).mul(1.4 / shells).mul(select(s0.lessThan(0.01), 0, 1))).toVar();
+  const dither = interleavedGradientNoise(screenCoordinate.xy.add(U.frame.mod(64).mul(5.588238))).toVar();
+  const s = s0.add(dither.sub(0.5).mul(1 / shells).mul(select(s0.lessThan(0.01), 0, 1))).toVar();
   const big = mx_noise_float(positionWorld.mul(0.9)).toVar(), mid = mx_noise_float(positionWorld.mul(4.3)).toVar(), fine = mx_noise_float(positionWorld.mul(19)).toVar();
   const sp = A.z.add(fine.mul(0.09)).add(mid.mul(0.06)), feather = smoothstep(0.42, 0.38, sp).toVar(), hair = smoothstep(0.6, 0.65, sp).toVar();
-  const shoot = mix(tri(stars, 2.7), tri(flat, 1.6), feather);
-  // Far away the shoots close into one carpet; the grain must stay, or moss turns into felt cloth.
-  const soft = smoothstep(0.012, 0.055, fwidth(positionWorld).length()).toVar();
-  const tx = mix(shoot.xyz, vec3(0.55, 0.5, 0.5), soft.mul(0.55)).toVar();
-  // The mat frays: islands at the border, bark showing through wherever it is thin.
   // Cushions 4 cm and 1.5 cm across carry the look at every distance: they are wider than a pixel even in the opening view.
   const mound = tri(mounds, 0.3, positionWorld.add(vec3(mid, fine, mid.add(fine).mul(-0.7)).mul(vec3(0.07, 0.035, 0.05)))).toVar(), swell = mix(float(1), float(0.72), feather).toVar(), heap = mound.x.mul(0.45).add(mound.z.mul(0.55)).toVar(), crease = smoothstep(0.1, 0.85, heap).toVar(), clump = heap.mul(1.15).min(1).toVar();
+  // Each large cushion takes the shoot texture at one of three turns and scales, so no repeat runs on across the mat; the seams lie in the creases.
+  const turn = select(mound.y.lessThan(0.36), vec2(1, 0), select(mound.y.lessThan(0.66), vec2(0.52, 0.71), vec2(-0.93, 0.72))).toVar();
+  // Far away the shoots close into one carpet; the grain must stay, or moss turns into felt cloth.
+  const soft = smoothstep(0.012, 0.055, fwidth(positionWorld).length()).toVar();
+  const tx = mix(mix(tri(stars, 2.7, positionWorld, turn), tri(flat, 1.6, positionWorld, turn), feather).xyz, vec3(0.55, 0.5, 0.5), soft.mul(0.55)).toVar();
+  // The mat frays: islands at the border, bark showing through wherever it is thin.
   // The depth is stored per vertex, so its outline would follow the triangles: noise moves it by a few millimetres either way.
   const steep = vec2(dFdx(A.x), dFdy(A.x)).length().div(fwidth(positionWorld).length().max(1e-5)).min(14), deep = A.x.add(mid.mul(0.6).add(fine.mul(0.9)).mul(steep).mul(0.08)).toVar();
-  const bound = mid.mul(0.55).add(mx_noise_float(positionWorld.mul(9)).mul(0.5)).add(fine.mul(0.35)).add(0.4).clamp(0.2, 0.93).toVar(), fray = deep.greaterThan(bound);
-  // Beyond the mat a dark film of young shoots and rhizoids thins out into bark and stone.
-  const film = A.x.mul(fine.mul(2.4).add(mid.mul(1.6)).add(2.1)).greaterThan(dither);
+  const bound = mid.mul(0.55).add(mx_noise_float(positionWorld.mul(9)).mul(0.5)).add(fine.mul(0.35)).add(0.3).clamp(0.14, 0.93).toVar(), edge = deep.sub(bound).toVar();
+  // Towards the border only the tallest shoots are left, then none.
+  // Where the mat curves out of sight the shoots stand apart too: a closed sheet would end there in one straight bright line.
+  const rim = abs(dot(normalize(normalWorldGeometry), normalize(cameraPosition.sub(positionWorld)))).oneMinus().toVar(), brow = smoothstep(0.72, 0.96, rim).toVar();
+  const sparse = float(0.3).sub(edge).max(0).mul(1.6).mul(soft.mul(-0.4).add(1)).add(brow.mul(0.25));
+  // Beyond the mat a dark film of young shoots and rhizoids thins out into bark and stone. It must be gone where the sheet dips
+  // under the wood, or that cut shows as a straight edge. The shoots themselves shape its border, a little noise softens it.
+  const film = smoothstep(0.12, 0.62, A.x.add(fine.mul(0.16)).add(mid.mul(0.12))).greaterThan(tx.x.oneMinus().mul(0.65).add(dither.mul(0.35)).min(0.98)).and(tx.x.add(fine.mul(0.3)).greaterThan(brow.mul(0.75).sub(0.05)));
   // The first, third and fifth shell are missing in the far mesh. They dissolve before it takes over.
   const odd = s0.mul(shells).add(0.5).floor().mod(2).greaterThan(0.5), size = halfPixel(positionWorld).mul(2), stays = odd.not().or(smoothstep(COAT_FAR * 0.55, COAT_FAR, size).lessThan(fract(dither.add(s0.mul(3.7)))));
   const lift = s.mul(0.5).add(tx.x.mul(0.65)).toVar();
@@ -270,12 +282,13 @@ export function coatMaterial(renderer, shells) {
   let c = mix(leaf(0x10180b, 0x3a5528, 0x71894c), leaf(0x12180a, 0x43562a, 0x7c8a4a), smoothstep(-0.18, 0.22, big));
   c = mix(c, leaf(0x1a2410, 0x3a4e25, 0x5f7238).mul(mix(float(0.42), float(1), smoothstep(0.15, 0.62, lift))), feather);
   c = mix(c, leaf(0x0c140b, 0x2c4527, 0x5d7a48), hair);
-  const mat = c.mul(mid.mul(0.4).add(0.88)).mul(A.w.mul(0.75).add(0.25)).mul(mix(float(1), crease.mul(0.68).add(0.26), swell)).mul(mix(vec3(1.02, 0.86, 0.6), vec3(0.72, 0.92, 0.7), mound.y.mul(0.55).add(mound.w.mul(0.45)).sub(0.5).mul(0.9).add(fine.mul(0.3)).add(0.5).clamp(0, 1))).mul(normalWorldGeometry.y.mul(0.3).add(0.78)).mul(smoothstep(-0.05, 0.4, deep.sub(bound)).mul(0.4).add(0.6)).mul(fine.mul(0.35).add(1));
-  const lively = mix(vec3(dot(mat, vec3(0.25, 0.65, 0.1))), mat, 1.1).max(0.002).mul(vec3(1.03, 1, 0.9));
-  const col = mix(mix(color(0x1c1f10), color(0x303d18), fine.add(0.5).clamp(0, 1)), lively, smoothstep(-0.14, 0.08, deep.sub(bound))).toVar();
-  const ao = A.w.max(feather.mul(0.8)).mul(lift.mul(0.75).add(0.3)).mul(crease.mul(0.55).add(0.45)).min(1);
-  const rim = abs(dot(normalize(normalWorldGeometry), normalize(cameraPosition.sub(positionWorld)))).oneMinus().toVar();
-  return tankMaterial({
+  const mat = c.mul(mid.mul(0.4).add(0.88)).mul(A.w.mul(0.75).add(0.25)).mul(mix(float(1), crease.mul(0.68).add(0.26), swell)).mul(mix(vec3(1.02, 0.86, 0.6), vec3(0.72, 0.92, 0.7), mound.y.mul(0.55).add(mound.w.mul(0.45)).sub(0.5).mul(0.9).add(fine.mul(0.3)).add(0.5).clamp(0, 1))).mul(normalWorldGeometry.y.mul(0.3).add(0.78)).mul(smoothstep(-0.05, 0.4, edge).mul(0.4).add(0.6)).mul(fine.mul(0.35).add(1));
+  // From afar the shoots are gone and only cushions are left: their gaps must go dark, or the mat is flat green paint.
+  const gap = mix(float(1), smoothstep(0.05, 0.6, mound.x.min(mound.z.mul(0.7).add(0.3))).mul(1.05).add(0.14), smoothstep(0.005, 0.014, size).mul(0.9)).toVar();
+  const lively = mix(vec3(dot(mat, vec3(0.25, 0.65, 0.1))), mat, 1.1).max(0.002).mul(gap).mul(vec3(1.03, 1, 0.9));
+  const col = mix(mix(color(0x1c1f10), color(0x303d18), fine.add(0.5).clamp(0, 1)).mul(smoothstep(-0.5, -0.05, edge).mul(-0.6).add(1)), lively, smoothstep(-0.14, 0.08, edge)).toVar();
+  const ao = A.w.max(feather.mul(0.8)).mul(lift.mul(0.75).add(0.3)).mul(crease.mul(0.55).add(0.45)).mul(gap).min(1);
+  const m = tankMaterial({
     name: 'mosscoat', color: col, roughness: mix(float(0.85), float(0.5), lift.min(1)), specular: lift.mul(0.55).min(0.6), ao,
     normal: relief(tx.x.mul(0.008).add(mid.mul(0.008)).add(mound.x.mul(0.05).add(mound.z.mul(0.024)).mul(swell))),
     position: (() => {
@@ -284,7 +297,11 @@ export function coatMaterial(renderer, shells) {
       return inside(vec3(q.x, q.y.sub(k.mul(k).mul(0.004)), q.z).add(draught(U.time, q.x.mul(0.9).add(q.z.mul(0.7))).mul(k.mul(0.005))));
     })(),
     // Shoot tips scatter light sideways: a soft rim where the cushion turns away from the eye.
-    translucency: col.mul(vec3(1.25, 1.15, 0.5)).mul(s.mul(0.3).add(rim.mul(rim).mul(lift.min(1)).mul(0.9))),
-    mask: select(s0.lessThan(0.01), film, fray.and(stays).and(tx.x.mul(mix(clump.mul(0.6).add(0.5), float(1), feather)).greaterThan(s.mul(0.72).add(0.02)))),
+    translucency: col.mul(vec3(1.25, 1.15, 0.5)).mul(s.mul(0.3).add(rim.mul(rim).mul(lift.min(1)).mul(brow.mul(-0.7).add(0.9)))),
+    mask: select(s0.lessThan(0.01), film, stays.and(tx.x.mul(mix(clump.mul(0.6).add(0.5), float(1), feather)).greaterThan(s.mul(0.72).add(0.02).add(sparse)))),
   });
+  // In shadow maps the mat is one closed sheet a millimetre under its surface: no noise, and no shadow of the moss on itself.
+  m.castShadowPositionNode = inside(positionLocal.sub(attribute('normal', 'vec3').mul(0.012)));
+  m.maskShadowNode = A.x.greaterThan(mx_noise_float(positionWorld.mul(9)).mul(0.4).add(0.42));
+  return m;
 }

@@ -51,15 +51,15 @@ const ramp = (a, b, x) => { const t = Math.max(0, Math.min(1, (x - a) / (b - a))
 export function createGround(layout) {
   const zs = [...layout.bed.z].reverse(), rows = [...layout.bed.y].reverse();
   const scale = (P) => P.map((p) => p.map((v) => v / 10));
-  const landPoly = scale(layout.land.poly), landPts = scale(layout.land.points), pathPts = scale(layout.path);
+  const landPoly = scale(layout.land.poly), landPts = scale(layout.land.points), runs = [layout.path, layout.clearing].map(scale), cave = layout.cave.p.map((v) => v / 10), rise = layout.cave.rise / 10;
   const zones = Object.fromEntries(Object.entries(layout.zones).map(([k, v]) => [k, scale(v)]));
 
   /** Signed distance-like value to the sand path edge: negative inside. */
   const pathEdge = (x, z) => {
     let best = 1e9;
-    for (let i = 0; i < pathPts.length - 1; i++) {
-      const [d, t] = segDist(x, z, pathPts[i], pathPts[i + 1]);
-      best = Math.min(best, d - (pathPts[i][2] * (1 - t) + pathPts[i + 1][2] * t));
+    for (const P of runs) for (let i = 0; i < P.length - 1; i++) {
+      const [d, t] = segDist(x, z, P[i], P[i + 1]);
+      best = Math.min(best, d - (P[i][2] * (1 - t) + P[i + 1][2] * t));
     }
     return best + fbm3(x * 0.9, 3.1, z * 0.9, 4) * 0.55;
   };
@@ -70,7 +70,10 @@ export function createGround(layout) {
     const sand = Math.max(0, Math.min(1, -e / 0.5));
     const soilN = fbm3(x * 0.55, 0, z * 0.55, 4) * 0.13 + fbm3(x * 2.4, 5, z * 2.4, 3) * 0.035;
     const sandN = fbm3(x * 0.4, 9, z * 0.4, 3) * 0.045 + Math.sin((z * 1.0 + fbm3(x * 0.5, 2, z * 0.5, 3) * 1.2 + x * 0.25) * 9) * 0.008 * Math.max(0, Math.min(1, (z - 0.5) / 2));
-    return base + soilN * (1 - sand) + (sandN - 0.075) * sand;
+    const heap = Math.max(0, Math.min(1, (-e - 0.3) / 1.2)); // towards the middle of the path the sand lies deeper, so that there is something to dig in
+    const dug = 0.16 * Math.exp(-((x - cave[0]) ** 2 + (z - cave[1]) ** 2) / 0.45); // the floor of the cave is fanned out
+    const terrace = rise * Math.exp(-((((x - cave[0] - 0.1) ** 2 + (z - cave[1] - 0.5) ** 2) / 1.5) ** 1.5)); // the bay climbs to it, so that it shows over the carpet
+    return base - dug + terrace + soilN * (1 - sand) + (sandN - 0.075) * sand + 0.15 * heap * heap * (3 - 2 * heap);
   };
   const isLand = (x, z) => inPoly(x, z, landPoly);
   const landEdge = (x, z) => { // distance inside the land outline, ignoring sides that touch glass

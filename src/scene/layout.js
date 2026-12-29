@@ -14,6 +14,10 @@ export default {
   },
   // x, z, half width
   path: [[42, 45, 34], [36, 25, 24], [22, 8, 15], [16, -6, 10], [20, -20, 6.5], [25, -32, 4], [28, -43, 2.5]],
+  // A second bay of the same sand behind the root, with a narrow neck to the path.
+  clearing: [[17, 28, 6], [4, 24, 5], [-8, 21, 7.5], [-15, 13, 10], [-20, 3, 10], [-21, -9, 9]],
+  // A leaning slab on two stones above that bay, open towards the front: x, z of its middle and where it looks (degrees), and how far the bay lifts towards it.
+  cave: { p: [-21, -5], yaw: 14, rise: 3.4 },
   // centre, size, yaw/pitch/roll in degrees
   rocks: [
     { id: 'R1', p: [-62, 42, -16], s: [46, 62, 30], r: [20, -6, -12] },
@@ -23,7 +27,7 @@ export default {
     { id: 'R5', p: [-96, 68, 4], s: [26, 6, 18], r: [5, 6, -4] },
     { id: 'R6', p: [-104, 88, -38], s: [30, 24, 12], r: [10, 0, -9] },
     { id: 'R7', p: [-46, 15, 4], s: [30, 16, 20], r: [25, 8, -10] },
-    { id: 'R8', p: [-30, 8, 16], s: [18, 11, 14], r: [-30, 0, -12] },
+    { id: 'R8', p: [-35, 8.5, 18], s: [18, 11, 14], r: [-30, 0, -12] },
     { id: 'R9', p: [92, 34, -24], s: [40, 50, 28], r: [-25, 0, -12] },
     { id: 'R10', p: [104, 44, -33], s: [28, 56, 22], r: [-10, 0, -9] },
     { id: 'R11', p: [70, 16, -12], s: [24, 20, 18], r: [-40, 0, -14] },
@@ -32,6 +36,12 @@ export default {
     { id: 'R14', p: [12, 14, -37], s: [10, 11, 8], r: [20, 0, -12] },
     { id: 'R15', p: [44, 11, -39], s: [8, 8, 6], r: [-20, 0, -12] },
     { id: 'R16', p: [0, 7, 4], s: [13, 9, 11], r: [35, 0, -10] },
+    // The cave: roof, high side, low side, back, and the flat stone in its mouth.
+    { id: 'C1', p: [-20.5, 22.4, -7.5], s: [30, 6, 18], r: [20, -13, -15] },
+    { id: 'C2', p: [-32.5, 15.4, -1.5], s: [9, 17, 13], r: [30, 0, -8] },
+    { id: 'C3', p: [-8.8, 13, -5.5], s: [11, 14, 13], r: [-10, 0, -12] },
+    { id: 'C4', p: [-23.5, 15, -18.5], s: [29, 20, 9], r: [14, 0, -12] },
+    { id: 'C5', p: [-17.8, 9.4, 2.6], s: [8, 2.6, 6], r: [35, 3, -2] },
     // The rear of the bank, seen from behind: two long ledges, a stacked edge towards the water, a corner stone, the short side.
     { id: 'B1', p: [-97, 55, -37], s: [44, 15, 14], r: [3, 0, -12] },
     { id: 'B2', p: [-61, 44, -37], s: [52, 20, 14], r: [-4, 0, -12] },

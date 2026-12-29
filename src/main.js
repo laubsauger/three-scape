@@ -85,10 +85,12 @@ const sound = createSound();
 const ui = createUI({ rig, world, lights, camera, canvas, sound, tierName, frame });
 let manual = shotMode, scale = 1, ratio = 0;
 function setView(name) { rig.view(name, true); rig.update(0); }
+// The scene is drawn small and jittered, and the filter builds it up at the pixels of the display. What is drawn grows only up to 1.5 per point.
+const share = () => tier.scale * Math.min(devicePixelRatio, 1.5) / Math.min(devicePixelRatio, 2);
 function resize() {
   ratio = devicePixelRatio;
-  renderer.setPixelRatio(Math.min(devicePixelRatio, 1.5) * tier.pixelRatio);
-  renderer.setSize(innerWidth, innerHeight, false);
+  renderer.setPixelRatio(Math.min(devicePixelRatio, 2) * tier.pixelRatio);
+  renderer.setSize(innerWidth, innerHeight, false); frame.ui.scale = share() * scale;
   camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix(); frame.reset();
 }
 addEventListener('resize', resize); resize(); setView(q.get('view') || (shotMode ? 'hero' : 'home'));
@@ -96,7 +98,7 @@ addEventListener('resize', resize); resize(); setView(q.get('view') || (shotMode
 // Hold the frame rate by trading resolution, slowly enough that nobody sees it happen. If a smaller picture is not
 // faster, the display itself sets the pace (50 Hz, power saving): give the resolution back and accept that pace.
 let budget = 18.8, slow = 0, calm = 0, wait = 60, trial = null;
-function setScale(s) { scale = s; frame.ui.scale = tier.scale * s; slow = calm = 0; }
+function setScale(s) { scale = s; frame.ui.scale = share() * s; slow = calm = 0; }
 function pace(dt) {
   if (trial && (trial.t += dt) > 4) {
     if (ms > trial.ms * 0.95 && ms > budget) { if (scale > 0.75) { setScale(scale * 0.85); trial.t = 0; return; } budget = trial.ms * 1.12; setScale(trial.scale); }

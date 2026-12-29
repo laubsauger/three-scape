@@ -1,7 +1,8 @@
 // Geometry generators and materials for the underwater species. Each make* returns a Foliage (one plant variant).
-import { Fn, Loop, abs, attribute, color, cos, float, floor, fract, int, max, mix, normalWorldGeometry, pow, positionWorld, select, sin, smoothstep, texture, uniform, uv, varying, vec2, vec3, vec4, mx_noise_float } from 'three/tsl';
+import { Fn, Loop, abs, attribute, color, cos, dFdx, dFdy, float, floor, fract, int, interleavedGradientNoise, max, mix, normalWorldGeometry, positionWorld, screenCoordinate, select, sin, smoothstep, texture, uniform, uv, varying, vec2, vec3, vec4, mx_noise_float } from 'three/tsl';
 import { Foliage, SHAPE, V, bumpNormal, halfPixel, leafMaterial, pearlMaterial } from './leaf.js';
 import { tankMaterial } from '../core/material.js';
+import { U } from '../core/env.js';
 import { WATER_Y } from '../config.js';
 import { bake } from '../core/bake.js';
 import { hash1, hash2, rng } from '../core/noise.js';
@@ -120,7 +121,7 @@ export function makeSpill(seed, { runners = 3, drop = 0.24, wide = 0.2, roots = 
 export function makeMonteCarlo(seed) {
   const f = new Foliage(), r = rng(seed), leaf = (at, D, R, top, ao, y) => {
     const L = lerp(0.05, 0.03, top) * (0.75 + r() * 0.5);
-    f.blade({ at, dir: outward(D, R, lerp(1.35, 0.6, top)), up: D, L, W: L * 0.86, shape: SHAPE.round, round: true, ny: r() < 0.25 ? 4 : 3, nx: r() < 0.45 ? 2 : 1, far: ao > 0.5 ? 1 : 0, fold: 0.4, curl: 0.35 * (r() - 0.2), twist: (r() - 0.5) * 0.6,
+    f.blade({ at, dir: outward(D, R, lerp(1.35, 0.6, top)), up: D, L, W: L * 0.86, shape: SHAPE.round, round: true, ny: r() < 0.25 ? 4 : 3, nx: r() < 0.45 ? 2 : 1, far: ao > 0.6 ? -1 : 0, fold: 0.4, curl: 0.35 * (r() - 0.2), twist: (r() - 0.5) * 0.6,
       age: clamp(0.25 + y * 3.2 + top * 0.35 + (r() - 0.5) * 0.25), rnd: r(), ao: [ao * 0.7, ao], flex: [y * 0.07, y * 0.07 + 0.005] });
   };
   const shoot = (at, dir, n, depth) => {
@@ -145,7 +146,7 @@ export function makeHairgrass(seed, H, count, spread) {
     const a = r() * 6.28, d = Math.sqrt(r()) * spread, L = H * (0.45 + r() * 0.65), out = 0.12 + r() * 0.5 * (0.4 + d / spread);
     const yaw = a + (r() - 0.5) * 1.6, dir = V.norm([Math.cos(yaw) * out, 1, Math.sin(yaw) * out]);
     const up = V.norm([-Math.cos(yaw), out, -Math.sin(yaw)]);
-    f.blade({ at: [Math.cos(a) * d, -0.03, Math.sin(a) * d], dir, up, L, W: 0.0062 + r() * 0.0028, shape: (t) => Math.max(0.03, Math.min(1, (1 - t) * 2.4)), nx: 1, ny: 3, far: i % 3 ? [0, 2, 3] : 0, curl: 0.15 + r() * r() * 1.3, curlPow: 1.8,
+    f.blade({ at: [Math.cos(a) * d, -0.03, Math.sin(a) * d], dir, up, L, W: 0.0058 + r() * 0.0026, shape: (t) => Math.max(0.03, (1 - t * t) ** 0.8), nx: 1, ts: [0, 0.28, 0.52, 0.72, 0.88, 1], far: i % 2 ? [0, 2, 3, 5] : 0, curl: 0.15 + r() * r() * 1.3, curlPow: 1.8,
       bend: (r() - 0.5) * 0.5, age: r() < 0.05 ? 0 : 0.3 + r() * 0.65, rnd: r(), ao: [0.22, 1], flex: [0, L * L * 0.12] });
   }
   return f;
@@ -265,14 +266,15 @@ export function makeBolbitis(seed) {
   }
   return f;
 }
-/** Sprig of water moss: many triangular fronds of about 1 cm, overlapping like shingles; the material combs them into leaflets. hang: they trail down (+y). */
-export function makeMoss(seed, { fronds = 17, R = 0.085, L = 0.095, W = 0.034, hang = false } = {}) {
+/** Sprig of water moss: many triangular fronds of about 1 cm, overlapping like shingles; the material combs them into leaflets. hang: they trail down (+y). near: drawn close to the camera only. */
+export function makeMoss(seed, { fronds = 17, R = 0.085, L = 0.095, W = 0.034, hang = false, near = false } = {}) {
   const f = new Foliage(), r = rng(seed), shape = (t) => Math.min(1, 0.45 + t * 2.4) * (1 - t) ** 0.8;
   for (let i = 0; i < fronds; i++) {
     const q = Math.sqrt((i + 0.5) / fronds), a = i * GA + r() * 0.8, el = hang ? 1.1 + r() * 0.4 : 1.2 - q * 0.8 + (r() - 0.5) * 0.4, yaw = a + (r() - 0.5) * 1.4, k = 0.6 + r() * 0.7;
-    f.blade({ at: [Math.cos(a) * q * R, hang ? r() * 0.12 : 0.008 - q * q * 0.01, Math.sin(a) * q * R], dir: V.polar(yaw, el), up: V.polar(yaw, el + 1.57), L: L * k, W: W * (0.75 + k * 0.3), shape, nx: i % 3 ? 1 : 2, ts: [0, 0.45, 1], far: i % 5 < 2 ? [0, 1, 2] : 0, fold: i % 3 ? 0 : -0.3,
+    f.blade({ at: [Math.cos(a) * q * R, hang ? r() * 0.12 : 0.008 - q * q * 0.01, Math.sin(a) * q * R], dir: V.polar(yaw, el), up: V.polar(yaw, el + 1.57), L: L * k, W: W * (0.75 + k * 0.3), shape, nx: i % 6 ? 1 : 2, ts: [0, 0.45, 1], far: !near && i % 5 < 2 ? [0, 1, 2] : 0, fold: i % 6 ? 0 : -0.3,
       curl: hang ? (r() - 0.5) * 0.8 : 0.2 + r() * 0.7 * Math.max(0.2, el), bend: (r() - 0.5) * 0.8, twist: (r() - 0.5) * 0.8, age: 0.3 + (1 - q) * 0.25 + r() * 0.35, rnd: r(), ao: [0.12, 1], flex: [0, hang ? 0.045 : 0.014] });
   }
+  if (near) f.far = [0, 0, 0]; // nothing is left of it from afar
   return f;
 }
 
@@ -315,8 +317,8 @@ const mossFronds = (renderer) => bake(renderer, 512, Fn(() => {
       Loop({ start: int(0), end: int(14), condition: '<', name: 'mk' }, ({ mk: k }) => {
         const o = vec2(float(x), float(y)), c = i.add(o).add(per).mod(per).add(float(k).mul(11.7)).toVar(), q = hash1(c.add(3.3)).toVar();
         const d = f.sub(o).sub(hash2(c)).toVar(), a = q.mul(6.2832), g = d.x.mul(cos(a)).add(d.y.mul(sin(a))).add(0.1).toVar(), b = abs(d.y.mul(cos(a)).sub(d.x.mul(sin(a)))).toVar();
-        const t = g.div(0.95).toVar(), w = float(0.2).mul(t.oneMinus()).mul(smoothstep(0, 0.22, t)).toVar(), comb = cos(g.sub(b.mul(0.9)).mul(52)).mul(0.5).add(0.5);
-        const h = select(t.greaterThan(0).and(t.lessThan(1)).and(b.lessThan(w)), max(comb.mul(0.45).add(0.4), smoothstep(0.02, 0.006, b).mul(0.75)).mul(b.div(w.max(0.001)).mul(-0.4).add(1)).mul(fract(q.mul(7.7)).mul(0.6).add(0.4)), 0).toVar();
+        const t = g.div(0.95).toVar(), w = float(0.2).mul(t.oneMinus()).mul(smoothstep(0, 0.22, t)).toVar(), comb = cos(g.sub(b.mul(0.9)).mul(fract(q.mul(3.1)).mul(26).add(38)).add(q.mul(50))).mul(0.5).add(0.5);
+        const h = select(t.greaterThan(0).and(t.lessThan(1)).and(b.lessThan(w)), max(comb.mul(0.28).add(0.52), smoothstep(0.02, 0.006, b).mul(0.75)).mul(b.div(w.max(0.001)).mul(-0.4).add(1)).mul(fract(q.mul(7.7)).mul(0.6).add(0.4)), 0).toVar();
         best.assign(h.greaterThan(best.x).select(vec3(h, fract(q.mul(13.1)), t), best));
       });
     });
@@ -366,14 +368,20 @@ export const MAT = {
    * where they thin out. aA = (thickness 0..1, cushion relief, 1 on the film, shade).
    */
   mossBody: (renderer) => {
-    const p = positionWorld, a = attribute('aA', 'vec4'), film = a.z, shortAt = uniform(0.0028), tile = texture(mossFronds(renderer)), k = pow(abs(normalWorldGeometry), vec3(4)).toVar(), at = (q) => tile.sample(q.mul(2));
-    const f = at(p.zy).mul(k.x).add(at(p.xz).mul(k.y)).add(at(p.xy).mul(k.z)).div(k.x.add(k.y).add(k.z)).toVar(), far = smoothstep(0.4, 1, varying(halfPixel(p)).mul(2).div(shortAt));
-    const n2 = mx_noise_float(p.mul(18)), lit = smoothstep(0.2, 0.75, f.x);
+    const p = positionWorld, a = attribute('aA', 'vec4'), film = a.z, shortAt = uniform(0.0028), tile = texture(mossFronds(renderer)), k = abs(normalWorldGeometry).toVar();
+    // Seen along one axis only, or the blend of three would look woven. Two layers, turned, of different size and shifted from place to place: the taller frond wins.
+    const X = k.x.greaterThan(k.y).and(k.x.greaterThan(k.z)), Y = k.y.greaterThan(k.z), flat = (v) => select(X, v.zy, select(Y, v.xz, v.xy)), roam = vec2(mx_noise_float(p.mul(0.9)), mx_noise_float(p.mul(0.9).add(17))).mul(0.7);
+    const turn = (v, a, m) => vec2(v.x.mul(Math.cos(a)).sub(v.y.mul(Math.sin(a))), v.x.mul(Math.sin(a)).add(v.y.mul(Math.cos(a)))).mul(m), o = flat(p).toVar(), dx = flat(dFdx(p)).toVar(), dy = flat(dFdy(p)).toVar();
+    const layer = (a, m, by) => tile.sample(turn(o, a, m).add(by)).grad(turn(dx, a, m), turn(dy, a, m)), fa = layer(0.4, 2, roam).toVar(), fb = layer(2.1, 1.37, roam.yx.mul(-1.3)).toVar();
+    const top = select(fa.x.greaterThan(fb.x), fa, fb).toVar(), grain = mx_noise_float(p.mul(48)).mul(0.55).add(0.55), far = smoothstep(0.4, 1, varying(halfPixel(p)).mul(2).div(shortAt));
+    const f = vec3(mix(top.x, grain, mix(float(0.3), 0.8, film)), top.yz).toVar(); // fronds drawn on slanted ridges stretch into threads, so the thin film is felt
+    const n2 = mx_noise_float(p.mul(18)), lit = smoothstep(0.3, 0.85, f.x);
     const frond = mix(color(0x345420), color(0x5c7f30), f.z.mul(f.z).mul(0.6).add(a.y.mul(0.35))).mul(f.y.mul(0.6).add(0.75));
-    // Film: dark wet ground where the plant sits, green towards the torn edge.
-    const c = mix(vec3(0.006, 0.012, 0.003), frond, lit.mul(mix(a.w.mul(far.mul(0.55).add(0.45)), smoothstep(0.95, 0.45, a.x).mul(0.6), film)));
-    const m = tankMaterial({ name: 'moss body', color: c, translucency: c.mul(0.35), ao: mix(a.w.mul(0.7).add(0.3), smoothstep(1.05, 0.5, a.x).mul(0.7).add(0.3), film).mul(lit.mul(0.5).add(0.5)), roughness: float(0.75), specular: float(0.1), normal: bumpNormal(f.x.mul(0.012)),
-      mask: film.lessThan(0.5).or(a.x.add(n2.mul(0.45)).add(f.x.sub(0.45).mul(0.4)).greaterThan(0.42)) });
+    // Film: closed and green, darker towards the edge, where it thins out pixel by pixel (the temporal filter melts that into a soft rim).
+    const cover = a.x.add(n2.mul(0.16)).add(f.x.sub(0.55).mul(0.22)), edge = smoothstep(0.45, 0.72, cover), grit = fract(interleavedGradientNoise(screenCoordinate.xy).add(U.frame.mul(0.61803)));
+    const moss = mix(vec3(0.006, 0.012, 0.003), frond, lit.mul(mix(a.w.mul(far.mul(0.55).add(0.45)), float(0.5), film))), c = moss.mul(mix(float(1), edge.mul(0.5).add(0.5), film));
+    const m = tankMaterial({ name: 'moss body', color: c, translucency: c.mul(0.35), ao: mix(a.w.mul(0.7).add(0.3), smoothstep(1.05, 0.5, a.x).mul(0.4).add(0.6), film).mul(lit.mul(0.5).add(0.5)), roughness: float(0.75), specular: float(0.1), normal: bumpNormal(f.x.mul(mix(float(0.008), edge.mul(0.006), film))),
+      mask: film.lessThan(0.5).or(edge.greaterThan(grit)) });
     m.shortAt = shortAt;
     return m;
   },

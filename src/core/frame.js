@@ -173,6 +173,7 @@ export function createFrame({ renderer, scene, camera, tier, water, lights, cull
   const fromY = Fn(([c]) => vec3(c.x.add(c.y).sub(c.z), c.x.add(c.z), c.x.sub(c.y).sub(c.z)));
   const squash = (c) => c.div(luminance(c).add(1));
   const unsquash = (c) => c.div(float(1).sub(luminance(c)).max(0.002));
+  const uSlip = uniform(1), uGo = uniform(8), uC = uniform(0.075), uK = uniform(-0.65), uS = uniform(0.35); // how much slip between neighbours still counts as one movement, in pixels
   const taaQuad = quad('taa', Fn(() => {
     const px = vec2(1).div(uIn);
     const best = vec3(0, 0, 2).toVar();
@@ -189,17 +190,20 @@ export function createFrame({ renderer, scene, camera, tier, water, lights, cull
     const cuv = cell.mul(px).toVar();
     const load = (uvn) => toY(squash(tComp.sample(uvn).level(0).rgb.clamp(0, 500)));
     const cur = load(cuv).toVar();
+    // 1 where everything around moves along together, 0 at the rim of something that moves on its own: that rim would stay behind.
+    const pace = length(v.mul(uSize)).toVar(), steady = smoothstep(uSlip.mul(24), uSlip.mul(6), pace).toVar();
+    for (const [x, y] of [[4, 0], [-4, 0], [0, 4], [0, -4], [3, 3], [-3, 3], [3, -3], [-3, -3]]) steady.mulAssign(smoothstep(uSlip.mul(1.4), uSlip.mul(0.4), length(tVel.sample(screenUV.add(vec2(x, y).mul(px))).level(0).xy.sub(v).mul(uSize))));
     const m1 = vec3(0).toVar(), m2 = vec3(0).toVar();
     for (let y = -1; y <= 1; y++) for (let x = -1; x <= 1; x++) {
       const s = load(cuv.add(vec2(x, y).mul(px))).toVar();
       m1.addAssign(s); m2.addAssign(s.mul(s));
     }
     m1.divAssign(9);
-    const sd = m2.div(9).sub(m1.mul(m1)).max(0).sqrt().mul(mix(float(2.6), 1.2, saturate(length(v.mul(uSize))))).toVar();
-    // Catmull-Rom history keeps leaf edges crisp.
+    const sd = m2.div(9).sub(m1.mul(m1)).max(0).sqrt().mul(mix(float(1.2), 2.6, steady)).toVar();
+    // A cubic a little sharper than Catmull-Rom: a gliding camera resamples the history dozens of times, and each time costs detail.
     const hpx = vec2(1).div(uSize);
     const sp = huv.mul(uSize), tc = sp.sub(0.5).floor().add(0.5).toVar(), f = sp.sub(tc).toVar();
-    const w0 = f.mul(f.mul(f.mul(-0.5).add(1)).sub(0.5)), w1 = f.mul(f).mul(f.mul(1.5).sub(2.5)).add(1), w3 = f.mul(f).mul(f.mul(0.5).sub(0.5));
+    const w0 = f.mul(f.mul(f.mul(uK).sub(uK.mul(2))).add(uK)), w1 = f.mul(f).mul(f.mul(uK.add(2)).sub(uK.add(3))).add(1), w3 = f.mul(f).mul(f.mul(uK.negate()).add(uK));
     const w2 = vec2(1).sub(w0).sub(w1).sub(w3), w12 = w1.add(w2).toVar();
     const p0 = tc.sub(1).mul(hpx), p3 = tc.add(2).mul(hpx), p12 = tc.add(w2.div(w12)).mul(hpx);
     const H = (x, y) => tHist.sample(vec2(x, y)).level(0).rgb;
@@ -209,9 +213,8 @@ export function createFrame({ renderer, scene, camera, tier, water, lights, cull
     const off = h.sub(m1), u = off.div(sd.max(1e-5)).abs(), mx = max(u.x, max(u.y, u.z));
     // A tip of grass thinner than a pixel is hit by few of the jittered samples. Where nothing moves, its history is trusted
     // even when the present samples miss it, or it would flicker.
-    const still = smoothstep(1.2, 0.25, length(v.mul(uSize))).mul(0.82).toVar();
-    // Not next to something that moves: its rim would stay behind.
-    for (const [x, y] of [[4, 0], [-4, 0], [0, 4], [0, -4], [3, 3], [-3, 3], [3, -3], [-3, -3]]) still.mulAssign(smoothstep(1.4, 0.4, length(tVel.sample(screenUV.add(vec2(x, y).mul(px))).level(0).xy.mul(uSize))));
+    // What counts is movement against the surroundings, not that of the camera.
+    const still = steady.mul(0.82).toVar();
     h.assign(select(mx.greaterThan(1), mix(m1.add(off.div(mx)), h, still), h));
     // Ground that was hidden a moment ago: the history there still shows whatever stood in front of it.
       const eyeZ = (z) => near.mul(far).div(far.sub(far.sub(near).mul(z)));
@@ -219,7 +222,7 @@ export function createFrame({ renderer, scene, camera, tier, water, lights, cull
       h.assign(mix(h, m1, bare));
       const speed = length(v.mul(uSize)).mul(0.5);
     const inb = huv.greaterThan(0).all().and(huv.lessThan(1).all()).and(uReset.lessThan(0.5));
-    const a = select(inb, mix(float(0.075), float(0.24), saturate(speed.div(24))).mul(near1.mul(0.92).add(0.08)), 1);
+    const a = select(inb, mix(uC, float(0.24), saturate(speed.div(24))).mul(near1.mul(0.92).add(0.08)), 1);
     cur.assign(select(inb, cur, load(screenUV.sub(uJit.mul(px)))));
     // Eye depth travels in alpha for the lens.
     const dz = tDepth.sample(screenUV).level(0).x;
@@ -240,7 +243,7 @@ export function createFrame({ renderer, scene, camera, tier, water, lights, cull
       const px = vec2(1).div(uSize);
       const c0 = lensTex.sample(screenUV).rgb.toVar();
       // While things move, the history is too short to smooth the steps of the small picture. Blend along the edges instead.
-      const go = smoothstep(0.4, 2.5, length(tVel.sample(screenUV).level(0).xy.mul(uSize))).toVar();
+      const go = smoothstep(uGo.mul(0.4), uGo.mul(2.5), length(tVel.sample(screenUV).level(0).xy.mul(uSize))).toVar();
       If(go.greaterThan(0), () => {
         const q1 = vec2(0.6).div(uIn), Y = (x, y) => { const v = luminance(lensTex.sample(screenUV.add(q1.mul(vec2(x, y)))).rgb); return v.div(v.add(0.3)); };
         const a = Y(-1, -1).toVar(), b = Y(1, -1).toVar(), c = Y(-1, 1).toVar(), d = Y(1, 1).toVar(), m = luminance(c0).div(luminance(c0).add(0.3));
@@ -253,7 +256,7 @@ export function createFrame({ renderer, scene, camera, tier, water, lights, cull
         c0.assign(mix(c0, select(lb.lessThan(lo).or(lb.greaterThan(hi)), A, B), go));
       });
       const nb = lensTex.sample(screenUV.add(vec2(px.x, 0))).rgb.add(lensTex.sample(screenUV.sub(vec2(px.x, 0))).rgb).add(lensTex.sample(screenUV.add(vec2(0, px.y))).rgb).add(lensTex.sample(screenUV.sub(vec2(0, px.y))).rgb).mul(0.25);
-      const c = c0.add(c0.sub(nb).mul(mix(float(0.35), 0.12, go))).max(min(c0, nb).mul(0.6)).toVar();
+      const c = c0.add(c0.sub(nb).mul(mix(float(0.35), uS, smoothstep(0.2, 1.5, length(tVel.sample(screenUV).level(0).xy.mul(uSize)))).mul(mix(float(1), 0.35, go)))).max(min(c0, nb).mul(0.6)).toVar();
       c.r.assign(mix(c.r, lensTex.sample(screenUV.add(ca)).r, 0.6)); c.b.assign(mix(c.b, lensTex.sample(screenUV.sub(ca)).b, 0.6));
       If(uSplit.greaterThan(0.5), () => {
         const line = portLine(uCam, normalize(worldAt(screenUV, 0.5).sub(uCam))).toVar();
@@ -270,6 +273,8 @@ export function createFrame({ renderer, scene, camera, tier, water, lights, cull
       const l = luminance(t);
       t.assign(mix(vec3(l).mul(mix(vec3(1), vec3(1.04, 1, 0.94), ui.night)), t, mix(float(1.22), 1.12, ui.night)));
       t.assign(mix(t, t.mul(t).mul(float(3).sub(t.mul(2))), 0.42).max(0));
+      // Shadows a breath cooler, lights a breath warmer: the depth of a graded film, too little to notice as colour.
+      t.mulAssign(mix(vec3(0.965, 1.0, 1.03), vec3(1.025, 1.0, 0.96), smoothstep(0.08, 0.6, l)));
       // On an HDR screen the brightest light leaves paper white behind, up to about twice as bright.
       t.mulAssign(mix(float(1), luminance(c).mul(ui.exposure).mul(0.55).clamp(1, 2.4), ui.headroom.mul(smoothstep(0.6, 0.95, l))));
       const s = select(t.lessThanEqual(vec3(0.0031308)), t.mul(12.92), pow(t, vec3(1 / 2.4)).mul(1.055).sub(0.055));
@@ -305,7 +310,7 @@ export function createFrame({ renderer, scene, camera, tier, water, lights, cull
       for (let i = 3; i < px.length; i += 4) d.push(DataUtils.fromHalfFloat(px[i]));
       return d.sort((a, b) => a - b);
     },
-    ui, targets: { main, mirror, vol, comp }, skip, reset() { uReset.value = 1; },
+    tune: { slip: uSlip, go: uGo, c: uC, k: uK, s: uS }, ui, targets: { main, mirror, vol, comp }, skip, reset() { uReset.value = 1; },
     render() {
       resize();
       const old = renderer.autoClear;

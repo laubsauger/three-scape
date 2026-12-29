@@ -1,6 +1,6 @@
 // The water as a participating medium, plus every light term that depends on where a point sits in the tank.
 import { Vector3, Texture, Data3DTexture, RGBAFormat, HalfFloatType, LinearFilter, ClampToEdgeWrapping, DataUtils } from 'three/webgpu';
-import { Fn, If, min, vec2, vec3, float, texture, texture3D, positionWorld, smoothstep, max, mix, exp, select, normalWorld, step, sin, cos } from 'three/tsl';
+import { Fn, If, min, vec2, vec3, float, texture, texture3D, positionWorld, smoothstep, max, mix, exp, select, normalWorld, step, sin, cos, luminance } from 'three/tsl';
 import { TANK, HALF, WATER_Y, LAMPS, FILTER } from '../config.js';
 import { U } from './env.js';
 import { vApparent, waterEntry } from './optics.js';
@@ -74,6 +74,8 @@ export const ambientAt = Fn(([p, n]) => {
   return sky.add(bounce).add(lamp).add(inScatter).add(U.roomColor.mul(float(1).sub(up.mul(0.4))));
 }).setLayout({ name: 'ambientAt', type: 'vec3', inputs: [{ name: 'p', type: 'vec3' }, { name: 'n', type: 'vec3' }] });
 
+/** What an empty mirror shows: open water, of the same quiet tone in the glass and under the surface, so that no coloured wedges stand behind the plants. */
+export const openWater = () => { const c = U.fogColor.mul(U.skyColor.add(U.keyColor.mul(0.05))); return mix(vec3(luminance(c)), c, 0.5).mul(0.13); };
 /** Light scattered towards the eye along a stretch of water, without the shafts (those come from the volumetric pass). */
 export const inscatter = Fn(([p, len]) => {
   const d = depthBelow(p);

@@ -111,14 +111,16 @@ export class Foliage {
       if (!same(a, b)) this.i.push(v0 + a, v0 + c, v0 + b);
       if (!same(c, d)) this.i.push(v0 + b, v0 + c, v0 + d);
     }
-    // Far version over the same vertices: outline only. far: 0 leaves the blade out, 1 decides by size, or a list of rows.
+    // Far version over the same vertices: outline only. far: 0 leaves the blade out, 1 decides by size, -1 keeps all rows, or a list of rows.
     if (far) {
       const w = (j) => shape(ts ? ts[j] : round ? (1 - Math.cos((Math.PI * j) / ny)) / 2 : j / ny), E = (j) => [v0 + j * cols, v0 + j * cols + nx];
       let pick;
       if (Array.isArray(far)) pick = far;
+      else if (far === -1) pick = Array.from({ length: ny + 1 }, (_, i) => i);
       else if (W / L < 0.06 && L < 1) pick = [0, ny];
+      else if (W > 0.045 && L > 0.2 && !ts) { const m = Math.min(ny, Math.max(4, Math.min(6, Math.round(ny * 0.5)))); pick = Array.from({ length: m + 1 }, (_, i) => Math.round((i / m) * ny)); } // broad leaves keep a round outline
       else if (L < 0.32) { let k = 1; for (let j = 2; j < ny; j++) if (w(j) > w(k) + 1e-6) k = j; pick = [0, k, ny]; }
-      else { const m = Math.min(ny, Math.max(3, Math.min(20, Math.round(L * 3)))); pick = Array.from({ length: m + 1 }, (_, i) => Math.round((i / m) * ny)); }
+      else { const m = Math.min(ny, Math.max(4, Math.min(32, Math.round(L * 5)))); pick = Array.from({ length: m + 1 }, (_, i) => Math.round((i / m) * ny)); }
       for (let q = 0; q < pick.length - 1; q++) {
         const [a, b] = E(pick[q]), [c, d] = E(pick[q + 1]);
         if (w(pick[q]) > (pick.length > 2 && q === 0 && L < 0.32 ? 0.6 : 0.02)) this.far.push(a, c, b);
@@ -238,14 +240,18 @@ export const bumpNormal = (h) => {
 /** Half a pixel at the resting place p, in units. Vertex stage. */
 export const halfPixel = (p) => cameraPosition.sub(mirrorPoint(p)).length().div(cameraProjectionMatrix.element(1).y.abs().mul(screenSize.y));
 /**
- * Thin blades and stems widen to 1.2 pixels, so that far ones stay lines instead of breaking into dots. Vertex stage, needs leafPixel.
+ * Blades and stems thinner than 1.2 pixels widen to that (fine: grass, down to 0.7 at the tip), so that far ones stay lines instead of breaking into dots. Vertex stage, needs leafPixel.
  * wide: how much broader the blades that stay grow while the others dissolve (see `gone`). Sets leafTip: how much of a tip is only there because it was widened.
  */
-const swell = (gone, wide) => {
-  const size = tangentLocal.length().max(1e-6), half = size.mul(attribute('tangent', 'vec4').w).toVar(), out = mix(tangentLocal.div(size).mul(lfN.x), normalize(normalLocal), auxN.w.min(1)), least = leafPixel.mul(1.2).min(0.02).toVar();
+const swell = (gone, wide, fine) => {
+  const size = tangentLocal.length().max(1e-6), half = size.mul(attribute('tangent', 'vec4').w).toVar(), least = leafPixel.mul(fine ? smoothstep(0.45, 1, lfN.y).mul(auxN.w.oneMinus().max(0)).mul(-0.5).add(1.2) : 1.2).min(0.02).toVar();
   leafTip.assign(half.div(least.max(half).max(1e-6)).oneMinus().mul(smoothstep(0.3, 1, least.div(size.mul(abs(lfN.w)).max(1e-5)))));
-  const want = wide > 1 ? half.mul(gone.mul(wide - 1).mul(auxN.w.oneMinus().max(0)).add(1)) : half;
-  return out.mul(max(want, least).sub(half));
+  // Reflections hold only some of the plants, with broader leaves in return.
+  const more = path.mirrorOn.mul(0.45).add(wide > 1 ? gone.mul(wide - 1) : 0), want = half.mul(more.mul(auxN.w.oneMinus().max(0)).add(1));
+  // A blade seen edge on is widened across the line of sight, or it would break into dots as the camera turns.
+  const T = tangentLocal.div(size), eye = mirrorPoint(cameraPosition).sub(positionLocal), across = cross(cross(normalize(normalLocal), T), eye), A = across.div(across.length().max(1e-6)).toVar(), seen = dot(T, A).toVar();
+  const lack = least.sub(want.mul(abs(seen))).max(0).mul(seen.lessThan(0).select(-1, 1)), blade = T.mul(want.sub(half)).add(A.mul(lack)).mul(lfN.x);
+  return mix(blade, normalize(normalLocal).mul(max(want, least).sub(half)), auxN.w.min(1));
 };
 
 // ---- Sway. swayAt (shader) and perchAt (its copy for the feet of animals) must say the same: change both together. ----
@@ -371,6 +377,9 @@ export function leafMaterial(o) {
     teeth = f.lessThan(mix(w, float(0.5), far)).and(au.lessThan(h.mul(0.6).add(0.45))).or(au.lessThan(t.mul(-0.05).add(0.075)));
     c = c.mul(mix(f.mul(-1.5).add(1.35), float(0.95), far)).mul(h.mul(0.5).add(0.75)).mul(au.mul(0.55).add(0.65));
   }
+  // Blades only a few pixels wide: no noise, no shine, and the light of the whole clump instead of their own, or they flicker when the camera moves.
+  const pixels = float(2).div(vec2(dFdx(u), dFdy(u)).length().max(1e-4)), thin = comb ? float(0) : smoothstep(3, 1.2, pixels).mul(stem.oneMinus()).toVar();
+  if (fine) c = c.mul(varying(leafTip).mul(smoothstep(0.7, 1, t)).mul(stem.oneMinus()).mul(-0.65).add(1)).mul(thin.mul(-0.15).add(1));
   c = c.toVar();
 
   if (sheen) {
@@ -394,6 +403,11 @@ export function leafMaterial(o) {
     const relieved = N.sub(A.mul(du.div(halfW)).add(cross(N, A).mul(dt.div(sideL))).mul(stem.oneMinus()).mul(blister));
     opts.normal = normalize(sway && drag ? relieved.sub(A.mul(varying(leafTurn))) : relieved);
   }
+  if (!comb) {
+    const clump = normalize(normalize(cameraPosition.sub(positionWorld)).mul(0.8).add(vec3(0, 0.3, 0))).mul(face.select(1, -1)); // tankMaterial turns it back
+    opts.normal = normalize(mix(opts.normal ?? normalize(normalWorldGeometry), clump, thin.mul(0.75)));
+    opts.roughness = mix(opts.roughness, float(0.95), thin); opts.specular = opts.specular.mul(thin.oneMinus());
+  }
   if (holes) {
     const h = mx_noise_float(vec3(u.mul(1.6), t.mul(4), pr.mul(90)));
     const pin = film.lessThan(0.56).or(fwidth(t).greaterThan(0.035)).or(age.greaterThan(0.4)).or(pr2.lessThan(0.45));
@@ -415,21 +429,22 @@ export function leafMaterial(o) {
       const wave = surf ? surf(q.xz).x : float(0);
       if (ceiling !== null) q = vec3(q.x, min(q.y, wave.add(ceiling).sub(auxN.z.mul(0.05))), q.z);
       else if (surf) q = q.add(vec3(0, wave, 0));
-      return q.add(swell(gone(leafPixel), spread));
+      return q.add(swell(gone(leafPixel), spread, fine));
     })();
     // Last frame's place keeps moving leaves sharp in the temporal filter.
     opts.prevWorld = positionWorld.sub(leafMoved).add(at(U.time.sub(U.dt), true).d);
   }
-  if (!sway) opts.position = Fn(() => { leafPixel.assign(halfPixel(positionLocal)); return positionLocal.add(swell(gone(leafPixel), spread)); })();
+  if (!sway) opts.position = Fn(() => { leafPixel.assign(halfPixel(positionLocal)); return positionLocal.add(swell(gone(leafPixel), spread, fine)); })();
   const m = tankMaterial(opts);
   m.shortAt = shortAt;
   // See-through by chance: a changing share of the pixels is left out and the temporal filter melts it into real transparency. Never in shadows.
-  let kept = lfN.w.lessThan(0).select(gone(varying(leafPixel)).oneMinus(), 1);
+  // Leaves that go do so one after the other, each within a short stretch, so that few are ever noisy.
+  const turn = fract(auxN.z.mul(41.7).add(seedN.z.mul(13.3))).mul(0.85);
+  let kept = lfN.w.lessThan(0).select(smoothstep(turn, turn.add(0.15), gone(varying(leafPixel))).oneMinus(), 1);
   if (see) {
     const against = smoothstep(0, 0.7, normalize(positionWorld.sub(cameraPosition)).y);
-    kept = kept.mul(smoothstep(1.25, 0.2, thick).mul(against.mul(0.45).add(0.65)).mul(rim.mul(0.3).add(1)).mul(stem.oneMinus()).mul(see * 0.3).min(0.3).oneMinus());
+    kept = kept.mul(smoothstep(1.25, 0.2, thick).mul(against.mul(0.45).add(0.65)).mul(rim.mul(0.3).add(1)).mul(stem.oneMinus()).mul(see * 0.3).min(0.3).mul(smoothstep(3, 6, pixels)).oneMinus());
   }
-  if (fine) kept = kept.mul(varying(leafTip).mul(smoothstep(0.7, 1, t)).mul(stem.oneMinus()).mul(0.85).oneMinus());
   const own = floor(vec2(auxN.z.mul(61), seedN.z.mul(83).add(auxN.z.mul(17)))), noise = fract(interleavedGradientNoise(screenCoordinate.xy.add(own)).add(U.frame.mul(0.61803)));
   m.maskNode = m.maskNode.and(path.mirrorOn.greaterThan(0.5).select(kept.greaterThan(0.5), noise.lessThan(kept)));
   return m;

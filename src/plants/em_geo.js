@@ -39,6 +39,9 @@ export class Geo {
   }
 }
 
+/** Dense feathery plants change to their coarse mesh a little earlier: their leaflets are only a few pixels wide there. */
+export const fine = (g) => { g.userData.shortAt = 0.004; return g; };
+
 /** A spine: n+1 frames {p, d (forward), u (upper side), s (side), t}. droop pulls towards the ground, curl bends about its own side axis. */
 export function spine(p, d, u, len, n, { droop = 0, curl = 0, side = 0, wob = 0, r = null } = {}) {
   d = norm(d);

@@ -78,9 +78,14 @@ export function avoid(M, a, look = 0.7, plants = 0.5) {
   const top = WATER_Y - a.top;
   if (a.y > top - 0.35) a.wy -= clamp((a.y - top + 0.35) / 0.35, 0, 1.4) * 0.8;
   if (plants > 0) {
-    const here = n.leaf(a.x, a.y, a.z), there = n.leaf(a.x + f * r * 1.3, a.y, a.z + h * r * 1.3);
+    const here = n.leaf(a.x, a.y, a.z);
+    if (here > 0.25) { // inside a clump: out on the thin side, slowly and with the fins held in, unless it flees
+      const e = 0.25, k = clamp((here - 0.25) * 2.4, 0, 1.4), u = n.leaf(a.x - e, a.y, a.z) - n.leaf(a.x + e, a.y, a.z), v = n.leaf(a.x, a.y - e, a.z) - n.leaf(a.x, a.y + e, a.z), w = n.leaf(a.x, a.y, a.z - e) - n.leaf(a.x, a.y, a.z + e), m = Math.hypot(u, v, w) || 1;
+      a.wx += (u / m) * k; a.wy += (v / m) * k * (a.low ? 0 : 0.8); a.wz += (w / m) * k; a.spreadT = Math.min(a.spreadT, 0.15); a.ws = Math.min(a.ws, 1.1);
+    }
+    const there = n.leaf(a.x + f * r * 1.3, a.y, a.z + h * r * 1.3);
     if (there > 0.12) {
-      const w = clamp(there, 0, 1) * plants, l = n.leaf(a.x + (f * 0.6 + h) * r, a.y, a.z + (h * 0.6 - f) * r), rr = n.leaf(a.x + (f * 0.6 - h) * r, a.y, a.z + (h * 0.6 + f) * r);
+      const w = clamp(there * 1.8, 0, 1.3) * plants, l = n.leaf(a.x + (f * 0.6 + h) * r, a.y, a.z + (h * 0.6 - f) * r), rr = n.leaf(a.x + (f * 0.6 - h) * r, a.y, a.z + (h * 0.6 + f) * r);
       const s = l < rr ? 1 : -1; a.wx += h * s * w * 1.2; a.wz -= f * s * w * 1.2; if (there > here) a.wy += w * 0.4;
     }
   }
@@ -161,10 +166,10 @@ export function swim(M, a, dt) {
   let c = clr(a.x, a.y, a.z), sx = kx, sy = ky, sz = kz;
   if (c < margin) { M.nav.grad(a.x, a.y, a.z, g, clr); const k = (margin - c) * 2.4; sx += g[0] * k; sy += g[1] * k; sz += g[2] * k; }
   a.sx += (sx - a.sx) * e; a.sy += (sy - a.sy) * e; a.sz += (sz - a.sz) * e;
-  current(a.x, a.y, a.z, M.t, M.flow, g);
+  const w = (a.drift ||= [0, 0, 0]); if (!(M.t < a.driftT)) { a.driftT = M.t + 0.1 + 0.05 * a.seed; current(a.x, a.y, a.z, M.t, M.flow, w); } // the water changes slowly
   const dr = 0.045 * (sp.drift ?? 1) + (a.wash || 0);
-  a.x += Math.cos(a.yaw) * cp * v + (a.sx + g[0] * dr) * dt; a.z += Math.sin(a.yaw) * cp * v + (a.sz + g[2] * dr) * dt;
-  a.y += Math.sin(a.pitch) * v + (a.sy + g[1] * dr) * dt;
+  a.x += Math.cos(a.yaw) * cp * v + (a.sx + w[0] * dr) * dt; a.z += Math.sin(a.yaw) * cp * v + (a.sz + w[2] * dr) * dt;
+  a.y += Math.sin(a.pitch) * v + (a.sy + w[1] * dr) * dt;
   if (!a.air) {
     const top = WATER_Y - a.top; if (a.y > top) a.y -= Math.min(a.y - top, 1.5 * dt + (a.y - top) * 0.3);
     c = clr(a.x, a.y, a.z);

@@ -3,7 +3,7 @@ import { Vector3 } from 'three/webgpu';
 import { Fn, vec2, vec3, vec4, float, uv, attribute, positionWorld, positionLocal, cameraViewMatrix, normalWorldGeometry, mix, smoothstep, step, abs, length, fract, floor, min, normalize, color, texture, max, dot, dFdx, dFdy, select, pow } from 'three/tsl';
 import { rng, noise3, hash1 } from '../core/noise.js';
 import { tankMaterial } from '../core/material.js';
-import { WATER_Y } from '../config.js';
+import { WATER_Y, HALF } from '../config.js';
 import { hash, clamp01, sstep, vertexNormals, relief, levels, eyePoint, mergeParts, placeSplit, proxy, fb, bakeRelief, triplanar, cellular, facets, bakeSurface, march, toEye } from './meshkit.js';
 
 const DIP = (-12 * Math.PI) / 180; // bedding of the whole stone family
@@ -107,7 +107,7 @@ function wear(pos, idx, k) {
 }
 
 /** h half size; place(v) maps local to world in place. Returns a mesh part with shader attributes. */
-export function makeRock({ h, seed, res, q, c, ground, fill = 0.72, cave = null, big = true, mass = null, tone = hash(seed, 9), wetAt = null, buried }) {
+export function makeRock({ h, seed, res, q, c, ground, fill = 0.72, cave = null, big = true, mass = null, tone = hash(seed, 9), wetAt = null, buried, loose = false }) {
   const n = h.map((v) => Math.max(3, Math.round((2 * v) / res)));
   const { v, idx } = boxGrid(...n), nv = v.length / 3;
   const planes = cutPlanes(seed, fill);
@@ -179,10 +179,11 @@ export function makeRock({ h, seed, res, q, c, ground, fill = 0.72, cave = null,
     pos[i * 3] = press(p.x, 11.97, tone); pos[i * 3 + 1] = Math.max(0.03, p.y); pos[i * 3 + 2] = press(p.z, 4.47, tone);
   }
   if (mass !== null) wear(pos, idx, lip);
+  const home = loose ? Math.round((c.x / HALF.x + 1) * 511.5) * 512 + Math.round((c.z / HALF.z + 1) * 255.5) : -1; // where a loose stone was laid, both coordinates in one number
   const nrm = vertexNormals(pos, idx), cv = relief(pos, nrm, idx, big ? 9 : 3);
   for (let i = 0; i < nv; i++) {
     A[i * 4] = cv[i] / (big ? 0.05 : 0.35 * res) - 2.4 * cleft[i];
-    B[i * 4 + 2] = pos[i * 3 + 1] - ground(pos[i * 3], pos[i * 3 + 2]);
+    B[i * 4 + 2] = home;
     B[i * 4 + 3] = big ? 1 + (wetAt ? wetAt(pos[i * 3], pos[i * 3 + 1], pos[i * 3 + 2]) : 0) : 0;
   }
   return levels({ pos, nrm, idx, attrs: { aA: A, aB: B } }, Math.min(...h), buried);
@@ -194,7 +195,7 @@ export const stone = {};
 
 const RELIEF = 0.17; // depth of the stone tile, world units
 
-function rockMaterial(renderer, digAt) {
+function rockMaterial(renderer, carry, feet) {
   // Bedded, broken stone on 24 cm: ledges of uneven thickness, blocks tilted along joints, open cracks and pits.
   const face = bakeSurface(renderer, 2048, Fn(() => {
     const p = uv(), w = p.add(vec2(fb(p.mul(5), vec2(5), 4), fb(p.mul(5).add(2.5), vec2(5), 4)).sub(0.5).mul(0.11)).toVar();
@@ -276,12 +277,13 @@ function rockMaterial(renderer, digAt) {
   const up = normal.y;
   // Under water: brown film and settled silt on ledges, a hint of algae where light falls.
   const wet = dry.oneMinus();
-  const silt = smoothstep(0.55, 0.95, up).mul(smoothstep(0.75, 0.3, h)).mul(smoothstep(0.3, 0.6, t3.extra)).mul(wet);
-  c = c.mul(mix(0.38, 0.44, wet)).mul(step(1, b.y).mul(0.75).add(1)); // tone above 1: the paler stone of the rear, which no lamp reaches directly
+  const clean = step(1.9, b.y).toVar(); // the spawning stone, which the rams keep bare
+  const silt = smoothstep(0.55, 0.95, up).mul(smoothstep(0.75, 0.3, h)).mul(smoothstep(0.3, 0.6, t3.extra)).mul(wet).mul(clean.oneMinus());
+  c = c.mul(mix(0.38, 0.44, wet)).mul(step(1, b.y).mul(0.75).add(clean).add(1)); // tone above 1: the paler stone of the rear, which no lamp reaches directly
   c = mix(c, color(0x54472f).mul(0.6), silt.mul(0.75));
   c = mix(c, color(0x46501f).mul(h.mul(0.6).add(0.3)), smoothstep(0.1, 0.9, up).mul(smoothstep(0.5, 0.75, t3.h.add(t1.extra.mul(0.3)))).mul(wet).mul(0.42));
   // Dark film settles in every recess the snails miss, and leaves the edges bare.
-  const film2 = smoothstep(0.0, 0.9, cav.negate().add(float(0.5).sub(t1.h).mul(1.3)).add(float(0.5).sub(t2.h).mul(1.1)).add(t3.extra.sub(0.5).mul(1.4))).mul(wet);
+  const film2 = smoothstep(0.0, 0.9, cav.negate().add(float(0.5).sub(t1.h).mul(1.3)).add(float(0.5).sub(t2.h).mul(1.1)).add(t3.extra.sub(0.5).mul(1.4))).mul(wet).mul(clean.mul(-0.85).add(1));
   c = mix(c, mix(color(0x16190e), color(0x2f3519), t2.extra), film2.mul(0.72));
   // Splash line: dark cyanobacteria film with a broken mineral rim.
   const rim = y.sub(WATER_Y).add(rag.mul(0.22));
@@ -290,8 +292,8 @@ function rockMaterial(renderer, digAt) {
   c = c.mul(film.mul(-0.5).add(1)); // wet stone is darker
   // Lichen crusts on dry stone.
   c = mix(c, color(0x9aa088).mul(h.mul(0.6).add(0.5)), dry.mul(film.oneMinus()).mul(smoothstep(0.64, 0.69, t3.h.add(t2.extra.sub(0.5).mul(0.35)))).mul(0.4));
-  // Grit thrown up against the foot.
-  c = mix(c, color(0x3a3022).mul(0.8), smoothstep(0.35, 0.0, b.z.add(t1.h.mul(0.25))).mul(0.55));
+  const foot = feet(c, positionWorld, P2, h, t3.extra, t2.extra, up, mix(0.3, 1, big).mul(clean.mul(-0.8).add(1))).toVar();
+  c = foot.xyz;
   const ao = smoothstep(-1.5, 0.4, cav).mul(0.7).add(0.3).mul(open.mul(0.5).add(0.5)).mul(smoothstep(0.2, 0.55, t2.h).mul(0.4).add(0.6));
   // Mica and quartz: small flat faces, each tilted its own way, that flash when they line up with a lamp and the eye.
   // They grow with distance to stay about four pixels wide, and give up beyond 4 mm.
@@ -303,8 +305,8 @@ function rockMaterial(renderer, digAt) {
   const polish = smoothstep(0.42, 0.68, t2.extra.mul(0.55).add(t1.extra.mul(0.45)).add(cav.mul(0.07))).mul(smoothstep(0.3, 0.55, t2.h)).mul(dirt.mul(-0.7).add(1)).toVar();
   const rough = mix(mix(float(0.93), 0.46, polish), 0.34, vein.mul(0.6)).add(gloss.sub(0.5).mul(-0.25));
   const m = tankMaterial({
-    name: 'rock', solid: true, position: positionLocal.add(vec3(0, digAt(positionLocal.xz).mul(step(b.w, 0.5)), 0)) /* fragments and pebbles lie on the live ground */, color: c.mul(spark.mul(1.2).add(1)).max(0.004), normal: gN, ao,
-    roughness: mix(mix(rough, rough.mul(0.8), wet).add(film.mul(0.15)), 0.16, spark).clamp(0.1, 1), specular: mix(mix(float(0.45), 0.8, polish).mul(film.mul(-0.6).add(1)), 1, spark),
+    name: 'rock', solid: true, position: positionLocal.add(carry(positionLocal, vec2(floor(b.z.div(512)).div(511.5), b.z.mod(512).div(255.5)).sub(1).mul(vec2(HALF.x, HALF.z)), step(b.w, 0.5), step(0, b.z))) /* fragments and pebbles lie on the live ground, the small ones roll */, color: c.mul(spark.mul(1.2).add(1)).max(0.004), normal: gN, ao,
+    roughness: mix(mix(mix(rough, rough.mul(0.8), wet).add(film.mul(0.15)), 0.16, spark), 0.92, foot.w).clamp(0.1, 1), specular: mix(mix(float(0.45), 0.8, polish).mul(film.mul(-0.6).add(1)), 1, spark),
     clearcoat: film.mul(pores).mul(0.8), clearcoatRoughness: mix(float(0.1), 0.38, smoothstep(0.25, 0.7, t1.h.add(t2.extra.sub(0.5).mul(0.6)))),
   });
   // Water rounds off what it covers: the film follows the stone, not its grain.
@@ -330,15 +332,19 @@ export function buildRocks(world) {
     }
     return sstep(0.75, 0.2, d);
   };
+  // The brooding cave: where it opens, its middle, the flat stone in the mouth (its top), and where it looks.
+  const [cx, cz] = layout.cave.p.map((d) => d / 10), yaw0 = layout.cave.yaw * rad, dir = [Math.sin(yaw0), Math.cos(yaw0)], flat = world.cm(layout.rocks.find((k) => k.id === 'C5').p);
+  const mouth = [cx + dir[0] * 0.75, 0, cz + dir[1] * 0.75]; mouth[1] = ground.bed(mouth[0], mouth[2]) + 0.35;
+  world.cave = { mouth, inside: [cx, ground.bed(cx, cz) + 0.3, cz], stone: [flat[0], flat[1] + 0.13, flat[2]], dir };
   layout.rocks.forEach((k, i) => {
     const h = k.s.map((s) => s / 20), c = new Vector3(...world.cm(k.p)), q = world.rockRotation(...k.r.map((d) => d * rad));
     if (k.s[1] < 13 && k.s[1] > 6) c.y -= 0.12; // small stones sit in the bed, not on it
     const area = 8 * (h[0] * h[1] + h[1] * h[2] + h[0] * h[2]), bank = /^R[1-4]$/.test(k.id);
     const mass = { R2: 0, R3: 0, R1: 1, R4: 2 }[k.id] ?? null;
-    const res = Math.max(0.024, Math.min(0.062, 0.021 * Math.sqrt(area) ** 0.42 + 0.01)) * (k.id[0] === 'B' ? 1.2 : 1);
+    const res = Math.max(0.024, Math.min(0.062, 0.021 * Math.sqrt(area) ** 0.42 + 0.01)) * (/[BC]/.test(k.id[0]) ? 1.2 : 1);
     const cave = k.id === 'R1' ? { c: [-5.5, 2.0, 0], r: [0.85, 0.6, 1.25] } : null;
     const seed = layout.seed * 100 + i * 7 + 1;
-    add(makeRock({ h, seed, res, q, c, ground: surface, buried: world.buried, fill: bank ? 0.76 : 0.68, cave, mass, wetAt, tone: k.id[0] === 'B' ? 1 + hash(i, 5) * 0.5 : mass === null ? undefined : [0.24, 0.72, 0.4][mass] }), k.id);
+    add(makeRock({ h, seed, res, q, c, ground: surface, buried: world.buried, fill: bank ? 0.76 : k.id === 'C5' ? 0.5 : 0.68, big: k.id !== 'C5', cave, mass, wetAt, tone: k.id === 'C5' ? 2 : k.id[0] === 'B' ? 1 + hash(i, 5) * 0.5 : mass === null ? undefined : [0.24, 0.72, 0.4][mass] }), k.id);
     const planes = cutPlanes(seed, bank ? 0.76 : 0.68);
     for (let x = -h[0]; x <= h[0]; x += 0.24) for (let y = -h[1]; y <= h[1]; y += 0.24) for (let z = -h[2]; z <= h[2]; z += 0.24) {
       const m = Math.max(Math.abs(x) / h[0], Math.abs(y) / h[1], Math.abs(z) / h[2], 1e-3);
@@ -362,45 +368,45 @@ export function buildRocks(world) {
   for (let i = 0, t = 0; i < 46 && t < 4000; t++) {
     const x = 0.2 + r() * 8.4, z = 4.36 - 3.4 * r() ** 2.6, e = ground.pathEdge(x, z);
     if (Math.abs(e + 0.05) > 0.36 * (0.4 + r())) continue;
-    const s = 0.02 + 0.058 * r() ** 2, y = ground.bed(x, z) + s * 0.2;
-    add(makeRock({ h: [s * (0.9 + r() * 0.4), s * 0.7, s * (0.8 + r() * 0.3)], seed: 5200 + i, res: s / 2.2, q: world.rockRotation(r() * 6.28, r() - 0.5, r() - 0.5), c: new Vector3(x, y, z), ground: surface, buried: world.buried, fill: 0.55, big: false }));
+    const s = 0.014 + 0.03 * r() ** 2, y = world.sand.surface(x, z) + s * 0.1;
+    add(makeRock({ h: [s * (0.9 + r() * 0.4), s * 0.7, s * (0.8 + r() * 0.3)], seed: 5200 + i, res: s / 2.2, q: world.rockRotation(r() * 6.28, r() - 0.5, r() - 0.5), c: new Vector3(x, y, z), ground: surface, buried: world.buried, fill: 0.55, big: false, loose: true }));
     i++;
   }
 
   // Fragments and pebbles gather at the feet, downslope of their parent stone.
-  const feet = layout.rocks.filter((k) => !/^(R5|R6|B.*)$/.test(k.id));
+  const feet = layout.rocks.filter((k) => !/^(R5|R6|B.*|C.*)$/.test(k.id));
   const foot = (spread) => {
     const k = feet[(r() * feet.length) | 0], a = r() * 6.283, yaw = k.r[0] * rad;
     const lx = Math.cos(a) * (k.s[0] / 20 + spread * r() ** 2), lz = Math.sin(a) * (k.s[2] / 20 + spread * r() ** 2);
     let x = k.p[0] / 10 + lx * Math.cos(yaw) + lz * Math.sin(yaw), z = k.p[2] / 10 - lx * Math.sin(yaw) + lz * Math.cos(yaw);
     const n = ground.normal(ground.bed, Math.max(-11.8, Math.min(11.8, x)), Math.max(-4.3, Math.min(4.3, z)));
     const s = r() * spread; x += n[0] * s * 2; z += n[2] * s * 2;
-    return ground.inside(x, z, 0.12) && ground.landEdge(x, z) < -0.1 ? [x, z] : null;
+    return Math.hypot(x - mouth[0], z - mouth[2]) > 0.75 && ground.inside(x, z, 0.12) && ground.landEdge(x, z) < -0.1 ? [x, z] : null;
   };
   const scatter = (count, spread, size, res, big) => {
     for (let i = 0, t = 0; i < count && t < count * 20; t++) {
       const p = foot(spread); if (!p) continue;
-      const s = size(), y = ground.bed(...p) + s * 0.18;
+      const s = size(), y = world.sand.surface(...p) + s * 0.1;
       if (world.solid(p[0], y, p[1]) < s * 0.15) continue;
       const h = [s * (0.8 + r() * 0.5), s * (0.4 + r() * 0.35), s * (0.6 + r() * 0.4)];
-      add(makeRock({ h, seed: 9000 + t + count * 40, res: res(s), q: world.rockRotation(r() * 6.28, (r() - 0.5) * 0.7, (r() - 0.5) * 0.7), c: new Vector3(p[0], y, p[1]), ground: surface, buried: world.buried, fill: big ? 0.66 : 0.6, big: false }));
+      add(makeRock({ h, seed: 9000 + t + count * 40, res: res(s), q: world.rockRotation(r() * 6.28, (r() - 0.5) * 0.7, (r() - 0.5) * 0.7), c: new Vector3(p[0], y, p[1]), ground: surface, buried: world.buried, fill: big ? 0.66 : 0.6, big: false, loose: s < 0.08 }));
       i++;
     }
   };
   scatter(95, 0.7, () => 0.06 + 0.22 * r() ** 2.2, (s) => Math.max(0.02, s / 5), true);
-  scatter(290, 0.9, () => 0.018 + 0.035 * r() ** 2, (s) => s / 1.6, false);
+  scatter(290, 0.9, () => 0.013 + 0.024 * r() ** 2, (s) => s / 1.6, false);
 
   // A few river pebbles dropped along the sand, singly and in twos and threes.
-  for (let i = 0, t = 0; i < 34 && t < 900; t++) {
-    const x = 0.6 + r() * 7.4, z = -3 + r() * 7.2, e = ground.pathEdge(x, z);
+  for (let i = 0, t = 0; i < 42 && t < 1400; t++) {
+    const x = -3.4 + r() * 11.4, z = -3 + r() * 7.2, e = ground.pathEdge(x, z);
     if (e > -0.06 || r() > Math.exp(e * 1.6) + 0.12) continue;
     for (let n = 1 + ((r() * 2.6) | 0); n--; i++) {
-      const px = x + (r() - 0.5) * 0.3, pz = Math.min(4.3, z + (r() - 0.5) * 0.3), s = 0.022 + 0.055 * r() ** 2.4, y = ground.bed(px, pz) + s * 0.12;
+      const px = x + (r() - 0.5) * 0.3, pz = Math.min(4.3, z + (r() - 0.5) * 0.3), s = 0.014 + 0.018 * r() ** 2.4, y = world.sand.surface(px, pz) - s * 0.05;
       if (world.solid(px, y, pz) < s) continue;
-      add(makeRock({ h: [s * (0.9 + r() * 0.5), s * 0.62, s * (0.8 + r() * 0.3)], seed: 7000 + i * 3, res: s / 3.4, q: world.rockRotation(r() * 6.28, 0.2 * (r() - 0.5), 0.2 * (r() - 0.5)), c: new Vector3(px, y, pz), ground: surface, buried: world.buried, fill: 0.5, big: false }));
+      add(makeRock({ h: [s * (0.9 + r() * 0.5), s * 0.62, s * (0.8 + r() * 0.3)], seed: 7000 + i * 3, res: s / 3.4, q: world.rockRotation(r() * 6.28, 0.2 * (r() - 0.5), 0.2 * (r() - 0.5)), c: new Vector3(px, y, pz), ground: surface, buried: world.buried, fill: 0.5, big: false, loose: true }));
     }
   }
 
-  const m = rockMaterial(renderer, world.digAt);
+  const m = rockMaterial(renderer, world.carry, world.feet);
   placeSplit(world, mergeParts(all), m, 'rocks');
 }

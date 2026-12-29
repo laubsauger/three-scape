@@ -27,6 +27,13 @@ What the owner asked for, in their order of weight. Tick only after it is on the
 - [ ] Finer gravel, scaled against the small fish
 - [ ] Sandy clearing behind the log on the left, with the cave
 
+- [ ] Every surface has real relief: grains are grains, no flat texture on soil, sand, rock or wood
+
+## Composition
+- [ ] Our own scape, true to Amano's principles: one clearly dominant father stone, a mother stone that answers it, smaller accents, grain running one way, focal points near the golden section, open space as the counterweight
+- [ ] A feeling of moisture above the water: wet stone and leaves, dew, slow drops
+- [ ] Light playing through the plants, above and below the water
+
 ## Water and light
 - [ ] Very clear water, a trace of fine dust that swirls behind fish
 - [ ] Reflection from below: darker, softer, finer ripples; wet edge where wood meets water
@@ -42,7 +49,8 @@ What the owner asked for, in their order of weight. Tick only after it is on the
 
 ## Later
 - [ ] Time tracker and optional cleaning: in the browser only, prompts off until wanted, algae film wiped with slow strokes, automatic cleaning as a choice
-- [ ] Different scapes to switch between
+- [ ] Different scapes to switch between, in warmer and colder moods
+- [ ] Re-roll: a new scape grown from a seed, following the same principles
 - [ ] Hands in the tank: plant, pull out, trim, move stones and sand
 - [ ] Own scape from an empty tank, saved and shared as a link
 - [ ] Licensed sound recordings, off by default

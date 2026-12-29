@@ -14,6 +14,6 @@ for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) {
   data[i + N * j] = Math.round(Math.min(1, Math.max(0, 0.5 + 0.7 * (l + (h - l) * fade(v)))) * 255);
 }
 const map = new DataTexture(data, N, N, RedFormat);
-Object.assign(map, { wrapS: RepeatWrapping, wrapT: RepeatWrapping, magFilter: LinearFilter, minFilter: LinearMipmapLinearFilter, generateMipmaps: true, anisotropy: 4, needsUpdate: true });
+Object.assign(map, { wrapS: RepeatWrapping, wrapT: RepeatWrapping, magFilter: LinearFilter, minFilter: LinearMipmapLinearFilter, generateMipmaps: true, anisotropy: 16, needsUpdate: true });
 /** Smooth noise, about -1..1, one feature per unit of x and y. z picks another part of the picture. */
 export const n3 = (x, y, z) => { const o = float(z); return texture(map, vec2(float(x).add(o.mul(7.31)), float(y).add(o.mul(3.77))).div(CELLS)).r.sub(0.5).mul(1.45); };

@@ -82,6 +82,7 @@ export async function createCuller(scene, occ) {
       const parts = [null, full, short || full].map((x) => x && new Map([...x].map(([k, l]) => [k, Uint32Array.from(l)])));
       slots.forEach((slot, si) => {
         if (si < 5 ? !(wet || dry) : !(mirror || dry)) return;
+        if (si > 4 && m.userData.small) return; // too small to be missed in a reflection
         const attr = new BufferAttribute(new Uint32Array(si < 5 ? idx.length : [...parts[2].values()].reduce((n, l) => n + l.length, 0)), 1);
         const h = share(g, attr); h.setDrawRange(0, 0);
         const c = m.isInstancedMesh ? new InstancedMesh(h, m.material, n) : new Mesh(h, m.material);
@@ -107,6 +108,7 @@ export async function createCuller(scene, occ) {
       const fullIdx = new BufferAttribute(idx, 1), farIdx = far && new BufferAttribute(far, 1);
       slots.forEach((slot, si) => {
         if (si < 5 ? !(wet || dry) : !(mirror || dry)) return;
+        if (si > 4 && m.userData.small) return; // too small to be missed in a reflection
         const mk = (ix) => {
           const h = share(g, ix), bufs = sizes.map((s) => { const a = new InstancedBufferAttribute(new Float32Array(n * s), s); return a; });
           extra.forEach(([k], i) => h.setAttribute(k, bufs[i + 1]));

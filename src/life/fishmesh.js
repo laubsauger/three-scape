@@ -3,7 +3,7 @@ import { Geo, curve, norm, sub, cr, sstep } from './rig.js';
 import { S } from './species.js';
 
 export const PIVOT = 0.36; // the point of the body that the brain steers
-export const PART = { body: 0, eye: 1, median: 2, anal: 3, caudal: 4, pectoral: 5, pelvic: 6, adipose: 7, barbel: 8 };
+export const PART = { body: 0, eye: 1, median: 2, anal: 3, caudal: 4, pectoral: 5, pelvic: 6, adipose: 7, barbel: 8, disc: 9 };
 const rad = Math.PI / 180, END = 1.075;
 
 /** The body as a surface: raw(s, a) gives the point at station s and angle a (0 back, PI belly), rest pose. */
@@ -19,20 +19,20 @@ function hull(sp) {
     let y, z;
     if (c >= 0) { y = u(s) * Math.pow(c, e); z = w(s) * Math.pow(Math.abs(q), e); }
     else if (sp.keel) { const t = -c; y = -d(s) * t; const k = sstep(0.1, 0.3, s); z = w(s) * ((1 - k) * Math.pow(Math.abs(q), e) + k * Math.max(0.0, 1 - Math.pow(t, 1.6))); }
-    else { y = -d(s) * Math.pow(-c, e); z = w(s) * Math.pow(Math.abs(q), e); }
+    else { const f = sp.flat ? 2 / (sp.exp + (sp.flat - sp.exp) * (1 - sstep(0.5, 0.8, s))) : e; y = -d(s) * Math.pow(-c, f); z = w(s) * Math.pow(Math.abs(q), f); }
     // Lips: two soft rolls around a mouth line whose corner drops a little.
     const near = Math.exp(-(((s - sp.mouth * 0.55) / (sp.mouth * 0.6)) ** 2)), lipR = sp.mouth * 0.17;
-    const lip = near * Math.exp(-(((Math.abs(y) - lipR * 1.1) / lipR) ** 2)) * lipR * 0.42;
-    z += lip * Math.min(1, Math.abs(q) * 1.5); y -= Math.abs(q) ** 6 * sp.mouth * 0.3 * sstep(0, sp.mouth * 1.3, s) * (1 - sstep(sp.mouth * 1.5, sp.mouth * 4, s));
+    const lip = sp.sucker ? 0 : near * Math.exp(-(((Math.abs(y) - lipR * 1.1) / lipR) ** 2)) * lipR * 0.42;
+    z += lip * Math.min(1, Math.abs(q) * 1.5); if (!sp.sucker) y -= Math.abs(q) ** 6 * sp.mouth * 0.3 * sstep(0, sp.mouth * 1.3, s) * (1 - sstep(sp.mouth * 1.5, sp.mouth * 4, s));
     // Beyond the last vertebra the flesh runs out in a thin rounded tongue between the tail rays.
     const end = Math.max(0, (s - 1) / (END - 1)); y *= 1 - 0.45 * end ** 2.2; z *= Math.max(0.04, 1 - end);
     // Gill cover: a shallow plate that ends in a step.
     const ge = gillEdge(y), flank = sstep(0.25, 0.6, Math.abs(q));
-    z += flank * w(s) * (0.1 * sstep(ge - 0.14, ge - 0.02, s) - 0.15 * sstep(ge - 0.007, ge + 0.007, s) + 0.05 * sstep(ge, ge + 0.09, s));
+    z += flank * Math.min(w(s), sp.sucker ? 0.03 : 0.08) * (0.1 * sstep(ge - 0.14, ge - 0.02, s) - 0.15 * sstep(ge - 0.007, ge + 0.007, s) + 0.05 * sstep(ge, ge + 0.09, s));
     y += sp.snout * (1 - sstep(0, 0.16, s));
     // Cheek hollow around the eye.
     const [es, ey, ed] = sp.eye, r = Math.hypot(s - es, y - ey) / (ed * 0.5);
-    z *= 1 - 0.18 * Math.exp(-(r ** 8)) + 0.035 * Math.exp(-(((r - 1.34) / 0.2) ** 2)); // the eye sits in a socket with a raised rim
+    z *= 1 - 0.15 * Math.exp(-((r / 0.86) ** 6)) + 0.02 * Math.exp(-(((r - 1.34) / 0.2) ** 2)); // the eye sits in a socket with a raised rim
     return [PIVOT - s + lip * 0.9, y, z * sg];
   };
   return { raw };
@@ -45,7 +45,7 @@ export function eyeFrame(sp) {
   const { raw } = hull(sp), [es, ey, ed] = sp.eye, r = ed / 2;
   const zAt = (s, y) => { let a = 0, b = Math.PI; for (let i = 0; i < 24; i++) { const m = (a + b) / 2; if (raw(s, m)[1] > y) a = m; else b = m; } return raw(s, a)[2]; };
   const q = r * 1.22, F = zAt(es - q, ey), R = zAt(es + q, ey), T = zAt(es, ey + q * 0.8), B = zAt(es, ey - q);
-  const lim = (x, m) => Math.max(-m, Math.min(m, x)), gx = lim((F - R) / (2 * q), 0.6) * 0.8, gy = lim((T - B) / (1.8 * q), 0.8) * 0.7;
+  const lim = (x, m) => Math.max(-m, Math.min(m, x)), gx = lim((F - R) / (2 * q), 0.9), gy = lim((T - B) / (1.8 * q), 0.8) * 0.85;
   const o = norm([-gx, -gy, 1]), f = norm(sub([1, 0, 0], o.map((x) => x * o[0]))), u = cr(o, f);
   const z = (F + R) / 2; // level of the skin around the eye
   return (sp.eyeAt = { r, f, u, o, c: [PIVOT - es - o[0] * r * 0.1, ey - o[1] * r * 0.1, z - o[2] * r * 0.1] });
@@ -62,7 +62,7 @@ export function fishBody(sp) {
   angles.forEach((a, i) => { const up = a === H - 1e-3, low = a === H + 1e-3; if (low) cols.push({ a, i, in: 2 }, { a, i, in: 1 }); cols.push({ a, i, in: 0 }); if (up) cols.push({ a, i, in: 1 }, { a, i, in: 2 }); });
   const all = [...cols, ...cols.slice(0, -1).reverse().map((c) => ({ ...c, a: 2 * Math.PI - c.a }))];
   // The pose drops the jaw by weight times the distance to a hinge at 2.1 mouths. The weight is 0 at the corner of the mouth, so nothing tears there; the chin gives way further back.
-  const jaw = (s, a) => { const b = a > Math.PI ? 2 * Math.PI - a : a; return b > H ? Math.max(0, sp.mouth * (1 + 0.9 * sstep(0, 0.8, (b - H) / H)) - s) / (sp.mouth * 2.1 - s) : 0; };
+  const jaw = (s, a) => { const b = a > Math.PI ? 2 * Math.PI - a : a; if (b <= H) return 0; const k = 1 + 0.9 * sstep(0, 0.8, (b - H) / H); return Math.max(0, sp.mouth - s / k) / (sp.mouth * 2.1 - s); };
   const arcs = (s) => { // signed distance around the body from the flank line, for scales
     const o = []; let acc = 0, prev = raw(s, 0), zero = 0;
     for (let i = 0; i < angles.length; i++) { const p = raw(s, angles[i]); acc += Math.hypot(p[1] - prev[1], p[2] - prev[2]); prev = p; o.push(acc); }
@@ -78,10 +78,15 @@ export function fishBody(sp) {
     if (n[1] * Math.cos(a) + n[2] * Math.sin(a) < 0) n = n.map((x) => -x);
     if (s < 0.002) n = norm([1, n[1] * 0.3, n[2] * 0.3]);
     if (ring !== i) { ar = arcs(s); ring = i; }
-    const inside = col.in ? 1 - sstep(sp.mouth * 0.75, sp.mouth * 0.98, s) : 0;
-    if (inside) { const up = Math.abs(a - Math.PI) > H ? 1 : -1; p[2] *= 1 - inside * (col.in === 1 ? 0.5 : 0.97); p[1] += up * inside * 0.0015; p[0] -= inside * 0.004 * col.in; n = [0.3, -up, 0]; }
+    const inside = col.in && !sp.sucker ? 1 - sstep(sp.mouth * 0.75, sp.mouth * 0.98, s) : 0;
+    if (i === 0) { p[0] = PIVOT + 0.001; p[1] = raw(s, H)[1]; p[2] = 0; } // the snout closes in one point
+    let sj = s; // station that decides how far a point follows the jaw
+    if (inside) { // the inner columns run back to one point in the throat, so nothing hangs across the open mouth
+      const up = Math.abs(a - Math.PI) > H ? 1 : -1, back = col.in === 2 ? Math.max(0, sp.mouth * 0.85 - s) : Math.max(0, sp.mouth * 0.85 - s) * 0.3;
+      p[1] += up * inside * Math.min(0.0015, Math.abs(raw(s, 0)[1] - p[1]) * 0.25); p[2] *= 1 - inside * (col.in === 1 ? 0.45 : 0.98); p[0] -= back; sj = s + back; n = [0.3, -up, 0];
+    }
     const gill = sstep(sp.gill - 0.14, sp.gill - 0.01, s) * (1 - sstep(sp.gill, sp.gill + 0.012, s)) * sstep(0.3, 0.7, Math.abs(Math.sin(a)));
-    return { position: p, normal: n, aux: [PART.body, jaw(s, a), inside ? -0.3 * inside : gill, ar[col.i]] }; // a negative third value marks the inside of the mouth
+    return { position: p, normal: n, aux: [PART.body, sp.sucker ? 0 : jaw(sj, a), inside ? -0.3 * inside : gill, ar[col.i]] }; // a negative third value marks the inside of the mouth
   });
   // Eye: a clear dome, and a soft ring of skin that closes the seam between dome and head.
   const { c, r, f, u, o } = eyeFrame(sp), q = sp.seg > 50 ? 36 : 28, put = (a, b, h) => [0, 1, 2].map((k) => f[k] * a + u[k] * b + o[k] * h);
@@ -92,9 +97,18 @@ export function fishBody(sp) {
       return { position: at(put(n[0] * r, n[1] * r, n[2] * r * DOME)), normal: flip(put(...n)), aux: [PART.eye, 0, 0, side] };
     });
     g.grid(q, 8, (t, v) => {
-      const a = t * Math.PI * 2, b = v * Math.PI * 2, w = (1.03 + 0.13 * Math.cos(b)) * r;
-      return { position: at(put(Math.cos(a) * w, Math.sin(a) * w, r * (0.08 + 0.13 * Math.sin(b)))), normal: flip(put(Math.cos(a) * Math.cos(b), Math.sin(a) * Math.cos(b), Math.sin(b))), aux: [PART.body, 0, 0, 0.05] };
+      const a = t * Math.PI * 2, b = v * Math.PI * 2, w = (1.07 + 0.17 * Math.cos(b)) * r;
+      return { position: at(put(Math.cos(a) * w, Math.sin(a) * w, r * (0.02 + 0.08 * Math.sin(b)))), normal: flip(put(Math.cos(a) * Math.cos(b) * 0.4, Math.sin(a) * Math.cos(b) * 0.4, Math.max(0.1, Math.sin(b)) + 0.4)), aux: [PART.body, 0, 0, 0.05] };
     });
+  }
+  if (sp.sucker) { // a fleshy disc: thin rim, soft lips with papillae, a small mouth in the middle, a short feeler at each corner
+    const k = sp.sucker, x0 = PIVOT - k.s, y0 = raw(k.s, Math.PI)[1];
+    const belly = (x, z) => { const s = Math.max(0.012, PIVOT - x), q = Math.min(0.97, Math.abs(z) / raw(s, H)[2]); return raw(s, Math.PI)[1] * Math.pow(1 - q ** sp.flat, 1 / sp.flat); };
+    const f = (t, r) => { const a = t * Math.PI * 2, h = r < 0.86 ? -0.002 - 0.007 * sstep(0.12, 0.8, r) : -0.009 + 0.016 * ((r - 0.86) / 0.14) ** 2, x = x0 + Math.cos(a) * r * k.len * (Math.cos(a) < 0 ? 1.12 : 1), z = Math.sin(a) * r * k.wide; return [x, belly(x, z) + h, z]; };
+    const nr = (t, r) => norm(cr(sub(f(t + 0.01, r), f(t - 0.01, r)), sub(f(t, r + 0.01), f(t, r - 0.01)))), up = nr(0.25, 0.5)[1] > 0 ? -1 : 1;
+    g.grid(44, 14, (u, v) => { const t = 1 - u, r = Math.max(0.01, v), n = nr(t, r); // runs backwards, so that its front side looks down
+      return { position: f(t, r), normal: n.map((x) => x * up), aux: [PART.disc, r, t, 0] }; });
+    for (const side of [1, -1]) g.tube([[x0 - 0.02, y0 - 0.004, side * k.wide * 0.9], [x0 - 0.034, y0 - 0.006, side * k.wide * 1.15], [x0 - 0.05, y0 - 0.004, side * k.wide * 1.25]], [0.005, 0.0036, 0.001], 6, (v) => ({ aux: [PART.barbel, v, 0, side] }));
   }
   if (sp.barbels) for (const side of [1, -1]) for (const [k, l] of [[0, 0.14], [1, 0.1]]) {
     const o = [PIVOT - 0.03 - k * 0.012, sp.snout - 0.028, side * (0.035 + k * 0.012)], pts = [], rr = [];
@@ -114,7 +128,7 @@ export function fishFins(sp) {
       let x = 0, y = 0; // walk along a ray that curls backwards
       const n = 6; for (let k = 0; k < n; k++) { const a = (o.ang - (o.curl || 0) * ((k + 0.5) / n) * v) * rad; x += (Math.cos(a) * v) / n; y += (Math.sin(a) * v) / n; }
       const L = o.len * notch;
-      return { position: [-x * L, y * L, 0], normal: [0, 0, 1], fbase: [PIVOT - o.b[0], o.b[1], o.b[2], part], faux: [ray, v, side, t], she: [o.she ? (v * L) / o.she / (1 - 0.1 * Math.abs(Math.sin(ray * Math.PI))) : v] };
+      return { position: [-x * L, y * L, 0], normal: [0, 0, 1], fbase: [PIVOT - o.b[0], o.b[1], o.b[2], part], faux: [ray, v, side, t], she: [o.she ? (v * L) / o.she / (1 - 0.05 * Math.abs(Math.sin(ray * Math.PI))) : v] };
     });
   };
   const lerp = (a, b, t) => a + (b - a) * t, she = sp.she;

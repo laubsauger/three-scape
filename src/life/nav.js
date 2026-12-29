@@ -11,13 +11,13 @@ export function createNav(world) {
   const { ground } = world, r = rng(4711);
   const sdf = new Float32Array(NX * NY * NZ), dens = new Float32Array(NX * NY * NZ);
   const B = 4, BX = TANK.w * B + 1, BZ = TANK.d * B + 1, bed = new Float32Array(BX * BZ), sand = new Float32Array(BX * BZ);
-  for (let k = 0; k < BZ; k++) for (let i = 0; i < BX; i++) { const x = i / B - HALF.x, z = k / B - HALF.z; bed[i + BX * k] = ground.bed(x, z); sand[i + BX * k] = ground.pathEdge(x, z); }
+  for (let k = 0; k < BZ; k++) for (let i = 0; i < BX; i++) { const x = i / B - HALF.x, z = k / B - HALF.z; bed[i + BX * k] = world.sand?.surface && !ground.isLand(x, z) ? world.sand.surface(x, z) : ground.bed(x, z); sand[i + BX * k] = ground.pathEdge(x, z); }
   const plane = (f) => (x, z) => {
     const u = clamp((x + HALF.x) * B, 0, BX - 1.001), v = clamp((z + HALF.z) * B, 0, BZ - 1.001), i = u | 0, k = v | 0, a = u - i, b = v - k, q = i + BX * k;
     return (f[q] * (1 - a) + f[q + 1] * a) * (1 - b) + (f[q + BX] * (1 - a) + f[q + BX + 1] * a) * b;
   };
   const bedAt = plane(bed), sandAt = plane(sand);
-  const live = (x, z) => (world.sand?.dig && sandAt(x, z) < 0.1 ? ground.bed(x, z) : bedAt(x, z)); // the sand moves once it can be dug
+  const live = (x, z) => (world.sand?.surface && sandAt(x, z) < 0.3 ? world.sand.surface(x, z) : bedAt(x, z)); // the sand moves once it can be dug
   const bedTop = (x, z) => live(x, z) + clamp(0.006 + sandAt(x, z) * 0.2, 0.006, 0.03); // on top of the grains
 
   // Real hardscape surface, sampled; it corrects the coarse solid model wherever the sculpted meshes differ from it.
@@ -155,13 +155,13 @@ export function createNav(world) {
 
   // Walkers live on top of the carpet and the moss, not among their stems.
   if (world.canopy) for (const n of good) {
-    if (!n.wet || n.kind === 'glass' || n.kind === 'land') continue; const c = world.canopy(n.x, n.z, n.y);
+    if (!n.wet || n.kind === 'glass' || n.kind === 'land') continue; const c = world.canopy(n.x, n.z, n.y); if (n.kind === 'bed' && c !== null && c - n.y > 0.34) { n.deep = true; continue; } // tall grass closes over a shrimp
     if (c !== null && c > n.y - 0.05 && c - n.y < (n.kind === 'bed' ? 1.4 : 0.5) && n.ny > 0.3) {
       const e = 0.14, h = (x, z) => { const v = world.canopy(x, z, c); return v === null || Math.abs(v - c) > 0.3 ? c : v; }, gx = (h(n.x - e, n.z) - h(n.x + e, n.z)) / (2 * e), gz = (h(n.x, n.z - e) - h(n.x, n.z + e)) / (2 * e), l = Math.hypot(gx, 1, gz);
       n.y = Math.max(n.y, c); n.nx = gx / l; n.ny = 1 / l; n.nz = gz / l; n.top = true; n.sand = false; n.flat = Math.max(n.flat, 0.8);
     } else if (leaf(n.x + n.nx * 0.12, n.y + n.ny * 0.12, n.z + n.nz * 0.12) > 0.7) n.deep = true;
   }
-  const swimmable = way.map((d, q) => (d >= 0 && leaf((q % NX) * C - HALF.x, (((q / NX) | 0) % NY) * C, ((q / NX / NY) | 0) * C - HALF.z) < 1 ? 1 : 0));
+  const swimmable = way.map((d, q) => (d >= 0 && leaf((q % NX) * C - HALF.x, (((q / NX) | 0) % NY) * C, ((q / NX / NY) | 0) * C - HALF.z) < 0.42 ? 1 : 0));
 
   const nav = {
     /** Steps through open water to a place from every cell, for along(). */
@@ -173,7 +173,7 @@ export function createNav(world) {
     /** Direction towards p: straight if the water ahead is free, else round what stands in the way. */
     along(far, x, y, z, p, out) {
       let dx = p[0] - x, dy = p[1] - y, dz = p[2] - z, l = Math.hypot(dx, dy, dz) || 1, free = true;
-      for (let s = 0.6; s < Math.min(l, 2.6) && free; s += 0.5) free = nav.clear(x + (dx / l) * s, y + (dy / l) * s, z + (dz / l) * s) > 0.3 && leaf(x + (dx / l) * s, y + (dy / l) * s, z + (dz / l) * s) < 0.7;
+      for (let s = 0.6; s < Math.min(l, 2.6) && free; s += 0.5) free = nav.clear(x + (dx / l) * s, y + (dy / l) * s, z + (dz / l) * s) > 0.3 && leaf(x + (dx / l) * s, y + (dy / l) * s, z + (dz / l) * s) < 0.25;
       if (!free) {
         let q = cellOf(x, y, z); if (far[q] === 65535) return false;
         for (let s = 0; s < 6; s++) { let b = q; for (let k = -1; k < 2; k++) for (let j = -1; j < 2; j++) for (let i = -1; i < 2; i++) { const n = q + i + NX * (j + NY * k); if (n >= 0 && n < far.length && far[n] < far[b]) b = n; } if (b === q) break; q = b; }
@@ -184,7 +184,7 @@ export function createNav(world) {
     /** Places to go, spread over all the open water: one or two in every block of about 2.4 x 1.9 x 3. */
     stations(rand) {
       const all = [];
-      for (let i = 0; i < 10; i++) for (let j = 0; j < 3; j++) for (let k = 0; k < 3; k++) { let b = null, bs = 0.4; for (let t = 0; t < 50; t++) { const p = [-HALF.x + (i + rand()) * 2.4, 0.6 + (j + rand()) * 1.75, -HALF.z + (k + rand()) * 3]; if (!nav.reachable(...p) || !swimmable[cellOf(...p)] || leaf(...p) > 0.5) continue; const v = Math.min(0.9, nav.clear(...p)) + rand() * 0.2; if (v > bs) { bs = v; b = p; } } if (b) all.push({ p: b, t: {} }); }
+      for (let i = 0; i < 10; i++) for (let j = 0; j < 3; j++) for (let k = 0; k < 3; k++) { let b = null, bs = 0.4; for (let t = 0; t < 50; t++) { const p = [-HALF.x + (i + rand()) * 2.4, 0.6 + (j + rand()) * 1.75, -HALF.z + (k + rand()) * 3]; if (!nav.reachable(...p) || !swimmable[cellOf(...p)] || leaf(...p) > 0.2) continue; const v = Math.min(0.9, nav.clear(...p)) + rand() * 0.2; if (v > bs) { bs = v; b = p; } } if (b) all.push({ p: b, t: {} }); }
       return all;
     },
     surface, bedTop,

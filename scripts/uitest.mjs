@@ -49,7 +49,7 @@ await nudge(p); await p.locator('#sound').click(); await p.waitForTimeout(5000);
 await nudge(p); await p.locator('#more').click(); await p.waitForTimeout(1500);
 const pic = await p.locator('#view').boundingBox(), foot = await p.locator('#row').boundingBox();
 ok('the picture draws back and nothing covers it', pic.width < 1500 && foot.y >= pic.y + pic.height && (await p.locator('#views').boundingBox()).x >= pic.x + pic.width, JSON.stringify(pic));
-ok('every control is on the screen and has a name', await p.evaluate(() => [...document.querySelectorAll('#quiet button:not([hidden]),#panel button:not([hidden]),#panel input,#day')].every((e) => { const r = e.getBoundingClientRect(); return !r.width || (r.left >= 0 && r.top >= 0 && r.right <= innerWidth && r.bottom <= innerHeight && !!e.getAttribute('aria-label')); })));
+ok('every control is on the screen and has a name', await p.evaluate(() => [...document.querySelectorAll('#quiet button:not([hidden]),#panel button:not([hidden]),#panel input,#day')].every((e) => { const r = e.getBoundingClientRect(); return !r.width || (r.left >= 0 && r.top >= 0 && r.right <= innerWidth && r.bottom <= innerHeight && !!(e.getAttribute('aria-label') || e.textContent.trim())); })));
 await p.screenshot({ path: 'shots/ui/open.png' });
 let last = (await cam(p)).p;
 for (const v of ['Under water', 'Half and half', 'Above', 'Whole tank']) { await p.getByRole('button', { name: v, exact: true }).click(); await p.waitForTimeout(2200); const c = await cam(p); ok(`goes to: ${v}`, Math.hypot(...c.p.map((x, i) => x - last[i])) > 2, JSON.stringify(c)); last = c.p; }
@@ -84,6 +84,7 @@ await p.waitForTimeout(7500); await nudge(p); await p.waitForTimeout(1200);
 ok('hidden stays hidden when the mouse moves', !await seen(p, '#quiet') && !await seen(p, '#caption'));
 await p.keyboard.press('h'); await p.waitForTimeout(1200); ok('H brings it back', await seen(p, '#quiet'));
 await p.waitForTimeout(4200); ok('and it leaves again at rest', await has(p, 'idle'));
+await nudge(p); await p.locator('#more').click(); await p.waitForTimeout(1500); await p.locator('#warmth').focus(); await p.keyboard.press('End'); // the reset above cleared every choice
 await p.close();
 p = await visit(desk); await cleared(p); ok('choices survive a visit', (await p.evaluate(() => __dio.lights.warmth)) === (await stored(p)).warmth && (await stored(p)).warmth > 0); await p.close(); await desk.close();
 

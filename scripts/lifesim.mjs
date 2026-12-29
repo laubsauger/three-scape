@@ -13,12 +13,15 @@ const cells = await p.evaluate(async () => {
   const n = window.__dio.world.life.M.nav, ok = []; for (let c = 0; c < 144; c++) { let k = 0; for (let q = 0; q < 343; q++) { const x = -12 + ((c % 12) + ((q % 7) + 0.5) / 7) * 2, y = ((((c / 12) | 0) % 4) + ((((q / 7) | 0) % 7) + 0.5) / 7) * 1.65, z = -4.5 + (((c / 48) | 0) + (((q / 49) | 0) + 0.5) / 7) * 3; if (n.clear(x, y, z) > 0.3 && n.reachable(x, y, z)) k++; } ok.push(k > 49 ? 1 : 0); }
   return ok;
 });
-const map = {}, smooth = {}, apart = [0, 0, 0], cut = {}, sit = {};
+const map = {}, smooth = {}, apart = [0, 0, 0], cut = {}, sit = {}, more = {}, huddles = [];
 const total = { bad: {}, states: {}, stuck: {}, events: {}, plants: {}, floor: [], ms: 0, steps: 0, max: 0, spacing: [] }; const H = Number(args.hours || 4), T0 = Number(args.start ?? 5);
 // The clock runs fast so a few simulated hours cover the whole day; bodies still move in real seconds.
+const cdp = args.profile ? await p.context().newCDPSession(p) : null; if (cdp) { await cdp.send('Profiler.enable'); await cdp.send('Profiler.start'); }
+const began = Date.now(); process.on('exit', () => console.log(`took ${((Date.now() - began) / 1000).toFixed(0)} s`));
 for (let c = 0, N = H * 6; c < N; c++) {
+  if (Date.now() - began > 240000) { console.log(`STOPPED after ${c} of ${N} parts: too slow`); break; }
   const r = await p.evaluate(([c, N, T0]) => {
-    const L = window.__dio.world.life, M = L.M, nav = M.nav, dt = 1 / 30, o = { bad: {}, states: {}, stuck: {}, events: {}, plants: {}, floor: {}, map: {}, smooth: {}, apart: [0, 0, 0], cut: {}, sit: {}, ms: 0, steps: 0, max: 0 }; const add = (k, a, e = '') => { const key = `${k}:${a.species}`; o.bad[key] = o.bad[key] || { n: 0, eg: `${a.name} ${a.state} [${[a.x, a.y, a.z].map((v) => +v.toFixed(2))}] ${e}` }; o.bad[key].n++; };
+    const L = window.__dio.world.life, M = L.M, nav = M.nav, dt = 1 / 30, o = { bad: {}, states: {}, stuck: {}, events: {}, plants: {}, floor: {}, map: {}, smooth: {}, apart: [0, 0, 0], cut: {}, sit: {}, more: {}, huddle: [], ms: 0, steps: 0, max: 0 }; const spread = (h) => { const l = h.fish, m = [0, 0, 0]; for (const a of l) { m[0] += a.x / l.length; m[1] += a.y / l.length; m[2] += a.z / l.length; } const d = l.map((a) => Math.hypot(a.x - m[0], a.y - m[1], a.z - m[2])).sort((p, q) => p - q); return d[(d.length * 0.75) | 0]; }; let watch = null; const add = (k, a, e = '') => { const key = `${k}:${a.species}`; o.bad[key] = o.bad[key] || { n: 0, eg: `${a.name} ${a.state} [${[a.x, a.y, a.z].map((v) => +v.toFixed(2))}] ${e}` }; o.bad[key].n++; };
     L.sim.mute = true; L.sim.onEvent = (t) => { o.events[t] = (o.events[t] || 0) + 1; };
     const move = L.agents.map((a) => ({ x: a.x, y: a.y, z: a.z, far: 0 }));
     for (let s = 0; s < 18000; s++) {
@@ -30,7 +33,11 @@ for (let c = 0, N = H * 6; c < N; c++) {
         const q = (o.smooth[a.species] ||= { n: 0, jerk: 0, big: 0, even: 0, still: 0 }), v = [a.yr, a.speed]; if (a.seenAt === s - 1) { const j = Math.abs(v[0] - a.seenV[0]) / dt, u = Math.abs(v[1] - a.seenV[1]); q.n++; q.jerk += j; if (j > 25) q.big++; if (u < 0.002 && a.speed > 0.3) q.even++; if (Math.abs(a.yr) > 0.3 && j < 0.1) q.still++; } a.seenAt = s; a.seenV = v;
       }
       if (s % 10 === 0) { o.cut.n = (o.cut.n || 0) + 1; for (const [a, b, d] of window.__bodies.overlaps(M)) { for (const f of [a, b]) o.cut[f.species] = (o.cut[f.species] || 0) + 1; if (d > 0.03) o.cut.deep = (o.cut.deep || 0) + 1; const k = `${[a.species, b.species].sort().join('+')} ${a.state}/${b.state}`; o.cut[k] = (o.cut[k] || 0) + 1; } }
+      if (s === 13990 && c % 2) { const h = M.shoals.filter((q) => q.species === 'cardinal' && q.mode !== 'flee' && q.mode !== 'huddle').sort((p, q) => q.size - p.size)[0]; if (h) { watch = { h, fish: M.by.cardinal.filter((a) => a.shoal === h) }; watch.rest = spread(watch); watch.most = 0; watch.least = 99; } }
+      if (s === 14000 && watch) { const a = watch.fish[0]; L.startle({ x: watch.h.x - 0.5, y: watch.h.y, z: watch.h.z }, 1); }
+      if (watch && s > 14000 && s < 14450 && s % 5 === 0) { const v = spread(watch); watch.most = Math.max(watch.most, v); if (s > 14090) watch.least = Math.min(watch.least, v); } if (watch && s === 14450) { o.huddle.push([watch.fish.length, watch.rest, watch.most, watch.least]); watch = null; }
       if (s % 30) continue;
+      { const q = o.more, put = (k, v) => { const e = (q[k] ||= [0, 0]); e[0]++; e[1] += v ? 1 : 0; }; for (const a of M.by.oto) put('otos on a leaf', a.leafOn); for (const a of M.by.snail) put('snails on a leaf', a.leafOn); if (M.den && M.day > 0.12) { const m = M.den.mouth, i = M.cave; M.by.ram.forEach((a) => { const w = a.female ? 'she' : 'he'; put(`${w} within 1 unit of the cave mouth`, Math.hypot(a.x - m[0], a.y - m[1], a.z - m[2]) < 1); put(`${w} inside`, Math.hypot(a.x - i[0], a.z - i[2]) < 0.4 && Math.abs(a.y - i[1]) < 0.4); }); } }
       for (const a of M.by.amano.concat(M.by.cherry)) { const top = M.world.canopy?.(a.x, a.z), k = a.fly ? 'swimming' : a.leafOn ? 'on a leaf' : a.node?.kind === 'hard' ? 'on wood and stone' : top !== undefined && Number.isFinite(top) && top > nav.bedAt(a.x, a.z) + 0.08 && a.y < top - 0.08 ? 'buried in the carpet' : nav.leaf(a.x, a.y + 0.1, a.z) > 0.6 ? 'among stems' : 'on open ground or carpet'; o.sit[k] = (o.sit[k] || 0) + 1; }
       { const C = M.shoals.filter((q) => q.size > 3), R = C.filter((q) => q.species === 'rummynose'), K = C.filter((q) => q.species === 'cardinal'); for (const r of R) { const d = Math.min(...K.map((k) => Math.hypot(k.x - r.x, k.y - r.y, k.z - r.z))); o.apart[0]++; o.apart[1] += d; if (d < 1.6) o.apart[2]++; } }
       for (const a of L.agents) if (a.species !== 'frog') { const m = (o.map[a.species] ||= new Array(144).fill(0)), i = Math.max(0, Math.min(11, Math.floor((a.x + 12) / 2))), j = Math.max(0, Math.min(3, Math.floor(a.y / 1.65))), k = Math.max(0, Math.min(2, Math.floor((a.z + 4.5) / 3))); m[i + 12 * (j + 4 * k)]++; }
@@ -39,7 +46,7 @@ for (let c = 0, N = H * 6; c < N; c++) {
         if (!a.air && a.species === 'hatchet' && a.y > 6.6 && !(a.y < 6.6)) add('above water', a);
         if (Math.abs(a.x) > 12 || Math.abs(a.z) > 4.5 || a.y < 0 || a.y > (a.species === 'frog' ? 11 : a.species === 'snail' ? 7.2 : typeof a.air === 'object' && a.air ? 8 : 6.62)) add('outside', a);
         if (a.swims && a.species !== 'oto') { const h = nav.hard(a.x, a.y, a.z), k = a.y - nav.live(a.x, a.z); if (h < -0.02) add('in solid', a, h.toFixed(2)); if (k < 0.02) add('under bed', a, k.toFixed(2)); }
-        if (a.swims || a.air) { const p = (o.plants[a.species] ||= [0, 0, 0, 0]), l = nav.leaf(a.x, a.y, a.z); p[0]++; if (l > 0.3) p[1]++; if (l > 0.6) p[2]++; if (l > 1) p[3]++; }
+        if (a.swims || a.air) { const p = (o.plants[`${a.species}${M.day > 0.12 ? ' by day' : ' at night'}`] ||= [0, 0, 0, 0]), l = nav.leaf(a.x, a.y, a.z); p[0]++; if (l > 0.3) p[1]++; if (l > 0.6) p[2]++; if (l > 1) p[3]++; }
         if (a.species === 'cory') o.floor[`${Math.round(a.x / 1.5)},${Math.round(a.z / 1.5)}`] = 1;
         o.states[a.species] ||= {}; o.states[a.species][a.state] = (o.states[a.species][a.state] || 0) + 1;
         const m = move[i]; m.far = Math.max(m.far, Math.hypot(a.x - m.x, a.y - m.y, a.z - m.z));
@@ -49,9 +56,15 @@ for (let c = 0, N = H * 6; c < N; c++) {
     return o;
   }, [c, N, T0]);
   for (const s in r.map) { const q = (map[s] ||= new Array(144).fill(0)); r.map[s].forEach((v, i) => { q[i] += v; }); } for (const s in r.smooth) { const q = (smooth[s] ||= {}); for (const k in r.smooth[s]) q[k] = (q[k] || 0) + r.smooth[s][k]; } r.apart.forEach((v, i) => { apart[i] += v; }); for (const k in r.cut) cut[k] = (cut[k] || 0) + r.cut[k]; for (const k in r.sit) sit[k] = (sit[k] || 0) + r.sit[k];
+  huddles.push(...r.huddle); for (const k in r.more) { const e = (more[k] ||= [0, 0]); e[0] += r.more[k][0]; e[1] += r.more[k][1]; }
   total.floor.push(Object.keys(r.floor).length); for (const s in r.plants) { const q = (total.plants[s] ||= [0, 0, 0, 0]); r.plants[s].forEach((v, i) => { q[i] += v; }); }
   for (const k in r.bad) { const q = (total.bad[k] ||= { n: 0, eg: r.bad[k].eg }); q.n += r.bad[k].n; } for (const s in r.states) for (const k in r.states[s]) { total.states[s] ||= {}; total.states[s][k] = (total.states[s][k] || 0) + r.states[s][k]; }
   for (const k in r.stuck) { const q = (total.stuck[k] ||= [0, r.stuck[k][1]]); q[0] += r.stuck[k][0]; } for (const k in r.events) total.events[k] = (total.events[k] || 0) + r.events[k]; total.ms += r.ms; total.steps += r.steps; total.max = Math.max(total.max, r.max);
+}
+if (cdp) {
+  const { profile } = await cdp.send('Profiler.stop'), self = {}, dt = profile.timeDeltas, at = new Map(profile.nodes.map((n) => [n.id, n])); let all = 0;
+  profile.samples.forEach((id, i) => { const f = at.get(id).callFrame, k = `${f.functionName || '(anonymous)'} ${f.url.split('/').pop().split('?')[0]}:${f.lineNumber + 1}`; self[k] = (self[k] || 0) + dt[i]; all += dt[i]; });
+  console.log('TIME %', Object.entries(self).sort((a, q) => q[1] - a[1]).slice(0, 32).map(([k, v]) => `${k} ${((v / all) * 100).toFixed(1)}`).join(', '));
 }
 await b.close();
 console.log(`simulated ${(total.steps / 30 / 3600).toFixed(1)} h, ${(total.ms / total.steps).toFixed(3)} ms per step (max ${total.max.toFixed(1)})`);
@@ -67,5 +80,7 @@ console.log(`  schools: rummynose to the nearest cardinal shoal ${(apart[1] / ap
 { const n = Object.values(sit).reduce((a, v) => a + v, 0); console.log('  shrimp:', Object.entries(sit).sort((a, q) => q[1] - a[1]).map(([k, v]) => `${k} ${((v / n) * 100).toFixed(0)}%`).join(', ')); }
 { const { n, deep = 0, ...by } = cut, count = { cardinal: 60, rummynose: 24, ram: 2, cory: 8, oto: 6, hatchet: 7 }; console.log('BODIES CUTTING INTO EACH OTHER, per 1000 frames and fish:', Object.keys(count).map((s) => `${s} ${(((by[s] || 0) / n / count[s]) * 1000).toFixed(2)}`).join(', '), `| deeper than 3 mm: ${((deep / n) * 1000).toFixed(1)} pairs per 1000 frames`); console.log('  mostly', Object.entries(by).filter(([k]) => k.includes('+')).sort((a, q) => q[1] - a[1]).slice(0, 8).map(([k, v]) => `${k} ${((v / n) * 1000).toFixed(1)}`).join(', ')); }
 console.log('MOTION by day: mean change of turning rate, % of frames with a jerk, % at dead even speed, % turning at a dead even rate'); for (const s in smooth) { const q = smooth[s]; console.log(' ', s, (q.jerk / q.n).toFixed(2), ((q.big / q.n) * 100).toFixed(2), ((q.even / q.n) * 100).toFixed(1), ((q.still / q.n) * 100).toFixed(1)); }
+console.log('MORE', Object.entries(more).map(([k, [n, v]]) => `${k} ${((v / n) * 100).toFixed(0)}%`).join(', '));
+console.log('STARTLED SHOAL, 75% of its fish within: before, widest, tightest', huddles.map((h) => `${h[0]} fish ${h.slice(1).map((v) => v.toFixed(2)).join(' ')}`).join(' | '));
 console.log('EVENTS'); for (const [k, v] of Object.entries(total.events).sort((a, q) => q[1] - a[1])) console.log(' ', v, k);
 process.exit(Object.keys(total.bad).length || Object.keys(total.stuck).length ? 1 : 0);

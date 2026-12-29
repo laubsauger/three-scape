@@ -3,7 +3,7 @@ import { Mesh, PlaneGeometry, BoxGeometry, NodeMaterial, MeshPhysicalNodeMateria
 import { Fn, vec2, vec3, vec4, float, positionWorld, cameraPosition, normalize, dot, reflect, screenUV, max, abs, length, select, mix, bool, smoothstep, texture } from 'three/tsl';
 import { TANK, HALF, WATER_Y, IOR, LAYER, LAMPS } from '../config.js';
 import { path, vApparent, refractedClip, waterEntry, portLine } from './optics.js';
-import { transmit, inscatter } from './medium.js';
+import { openWater } from './medium.js';
 import { U } from './env.js';
 
 export function createGlass({ env, fresnel, mirrorTex }) {
@@ -57,7 +57,7 @@ export function createGlass({ env, fresnel, mirrorTex }) {
       const F = fresnel(c, float(IOR), float(1));
       const mir = mirrorTex.sample(screenUV).level(0);
       const len = select(through, vApparent.w, dist);
-      const fill = U.fogColor.mul(U.skyColor).mul(0.3);
+      const fill = openWater();
       return vec4(mix(fill, mir.rgb, mir.a).mul(F).mul(0.96), float(1).sub(F));
     })();
     const inner = new Mesh(new PlaneGeometry(q.w, WATER_Y, 24, 12), im);

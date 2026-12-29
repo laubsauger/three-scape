@@ -1,5 +1,5 @@
 // Species generators for the vascular land plants. Each returns one plant (or clump) with its root at the origin, up +y.
-import { Geo, spine, blade, tube, fan, disc, bead, add, norm, cross } from './em_geo.js';
+import { Geo, fine, spine, blade, tube, fan, disc, bead, add, norm, cross } from './em_geo.js';
 
 const G = 2.399963;
 const UP = [0, 1, 0.0013];
@@ -37,7 +37,7 @@ export function maidenhair(r, { fronds = 11, size = 1 } = {}) {
       }
     }
   }
-  return g.finish(0.32, 0.8, 0.45);
+  return fine(g.finish(0.32, 0.8, 0.45));
 }
 
 /** Feather ferns. lobes are cut in the shader; young fronds are rolled croziers. */
@@ -47,7 +47,7 @@ export function fern(r, { fronds = 13, len = 3, pairs = 28, width = 0.42, pinW =
     const in_ = k / fronds, a = sweep ? sweep * (r() - 0.5) : k * G + r() * 0.5;
     const L = len * (0.62 + r() * 0.42) * (0.75 + 0.25 * Math.sin(in_ * 3.1)), n = pairs + 5, brown = k >= fronds - dead;
     const sp = spine([Math.cos(a) * 0.06, 0, Math.sin(a) * 0.06], out(a, rise * (1.35 - in_ * 1.0) + r() * 0.2), UP, L, n, { droop: droop * (0.8 + r() * 0.5) * (brown ? 1.25 : 1), side: (r() - 0.5) * (0.5 + soft), wob: soft * 0.05, r });
-    tube(g, sp, 0.017 * Math.sqrt(len / 3) + 0.003, 0.003, { sides: 4, step: 2, rnd: r() });
+    tube(g, sp, 0.017 * Math.sqrt(len / 3) + 0.003, 0.003, { step: 2, rnd: r() });
     const age = brown ? -0.15 : in_ < 0.2 ? 0.75 : 0.34 + r() * 0.3, tw = (r() - 0.5) * 0.4, ao = 0.75 + 0.25 * r();
     for (let j = 4; j <= n; j++) {
       const q = sp[j], t = (j - 4) / (n - 4), W = width * Math.min(1, 0.5 + t * 2.6) * (1 - t ** (1.9 - soft * 0.6)) ** (0.9 + soft * 0.35) + 0.025, wild = 1 - soft * 0.22 * r();
@@ -73,7 +73,7 @@ export function fern(r, { fronds = 13, len = 3, pairs = 28, width = 0.42, pinW =
     tube(g, pts, 0.012 * Math.sqrt(len / 3), 0.007 * Math.sqrt(len / 3), { sides: 5, part: 2, rnd: r() });
     for (let i = 2; i < 16; i++) for (const q of [-1, 1]) fan(g, pts[i].p, add([s[0] * q, s[1] * q, s[2] * q], pts[i].u, 0.6), pts[i].u, 0.028 * Math.sqrt(len / 3), { n: 2, half: 0.8, age: 1, part: 2 });
   }
-  return g.finish(0.055, len * 0.3, 0.22);
+  return fine(g.finish(0.055, len * 0.3, 0.22));
 }
 
 /** Aroids, begonias and their like: rosette of stalked leaves from a short stem. */
@@ -120,7 +120,7 @@ export function pennywort(r, { h = 0.6, R = 0.17 } = {}) {
   tube(g, sp, 0.0085, 0.006, { sides: 4, rnd: r() });
   const e = sp[6];
   const up = norm(add([0, 1, 0], out(a + r(), 0), 0.15 + r() * 0.4)), cup = 0.2 + r() * 0.15;
-  disc(g, add(e.p, up, cup * R * 0.3 + 0.008), up, R, { n: 20, cup, wave: 0.045, age: 0.4 + r() * 0.3, rnd: r() });
+  disc(g, add(e.p, up, cup * R * 0.3 + 0.008), up, R, { n: 16, cup, wave: 0.045, age: 0.4 + r() * 0.3, rnd: r() });
   return broad(g.finish(0.3, h * 0.6, 0.3));
 }
 
@@ -129,7 +129,7 @@ export function figLeaf(r) {
   const g = new Geo(), st = spine([0, 0, 0], [0, 0.55, 1], [0, 1, 0], 0.035, 2, { droop: 0.4 });
   tube(g, st, 0.0045, 0.0035, { rnd: r(), far: false });
   blade(g, spine(st[2].p, [0, 0.28, 1], [0, 1, 0], 0.19, 5, { droop: 0.5 + r() * 0.4, side: (r() - 0.5) * 0.4 }), { w: 0.07, prof: 'heart', nx: 2, fold: 0.3, dish: -0.12, ruf: 0.12, rufN: 2, asym: 0.82, rnd: r(), age: 0.5 });
-  return g.finish(0.15);
+  return fine(g.finish(0.15));
 }
 
 /** Heart-leaf climber: one hanging leaf on a bent stalk, lying along +z. */
@@ -244,5 +244,5 @@ export function beardLichen(r, { threads = 11 } = {}) {
       blade(g, spine(f.p, norm([Math.cos(b), -0.8, Math.sin(b)]), f.u, 0.025 + r() * 0.045, 2, { curl: (r() - 0.5) * 2 }), { w: 0.006, prof: 'grass', nx: 1, age: 0.4 + r() * 0.4, rnd: r(), ao: 0.8 });
     }
   }
-  return g.finish(0.3);
+  return fine(g.finish(0.3));
 }

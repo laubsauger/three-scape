@@ -8,7 +8,7 @@ export function bake(renderer, size, node, { half = false, name = 'baked' } = {}
     minFilter: LinearMipmapLinearFilter, magFilter: LinearFilter, wrapS: RepeatWrapping, wrapT: RepeatWrapping,
   });
   rt.texture.name = name;
-  rt.texture.anisotropy = 8;
+  rt.texture.anisotropy = 16;
   const m = new NodeMaterial();
   m.blending = NoBlending;
   m.depthTest = m.depthWrite = false;

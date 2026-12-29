@@ -164,7 +164,7 @@ const checks = (p, nu, nv, len, width, keep) => {
 
 const FURROW = 0.075; // depth of the bark tile, world units
 
-function woodMaterial(renderer) {
+function woodMaterial(renderer, feet) {
   // u runs across the grain, v along it: 9.5 by 21 cm. Long furrows that braid and part, plates between them split across,
   // fibre on the plates, drying checks, and lichen discs for the dry side.
   const bark = bakeSurface(renderer, [1024, 2048], Fn(() => {
@@ -235,6 +235,7 @@ function woodMaterial(renderer) {
   // Dry: moss stain on top faces, crusty lichen discs.
   c = mix(c, mix(color(0x262b13), color(0x565d2b), smoothstep(0.35, 0.85, fuzz.x)), moss.mul(dry).mul(0.6));
   c = mix(c, mix(color(0x565f4d), color(0x7f8973), smoothstep(0.45, 0.95, lichen)).mul(fuzz.x.mul(0.5).add(0.62)), smoothstep(0.1, 0.5, lichen).mul(0.7));
+  const foot = feet(c, pw, iso, h, blot2.x, fuzz.x, up, float(1)).toVar(); c = foot.xyz;
   // Splash line.
   const rim = y.add(rag.mul(0.6));
   c = mix(c, c.mul(0.22).add(vec3(0.004, 0.0035, 0.002)), smoothstep(-0.16, 0.03, rim).mul(smoothstep(0.62, 0.22, rim)).mul(0.9));
@@ -245,7 +246,7 @@ function woodMaterial(renderer) {
   const soak = film.mul(smoothstep(0.34, 0.56, smoothstep(0.8, 0.05, y).add(blot2.x.sub(0.5).mul(0.7)).add(s1.x.sub(0.5).mul(0.35)))).mul(cover.oneMinus()).mul(crack.oneMinus()).toVar();
   const m = tankMaterial({
     name: 'wood', solid: true, position: positionLocal.add(normalLocal.mul(halfPixel.mul(1.1))), color: c.max(0.003), normal, ao,
-    roughness: mix(float(0.9).sub(fibre.mul(0.24)), 0.42, soak), specular: mix(mix(float(0.3), 0.45, dry), 0.8, soak),
+    roughness: mix(mix(float(0.9).sub(fibre.mul(0.24)), 0.42, soak), 0.92, foot.w), specular: mix(mix(float(0.3), 0.45, dry), 0.8, soak),
     clearcoat: soak.mul(smoothstep(0.3, 0.55, h)), clearcoatRoughness: float(0.14).add(h.oneMinus().mul(0.2)),
   });
   m.clearcoatNormalNode = normalize(cameraViewMatrix.transformDirection(normalize(mix(N, normal, 0.5))));
@@ -357,5 +358,5 @@ export function buildWood(world) {
     });
   }
   // One merged surface: one or two draws per optical path.
-  placeSplit(world, mergeParts(parts), woodMaterial(world.renderer), 'wood');
+  placeSplit(world, mergeParts(parts), woodMaterial(world.renderer, world.feet), 'wood');
 }

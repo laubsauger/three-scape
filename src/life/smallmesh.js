@@ -14,117 +14,170 @@ const place = (st, p, n) => { const a = st(0), q = st(1).toVar(); return { p: a.
 const facing = () => { const N = normalize(normalWorldGeometry), s = select(dot(N, cameraPosition.sub(positionWorld)).greaterThanEqual(0), 1, -1); return { N, s }; };
 
 // ================= shrimp =================
-export const SHRIMP_RIDE = 0.165;
-const SH = { body: 0, leg: 1, claw: 2, swim: 3, ant: 4, eye: 5, fan: 6, gut: 7, eggs: 8 };
-const sR = curve([0, 0.03, 0.08, 0.16, 0.26, 0.36, 0.42, 0.55, 0.7, 0.84, 0.94, 1], [0.006, 0.026, 0.044, 0.062, 0.073, 0.074, 0.07, 0.068, 0.058, 0.045, 0.03, 0.016]);
-const X0 = 0.4, seg = (s) => { const f = (s - 0.4) / 0.092; return s > 0.4 && s < 0.95 ? f - Math.floor(f) : 0; };
+// Length 1, head towards +x. Built stretched out; the pose bends it at the seven joints of the abdomen, so every plate stays stiff and slides over the next.
+// aux: part, index or station, along or around, side (body: 0..1 along its own plate). base: hinge of a limb, w = how many joints lie in front of it.
+export const SHRIMP_RIDE = 0.18; // the body axis above the ground, the length of a standing leg
+const SH = { body: 0, leg: 1, claw: 2, swim: 3, ant: 4, eye: 5, fan: 6, gut: 7, eggs: 8, core: 9 };
+const X0 = 0.4; // station 0 lies here
+const JX = [0.03, -0.035, -0.12, -0.205, -0.285, -0.355, -0.475], JY = -0.005;
+const REST = [-0.2, -0.06, 0.3, 0.29, 0.16, -0.04, -0.24]; // up to the hump at the third segment, then down, and the fan level again
+const CURL = [0.15, 0.35, 0.7, 0.75, 0.6, 0.35, 0.3]; // the tail flip
+const jointOf = (x) => JX.filter((j) => x < j).length;
+const PLATES = [ // the six segments: from, to, height of the back at both ends, half width at both ends, depth of the side flap
+  [0.055, -0.045, 0.066, 0.07, 0.048, 0.05, 0.048], [-0.012, -0.132, 0.071, 0.073, 0.054, 0.054, 0.07], [-0.105, -0.218, 0.07, 0.067, 0.05, 0.047, 0.056],
+  [-0.196, -0.297, 0.063, 0.057, 0.045, 0.041, 0.047], [-0.275, -0.365, 0.054, 0.048, 0.039, 0.034, 0.037], [-0.345, -0.487, 0.046, 0.034, 0.033, 0.024, 0.02],
+].map(([a, b, ...r]) => [a, b, ...r.map((x) => x * 1.17)]);
+const mixn = (a, b, t) => a + (b - a) * t;
+/** A surface patch with normals from its own slope, pointing away from the body axis. */
+const patch = (g, nu, nv, f, extra) => g.grid(nu, nv, (u, v) => {
+  const e = 0.004, p = f(u, v), T = sub(f(Math.min(1, u + e), v), f(Math.max(0, u - e), v)), B = sub(f(u, Math.min(1, v + e)), f(u, Math.max(0, v - e)));
+  let n = norm(cr(B, T)); if (n[1] * (p[1] + 0.02) + n[2] * p[2] < 0) n = n.map((x) => -x);
+  return { position: p, normal: n, ...extra(u, v, p) };
+});
 export function shrimpShell() {
   const g = new Geo(SPEC);
-  const limb = (part, idx, side, base, pts, radii, sides) => g.tube(pts, radii, sides, (v) => ({ aux: [part, idx, v, side], base: [...base, 0] }));
-  for (const side of [1, -1]) {
-    for (let i = 0; i < 3; i++) { const s = 0.21 + i * 0.062, b = [X0 - s, -sR(s) * 0.8, side * 0.032], k = 0.03 - i * 0.045; limb(SH.leg, i, side, b, [[0, 0, 0], [k * 0.3, -0.016, side * 0.045], [k * 0.9, 0.004, side * 0.085], [k * 1.8, -0.045, side * 0.112], [k * 2.4, -0.1, side * 0.118]], [0.011, 0.0105, 0.009, 0.006, 0.003], 5); }
-    for (let i = 0; i < 2; i++) { const s = 0.11 + i * 0.05, b = [X0 - s, -sR(s) * 0.85, side * 0.022]; limb(SH.claw, i, side, b, [[0, 0, 0], [0.028, -0.035, side * 0.022], [0.065, -0.03, side * 0.03], [0.09, -0.042, side * 0.022], [0.112, -0.05, side * 0.014]], [0.0075, 0.007, 0.006, 0.0085, 0.002], 5); }
-    for (let i = 0; i < 5; i++) { const s = 0.46 + i * 0.09, b = [X0 - s, -sR(s) * 0.92, side * 0.024]; limb(SH.swim, i, side, b, [[0, 0, 0], [-0.004, -0.028, side * 0.01], [-0.016, -0.056, side * 0.014], [-0.032, -0.078, side * 0.012], [-0.044, -0.092, side * 0.009]], [0.006, 0.011, 0.013, 0.009, 0.002], 6); }
-    const long = [], r1 = []; for (let i = 0; i <= 22; i++) { const v = i / 22; long.push([0.2 * Math.sin(v * 2.4) + 0.06 * v - 0.95 * v * v, 0.06 * v + 0.17 * Math.sin(v * 2.6) - 0.09 * v * v, side * (0.02 + 0.5 * v - 0.1 * v * v)]); r1.push(0.0048 * (1 - 0.72 * v)); }
-    limb(SH.ant, 0, side, [X0 - 0.035, 0.004, side * 0.016], long, r1, 4);
-    for (const [k, len] of [[1, 0.42], [2, 0.32]]) { const p = [], r2 = []; for (let i = 0; i <= 10; i++) { const v = i / 10; p.push([len * v, 0.09 * k * v * v + 0.02 * v, side * (0.06 * k * v)]); r2.push(0.0042 * (1 - 0.7 * v)); } limb(SH.ant, k, side, [X0 - 0.03, 0.01, side * 0.01], p, r2, 4); }
+  const limb = (part, idx, side, base, pts, radii, sides, flat = 1) => g.tube(pts, radii, sides, (v) => ({ aux: [part, idx, v, side], base: [...base, part === SH.swim ? idx + 1 : 0] }), flat);
+  // Drawn from the inside out, so each clear layer blends over the one below: flesh, paddles, plates from the tail forward, legs.
+  const cT = curve([-0.48, -0.36, -0.2, -0.05, 0.1, 0.24, 0.32, 0.352], [0.018, 0.034, 0.05, 0.056, 0.053, 0.048, 0.034, 0.002]), cB = curve([-0.48, -0.36, -0.2, -0.05, 0.1, 0.24, 0.32, 0.352], [0.014, 0.024, 0.036, 0.042, 0.05, 0.046, 0.03, 0.002]);
+  patch(g, 34, 14, (u, v) => { const x = mixn(-0.48, 0.352, 1 - (1 - u) ** 1.25), a = v * Math.PI * 2, c = Math.cos(a); return [x, (c > 0 ? cT(x) : cB(x)) * c * 1.17, Math.sin(a) * cT(x) * 0.8]; }, (u, v, p) => ({ aux: [SH.core, X0 - p[0], v, 0], base: [0, 0, 0, jointOf(p[0])] }));
+  for (let i = 0; i < 5; i++) for (const side of [1, -1]) { // a short stem and a leaf-shaped paddle
+    const [a, b, , , w] = PLATES[i], k = 1 - i * 0.09; limb(SH.swim, i, side, [(a + b) / 2 - 0.005, -0.034 + i * 0.003, side * w * 0.5], [[0, 0, 0], [0.004, -0.02 * k, side * 0.006], [0, -0.034 * k, side * 0.009], [-0.012, -0.056 * k, side * 0.01], [-0.026, -0.078 * k, side * 0.009], [-0.036, -0.09 * k, side * 0.008]], [0.006, 0.0065, 0.009, 0.0135, 0.0105, 0.002], 6, 0.35);
   }
-  // Tail fan: telson and two pairs of uropods, thin blades.
-  for (const [k, spread] of [[0, 0], [1, 0.38], [1, -0.38], [2, 0.78], [2, -0.78]]) g.grid(5, 7, (u, v) => { const w = (u - 0.5) * 2, len = 0.13 - k * 0.012, wd = (k ? 0.03 : 0.018) * Math.sin(Math.PI * Math.min(1, 0.16 + v * 0.86)) ** 0.7, x = -len * v, z = wd * w; const c = Math.cos(spread), q = Math.sin(spread); return { position: [x * c - z * q * 0.0, -0.014 * w * w, x * -q + z * c], normal: [0, 1, 0], aux: [SH.fan, k, v, Math.sign(spread)], base: [X0 - 0.955, 0, 0, w] }; });
-  // Rostrum, then the armoured body last so it blends over the far limbs.
-  g.tube([[0.33, 0.058, 0], [0.39, 0.05, 0], [0.46, 0.047, 0], [0.53, 0.054, 0], [0.575, 0.066, 0]], [0.012, 0.013, 0.009, 0.005, 0.0008], 6, (v) => ({ aux: [SH.body, 0.02, 0.4, 0] }), 0.5);
-  const f = (s, a) => { const k = seg(s), r = sR(s) * (1 + 0.15 * k ** 2.2 - 0.05 * (1 - k) ** 8 * (s > 0.41 && s < 0.95 ? 1 : 0)), c = Math.cos(a), q = Math.sin(a), low = c < 0 ? 1 + (0.18 + 0.16 * Math.sin(Math.PI * k)) * sstep(0.4, 0.5, s) * (1 - sstep(0.8, 0.95, s)) : 1; return [X0 - s, r * 1.1 * c * low, r * 0.84 * q]; };
-  g.grid(66, 22, (t, u) => { const s = Math.max(0.001, t), a = u * Math.PI * 2, T = sub(f(Math.max(0.0005, s - 0.004), a), f(Math.min(1, s + 0.004), a)), B = sub(f(s, a + 0.03), f(s, a - 0.03)); return { position: f(s, a), normal: norm(cr(B, T)), aux: [SH.body, s, u, 0], base: [0, 0, 0, seg(s)] }; });
-  fixNormals(g); return g.build();
+  for (const i of [5, 4, 3, 2, 0, 1]) { // the second flap lies over its neighbours on both sides, as in every shrimp of this family
+    const [a, b, t0, t1, w0, w1, P] = PLATES[i], over = i === 1 ? 1.022 : 1;
+    patch(g, 7, 22, (v, u) => {
+      const w = u * 2 - 1, m = Math.abs(w), lip = (0.968 + 0.03 * sstep(0, 0.4, v) + 0.016 * Math.sin(Math.PI * v) - 0.006 * sstep(0.9, 1, v)) * over, T = mixn(t0, t1, v) * lip, W = mixn(w0, w1, v) * lip;
+      const ph = Math.min(1, m / 0.6) * Math.PI / 2, t = Math.max(0, (m - 0.6) / 0.4), hang = P * (0.5 + 0.5 * Math.max(0, Math.sin(Math.PI * Math.min(1, 0.08 + v * 0.86))) ** 0.6);
+      return [mixn(a, b, v) + (i === 1 ? 0.014 * (0.5 - v) * -2 * t : 0), Math.cos(ph) * T - t * hang, Math.sign(w) * W * (Math.sin(ph) - 0.1 * t - 0.12 * t * t)];
+    }, (v, u, p) => ({ aux: [SH.body, X0 - p[0], u, v], base: [0, 0, 0, i + 1] }));
+  }
+  // Tail fan: the pointed middle blade and two pairs of oval ones.
+  for (const [k, spread] of [[2, 0.62], [2, -0.62], [1, 0.3], [1, -0.3], [0, 0]]) g.grid(6, 8, (u, v) => {
+    const w = (u - 0.5) * 2, len = k ? 0.155 - k * 0.008 : 0.12, wd = (k ? 0.036 : 0.017) * (k ? Math.sin(Math.PI * Math.min(0.97, 0.14 + v * 0.83)) ** 0.6 : 1 - 0.6 * v), x = -len * v, z = wd * w, c = Math.cos(spread), q = Math.sin(spread);
+    return { position: [x * c - z * q * 0.3, 0.01 - 0.004 * k - 0.012 * w * w - 0.01 * v * v, x * -q + z * c], normal: norm([0, 1, w * 0.5]), aux: [SH.fan, k + u * 0.9, v, Math.sign(spread)], base: [JX[6] - 0.004, 0, 0, 7] };
+  });
+  // Head shield with a slanting rear edge, the saw on the brow, and the two scales that shade the feelers.
+  const hT = curve([0.0, 0.08, 0.16, 0.25, 0.32, 0.362], [0.0815, 0.083, 0.079, 0.068, 0.051, 0.036]), hB = curve([0.0, 0.1, 0.2, 0.3, 0.362], [0.058, 0.07, 0.07, 0.054, 0.03]), hW = curve([0.0, 0.1, 0.2, 0.3, 0.362], [0.06, 0.063, 0.06, 0.047, 0.031]);
+  patch(g, 20, 26, (v, u) => {
+    const w = u * 2 - 1, ph = w * 2.55, m = Math.abs(w), x = mixn(0.362 - 0.045 * m ** 3 - 0.016 * Math.exp(-(((m - 0.34) / 0.1) ** 2)), 0.005 + 0.05 * m * m, v), c = Math.cos(ph), lip = 1 + 0.02 * sstep(0.85, 1, v);
+    return [x, (c > 0 ? hT(x) : hB(x)) * c * lip, Math.sin(ph) * hW(x) * lip];
+  }, (v, u, p) => ({ aux: [SH.body, X0 - p[0], u, v * 0.93], base: [0, 0, 0, 0] }));
+  g.tube([[0.27, 0.058, 0], [0.33, 0.049, 0], [0.38, 0.043, 0], [0.43, 0.044, 0], [0.475, 0.05, 0]], [0.008, 0.011, 0.0095, 0.006, 0.0008], 6, () => ({ aux: [SH.body, 0.03, 0.5, 0.2], base: [0, 0, 0, 0] }), 0.35);
+  for (const side of [1, -1]) {
+    g.tube([[0.335, -0.004, side * 0.024], [0.37, -0.004, side * 0.032], [0.405, -0.002, side * 0.034], [0.44, 0.002, side * 0.03]], [0.007, 0.0135, 0.0125, 0.002], 6, () => ({ aux: [SH.body, 0.03, 0.4, 0.2], base: [0, 0, 0, 0] }), 0.35);
+    // Three pairs of walking legs: out to a raised knee, then down to a fine claw.
+    for (let i = 0; i < 3; i++) {
+      const x = 0.185 - i * 0.05, k = [0.075, 0.02, -0.055][i], y = -0.05, end = -SHRIMP_RIDE - y;
+      limb(SH.leg, i, side, [x, y, side * 0.026], [[0, 0, 0], [k * 0.3, -0.014, side * 0.03], [k * 0.72, -0.012, side * 0.068], [k * 0.86, -0.024, side * 0.084], [k * 1.08, end * 0.62, side * 0.108], [k * 1.2, end * 0.93, side * 0.117], [k * 1.2 + 0.007, end, side * 0.117]], [0.0095, 0.0085, 0.0072, 0.0074, 0.005, 0.0036, 0.0012], 6);
+    }
+    // Two pairs of small picking arms, each with a pincer of two fingers.
+    for (let i = 0; i < 2; i++) {
+      const b = [0.262 - i * 0.034, -0.046, side * 0.02], q = i ? 1.12 : 1, t = [0.088 * q, -0.058 * q, side * 0.014];
+      limb(SH.claw, i, side, b, [[0, 0, 0], [0.024, -0.03 * q, side * 0.02], [0.05, -0.04 * q, side * 0.026], [0.07 * q, -0.048 * q, side * 0.02], t], [0.0075, 0.0068, 0.0055, 0.0085, 0.006], 6);
+      for (const f of [1, -1]) limb(SH.claw, i, side, b, [t, [t[0] + 0.016, t[1] - 0.004 + f * 0.0055, t[2] - side * 0.003], [t[0] + 0.029, t[1] - 0.011 + f * 0.0012, t[2] - side * 0.006]], [0.0042, 0.0034, 0.0008], 4);
+    }
+    limb(SH.claw, 2, side, [0.285, -0.036, side * 0.016], [[0, 0, 0], [0.03, -0.022, side * 0.012], [0.062, -0.024, side * 0.01], [0.09, -0.04, side * 0.004]], [0.0065, 0.0062, 0.005, 0.0015], 5); // mouth leg
+    const long = [], r1 = []; for (let i = 0; i <= 24; i++) { const v = i / 24; long.push([0.2 * Math.sin(v * 2.4) + 0.06 * v - 0.95 * v * v, 0.06 * v + 0.17 * Math.sin(v * 2.6) - 0.09 * v * v, side * (0.02 + 0.5 * v - 0.1 * v * v)]); r1.push(0.003 * (1 - v) ** 0.8 + 0.0008); }
+    limb(SH.ant, 0, side, [0.36, -0.004, side * 0.018], long, r1, 4);
+    for (const [k, len] of [[1, 0.42], [2, 0.32]]) { const p = [], r2 = []; for (let i = 0; i <= 11; i++) { const v = i / 11; p.push([len * v, 0.09 * k * v * v + 0.02 * v, side * (0.06 * k * v)]); r2.push(v < 0.12 ? 0.007 - k * 0.0008 : 0.0026 * (1 - v) ** 0.8 + 0.0007); } limb(SH.ant, k, side, [0.355, 0.012, side * 0.01], p, r2, 4); }
+  }
+  const out = g.build(); out.userData.limbs = true; out.userData.coarse = 0.6; return out;
 }
-function fixNormals(g) { // body normals must point away from the axis
-  const { position: p, normal: n, aux: a } = g.d; for (let i = 0; i < g.n; i++) if (a[i * 4] === SH.body && n[i * 3 + 1] * p[i * 3 + 1] + n[i * 3 + 2] * p[i * 3 + 2] < -1e-6) for (let k = 0; k < 3; k++) n[i * 3 + k] *= -1;
-}
-export function shrimpInner() { // what shows through: gut, stomach, eggs, and the solid black eyes
-  const g = new Geo(SPEC);
-  for (const side of [1, -1]) { g.tube([[0.345, 0.03, side * 0.02], [0.37, 0.034, side * 0.036]], [0.007, 0.01], 6, () => ({ aux: [SH.body, 0, 0, side] })); g.ball([0.374, 0.036, side * 0.042], 0.0175, 12, 8, (n) => ({ aux: [SH.eye, 0, 0, side], normal: n })); }
-  const p = [], r = []; for (let i = 0; i <= 26; i++) { const s = 0.2 + (i / 26) * 0.74; p.push([X0 - s, sR(s) * 0.62, 0]); r.push(0.0085 * (1 - 0.5 * i / 26)); } g.tube(p, r, 6, (v) => ({ aux: [SH.gut, v, 0, 0] }));
-  g.ball([X0 - 0.17, 0.012, 0], [0.055, 0.03, 0.026], 12, 8, (n) => ({ aux: [SH.gut, 0, 1, 0] }));
-  g.ball([X0 - 0.26, 0.048, 0], [0.075, 0.02, 0.034], 12, 8, (n) => ({ aux: [SH.eggs, 0, 0, 0] })); // saddle
-  for (let i = 0; i < 24; i++) { const u = i / 24, a = i * 2.4; g.ball([X0 - 0.47 - u * 0.24, -0.074 + Math.sin(a) * 0.012, Math.cos(a) * 0.024], [0.0145, 0.0125, 0.0125], 6, 4, (n) => ({ aux: [SH.eggs, 1, u, 0], normal: n })); }
-  return g.build();
+export function shrimpInner() { // what shows through the shell: gut, liver, eggs; and the black eyes on their stalks
+  const g = new Geo(SPEC), at = (x) => ({ base: [0, 0, 0, jointOf(x)] });
+  for (const side of [1, -1]) { g.tube([[0.33, 0.022, side * 0.012], [0.35, 0.028, side * 0.026], [0.363, 0.032, side * 0.038]], [0.0085, 0.0095, 0.013], 8, () => ({ aux: [SH.body, 0, 0, side], base: [0, 0, 0, 0] })); g.ball([0.368, 0.034, side * 0.046], 0.0175, 16, 10, (n) => ({ aux: [SH.eye, 0, 0, side], normal: n, base: [0, 0, 0, 0] })); }
+  const p = [], r = []; for (let i = 0; i <= 30; i++) { const x = mixn(0.2, -0.47, i / 30), k = PLATES.find((q) => x <= q[0] && x >= q[1]); p.push([x, k ? mixn(k[2], k[3], (x - k[0]) / (k[1] - k[0])) * 0.78 : 0.045, 0]); r.push(0.0075 * (1 - 0.45 * i / 30)); }
+  g.tube(p, r, 6, (v, i) => ({ aux: [SH.gut, v, 0, 0], ...at(p[i][0]) }));
+  g.ball([0.205, 0.004, 0], [0.066, 0.034, 0.028], 14, 9, () => ({ aux: [SH.gut, 0, 1, 0], base: [0, 0, 0, 0] })); g.ball([0.285, 0.02, 0], [0.03, 0.02, 0.018], 10, 7, () => ({ aux: [SH.gut, 0.6, 1, 0], base: [0, 0, 0, 0] }));
+  g.ball([0.12, 0.044, 0], [0.09, 0.02, 0.034], 12, 8, () => ({ aux: [SH.eggs, 0, 0, 0], base: [0, 0, 0, 0] })); // saddle
+  for (let i = 0; i < 26; i++) { const u = i / 26, a = i * 2.4, x = -0.02 - u * 0.25; g.ball([x, -0.06 + u * 0.014 + Math.sin(a) * 0.014, Math.cos(a) * 0.026], [0.0145, 0.0125, 0.0125], 7, 5, (n) => ({ aux: [SH.eggs, 1, u, 0], normal: n, ...at(x) })); }
+  const out = g.build(); out.userData.coarse = 0.8; return out;
 }
 export const shrimpPose = (st) => {
   const P = attribute('position', 'vec3'), N0 = attribute('normal', 'vec3'), A = attribute('aux', 'vec4'), B = attribute('base', 'vec4');
   const s2 = st(2).toVar(), s3 = st(3).toVar(), s4 = st(4), seed = st(5).w;
   const is = (k) => abs(A.x.sub(k)).lessThan(0.5), idx = A.y, v = A.z, side = A.w;
-  const o = P.toVar(), n = N0.toVar(), base = vec3(0).toVar();
+  const o = P.toVar(), n = N0.toVar();
   const limb = is(SH.leg).or(is(SH.claw)).or(is(SH.swim)).or(is(SH.ant)).or(is(SH.fan)).toVar();
   // Rippling walk: neighbours a third of a cycle apart, left and right opposed.
   const wp = s2.x.add(idx.mul(2.09)).add(side.mul(1.57));
   // A foot stays put for six tenths of the cycle while the body passes over it, then swings forward through the water.
   const ph = fract(wp.div(6.2832)).toVar(), air = ph.sub(0.6).div(0.4).clamp(0, 1).toVar();
-  const swing = mix(ph.div(0.6).clamp(0, 1).mul(-2).add(1), 1, smoothstep(0, 1, air)).mul(0.5).mul(s2.y), lift = sin(air.mul(3.1416)).mul(0.4).mul(s2.y).mul(side);
-  const splay = s2.w.mul(0.5);
+  const swing = mix(ph.div(0.6).clamp(0, 1).mul(-2).add(1), 1, smoothstep(0, 1, air)).mul(0.36).mul(s2.y), lift = sin(air.mul(3.1416)).mul(0.36).mul(s2.y).mul(side);
+  // Swimming, the legs trail back under the body.
+  const tuck = s2.w.mul(0.75).add(idx.mul(0.12).mul(s2.w));
   // Claws alternate between the ground and the mouth and never stop.
-  const pk = sin(s3.x.add(side.mul(1.57)).add(idx.mul(1.3))).mul(0.5).add(0.5), pick = mix(float(-0.25), 0.75, pk).mul(s3.y);
-  const beat = sin(s3.z.sub(idx.mul(-1.0))).mul(mix(0.22, 0.95, s2.w)).add(mix(0.0, -0.35, s2.w));
+  const pk = sin(s3.x.add(side.mul(1.57)).add(idx.mul(1.3))).mul(0.5).add(0.5), pick = mix(float(-0.3), 0.7, pk).mul(s3.y);
+  const beat = sin(s3.z.add(idx)).mul(mix(0.16, 0.8, s2.w)).add(mix(-0.1, -0.35, s2.w));
   const at = sin(s3.x.mul(0.11).add(side.mul(1.9)).add(idx.mul(2.1)).add(seed.mul(20))).mul(0.22).add(sin(s3.x.mul(0.043).add(side.mul(0.7)).add(seed.mul(9))).mul(0.3));
-  const az = select(is(SH.leg), swing.sub(splay), select(is(SH.claw), pick, select(is(SH.swim), beat, select(is(SH.ant), at.mul(v).mul(0.9).add(s2.w.mul(-0.1)), 0)))).toVar();
-  const ax = select(is(SH.leg), lift.negate().add(splay.mul(side).mul(0.5)), 0).toVar();
-  const ay = select(is(SH.ant), sin(s3.x.mul(0.07).add(side.mul(2.6)).add(idx)).mul(0.3).mul(v), select(is(SH.fan), side.mul(s2.w.mul(-0.1).add(s2.z.mul(0.25))), 0)).toVar();
-  o.assign(select(limb, ry(rx(rz(o, az), ax), ay), o)); n.assign(select(limb, ry(rx(rz(n, az), ax), ay), n)); base.assign(select(limb, B.xyz, vec3(0)));
+  const az = select(is(SH.leg), swing.sub(tuck), select(is(SH.claw), pick.mul(select(idx.greaterThan(1.5), 0.25, 1)), select(is(SH.swim), beat, select(is(SH.ant), at.mul(v).mul(0.9).add(s2.w.mul(-0.1)), 0)))).toVar();
+  const ax = select(is(SH.leg), lift.add(s2.w.mul(side).mul(-0.35)), 0).toVar();
+  const ay = select(is(SH.ant), sin(s3.x.mul(0.07).add(side.mul(2.6)).add(idx)).mul(0.3).mul(v), select(is(SH.fan), side.mul(s2.w.mul(-0.12).add(s2.z.mul(0.25))), 0)).toVar();
+  o.assign(select(limb, ry(rx(rz(o, az), ax), ay), o)); n.assign(select(limb, ry(rx(rz(n, az), ax), ay), n));
   // Berried and saddle parts vanish when the animal has none.
-  o.assign(select(is(SH.eggs), mix(vec3(P.x, select(idx.lessThan(0.5), 0.02, -0.05), 0), o, select(idx.lessThan(0.5), s4.z, s4.w)), o));
-  const p = base.add(o).toVar();
-  // Abdomen curls down as a circular arc behind the third segment.
-  const xb = -0.03, d = float(xb).sub(p.x).max(0).toVar(), dn = select(limb, float(xb).sub(base.x).max(0), d).toVar();
-  const k = s2.z.mul(4.6).add(0.5).toVar(), th = k.mul(dn).toVar();
-  const c = cos(th).toVar(), q = sin(th).toVar();
-  const cx = float(xb).sub(q.div(k)), cy = c.sub(1).div(k);
-  const ox = select(limb, o.x, 0), y = p.y;
-  const bent = vec3(cx.add(ox.mul(c)).sub(q.mul(y)), cy.add(ox.mul(q)).add(c.mul(y)), p.z);
-  const on = dn.greaterThan(0);
-  const bn = vec3(n.x.mul(c).sub(n.y.mul(q)), n.x.mul(q).add(n.y.mul(c)), n.z);
-  return place(st, select(on, bent, p), select(on, bn, n));
+  o.assign(select(is(SH.eggs), mix(vec3(P.x, select(idx.lessThan(0.5), 0.02, -0.01), 0), o, select(idx.lessThan(0.5), s4.z, s4.w)), o));
+  const p = select(limb, B.xyz, vec3(0)).add(o).toVar();
+  // Joints from the tail forward, each turning everything behind it.
+  const extra = s2.z.sub(0.09).toVar(), hold = float(1).sub(s2.w.mul(0.55)).toVar();
+  for (let j = 6; j >= 0; j--) {
+    const a = extra.mul(CURL[j] * 1.1).add(hold.mul(REST[j])).mul(step(j + 0.5, B.w)).toVar();
+    p.assign(rz(p.sub(vec3(JX[j], JY, 0)), a).add(vec3(JX[j], JY, 0))); n.assign(rz(n, a));
+  }
+  return place(st, p, n);
 };
 export const shrimpSurface = (rig, base, inner) => () => {
-  const P = varying(attribute('position', 'vec3')), A = varying(attribute('aux', 'vec4')), B = varying(attribute('base', 'vec4')), s4 = varying(rig.state(base)(4)), s5 = varying(rig.state(base)(5));
+  const A = varying(attribute('aux', 'vec4')), s4 = varying(rig.state(base)(4)), s5 = varying(rig.state(base)(5));
   const is = (k) => abs(A.x.sub(k)).lessThan(0.3), tint = s4.x, clear = s4.y; // tint 0 amano, 1 cherry, 2 cast shell
   const { N, s: sg } = facing(), V = normalize(cameraPosition.sub(positionWorld));
   if (inner) {
-    const c = select(is(SH.eye), vec3(0.004), select(is(SH.gut), mix(color(0x3a2414), color(0x1c120a), A.y), select(A.y.lessThan(0.5), color(0x5e5a1c), mix(color(0xb9a63a), color(0x6d6a24), hash(A.z.mul(97)))))).toVar();
-    return { color: mix(c, color(0x9a7a60), select(is(SH.body), 1, 0)), roughness: select(is(SH.eye), 0.1, 0.5), solid: true, normal: N };
+    const c = select(is(SH.eye), vec3(0.004), select(is(SH.gut), mix(color(0x3a2414), mix(color(0x2a180c), color(0x5a3a1c), A.y), A.z), select(A.y.lessThan(0.5), color(0x6a6a1e), mix(color(0xb9a63a), color(0x6d6a24), hash(A.z.mul(97)))))).toVar();
+    return { color: mix(c, mix(color(0x8a7c62), color(0x7a1c14), tint.clamp(0, 1).mul(clear.oneMinus())), select(is(SH.body), 1, 0)), roughness: select(is(SH.eye), 0.08, 0.5), solid: true, normal: N };
   }
-  const k = multi({ c: 'vec3', a: 'float', seam: 'float', rel: 'float' }, () => {
-    const s = A.y.toVar(), u = A.z.toVar(), body = is(SH.body).toVar();
-    const up = cos(u.mul(6.2832)).toVar();
-    const am = mix(color(0x8f866e), color(0x7a7058), up.mul(0.5).add(0.5)).toVar();
-    // Rust dots in rows, longer dashes low on the flank.
-    const q = vec2(s.mul(30), abs(u.sub(0.5)).mul(17)).toVar(), i = floor(q), f = fract(q).sub(0.5), h = hash(i.x.mul(31).add(i.y.mul(7)).add(11));
-    const dash = mix(1, 0.42, smoothstep(5.2, 2.5, i.y));
-    const dots = smoothstep(0.36, 0.2, length(f.mul(vec2(dash, 1.25)).add(vec2(h.sub(0.5), 0).mul(0.3)))).mul(step(0.22, h)).toVar();
-    am.assign(mix(am, color(0x7a3b2a), dots.mul(0.8))); am.assign(mix(am, color(0xe6dcc4), smoothstep(0.96, 0.995, up).mul(0.6)));
-    const mott = n3(s.mul(26), u.mul(16), s5.w.mul(30)).toVar(), fine = n3(s.mul(110), u.mul(70), s5.w.mul(3));
-    const ch = mix(color(0x7a241e), color(0x6e0505), smoothstep(0.7, 0.05, clear)).toVar();
-    ch.mulAssign(mott.mul(0.4).add(fine.mul(0.3)).add(0.95)); ch.assign(mix(ch, vec3(0.05, 0.002, 0.003), smoothstep(0.22, 0.5, fine).mul(0.5))); // pigment sits in grains ch.assign(mix(ch, color(0x7c2a20), smoothstep(0.965, 0.995, up).mul(0.3)));
-    const c = select(tint.greaterThan(1.5), color(0xd8dccf), select(tint.greaterThan(0.5), ch, am)).toVar();
-    const seam = smoothstep(0.72, 0.97, B.w).mul(select(body, 1, 0)).toVar(); // overlapping shell plates
-    c.mulAssign(float(1).sub(seam.mul(0.6)));
-    const limbC = select(tint.greaterThan(0.5), ch.mul(0.95), mix(color(0xc9bda0), color(0x9a6a4a), step(0.8, fract(A.z.mul(5)))));
-    c.assign(select(body, c, select(tint.greaterThan(1.5), c, limbC)));
-    const fan = is(SH.fan); c.assign(mix(c, mix(c, color(0x5a3a5c), 0.4), select(fan, smoothstep(0.75, 1, A.z), 0)));
-    const rim = float(1).sub(abs(dot(N, V))).toVar();
-    // A clear shell gets denser where the eye grazes it.
-    const solid = mix(float(0.95), 0.36, clear).mul(mix(mix(0.93, 0.62, clear), 1, smoothstep(0.32, 0.46, s))).toVar(); // the carapace is the clearest part
-    const a = solid.add(rim.mul(rim).mul(0.5)).add(dots.mul(0.4).mul(select(tint.lessThan(0.5), 1, 0))).add(seam.mul(0.2)).toVar();
-    a.subAssign(smoothstep(-0.1, -0.45, mott.add(fine.mul(0.6))).mul(select(tint.greaterThan(0.5), 0.3, 0.12))); // thin places between the grains let light in
-    a.assign(select(body, a, select(is(SH.ant), 0.85, select(fan, mix(0.75, 0.45, clear), mix(0.95, 0.6, clear)))));
-    a.assign(select(tint.greaterThan(1.5), a.mul(0.5), a));
-    const rel = n3(s.mul(60), u.mul(40), 2).mul(0.06).add(fine.mul(0.07));
-    return { c, a: a.clamp(0, 0.98), seam, rel };
+  const core = is(SH.core);
+  const k = multi({ c: 'vec3', a: 'float', r: 'float', rel: 'float' }, () => {
+    const s = A.y.toVar(), u = A.z.toVar(), body = is(SH.body).toVar(), cherry = tint.greaterThan(0.5).toVar();
+    const nv = abs(dot(N, V)).toVar(), low = abs(u.mul(2).sub(1)).toVar(); // 0 along the back, 1 at the lower edge
+    const mott = n3(s.mul(24), u.mul(15), s5.w.mul(30)).toVar(), grain = n3(s.mul(95), u.mul(64), s5.w.mul(3)).toVar(), near = smoothstep(0.6, 0.15, fwidth(s.mul(95))).toVar();
+    // Flesh: cloudy, thickest where we look straight through it, and it thins out before the shell does.
+    const meat = mix(mix(vec3(0.1, 0.1, 0.072), vec3(0.085, 0.07, 0.042), mott.add(0.5)), mix(vec3(0.075, 0.006, 0.004), vec3(0.15, 0.06, 0.042), clear), select(cherry, 1, 0)).toVar();
+    meat.mulAssign(sin(s.mul(150)).mul(0.07).mul(smoothstep(0.38, 0.42, s)).mul(near).add(mott.mul(0.25)).add(0.95)); // muscle fibres
+    const deep = smoothstep(0.08, 0.75, nv).mul(mix(float(0.97), 0.4, clear)).mul(mix(mix(float(0.9), 0.5, clear), 1, smoothstep(0.32, 0.46, s)));
+    // Shell pigment. Amano: rust dots in rows, dashes low on the flank, a pale line down the back.
+    const q = vec2(s.mul(30), low.mul(8.5).add(mott.mul(0.35))).toVar(), i = floor(q), f = fract(q).sub(0.5), h = hash(i.x.mul(31).add(i.y.mul(7)).add(11)), fw = max(fwidth(q.x), fwidth(q.y));
+    const h3 = hash(i.x.mul(17).add(i.y.mul(43)).add(500)).toVar(), dash = mix(float(1), 0.5, smoothstep(2.5, 4.5, i.y).mul(step(0.35, h3)));
+    const dot0 = smoothstep(fw.mul(0.6).add(0.24), float(0.1).sub(fw.mul(0.1)), length(f.mul(vec2(dash, 1.5)).add(vec2(h.sub(0.5).mul(0.5), h3.sub(0.5).mul(0.55)))).add(mott.mul(0.1)).add(h3.mul(0.09))).mul(step(0.24, h));
+    const dots = mix(dot0, 0.12, smoothstep(0.35, 0.9, fw)).toVar(), back = smoothstep(0.09, 0.03, low).mul(0.6);
+    // Cherry: grains of red, packed in females, scattered over clear tissue in males. Far away the grains become their own mean.
+    const cut = mix(float(-0.42), 0.26, clear), grains = mix(smoothstep(0.68, 0.24, cut.add(0.4)), smoothstep(cut.sub(0.1), cut.add(0.1), mott.mul(0.6).add(grain.mul(0.75))), near.mul(0.8).add(0.2)).toVar();
+    const red = mix(vec3(0.155, 0.006, 0.004), vec3(0.06, 0.001, 0.002), smoothstep(-0.2, 0.4, mott.add(grain.mul(0.5)))).toVar();
+    red.assign(mix(red, vec3(0.062, 0.05, 0.008), s4.z.mul(box2(s, 0.19, 0.4)).mul(smoothstep(0.42, 0.2, low.add(mott.mul(0.12)))).mul(0.6))); // the saddle shines through
+    const glassy = mix(vec3(0.115, 0.125, 0.1), vec3(0.2, 0.075, 0.055), select(cherry, 1, 0)).toVar();
+    const ink = select(cherry, grains.mul(mix(float(0.97), 0.72, clear)), max(dots.mul(0.8), back)).toVar();
+    const paint = select(cherry, red, mix(vec3(0.062, 0.018, 0.01), vec3(0.26, 0.23, 0.17), back.greaterThan(dots).select(1, 0)));
+    // Clear shell: hardly there from the front, a bright skin where the eye grazes it, double at the rear edge of each plate.
+    const edge = smoothstep(0.8, 0.9, A.w).mul(smoothstep(1.0, 0.96, A.w)).mul(0.4).add(smoothstep(0.965, 0.99, A.w).mul(0.25)).toVar();
+    const film = pow(float(1).sub(nv), 2.4).mul(select(cherry, 0.6, 0.42)).add(0.06).add(edge.mul(mix(float(0.5), 0.8, clear))).clamp(0, 1).toVar();
+    const shellC = mix(glassy, paint, ink.div(ink.add(film.mul(ink.oneMinus())).max(0.001))).toVar(), shellA = float(1).sub(film.oneMinus().mul(ink.oneMinus())).toVar();
+    shellC.mulAssign(edge.mul(select(cherry, 0.5, 0.15)).oneMinus());
+    // Limbs: banded in Amanos, red with clear joints in cherries.
+    const v = A.z, ring = smoothstep(0.32, 0.46, abs(fract(v.mul(5)).sub(0.5)));
+    const limbC = select(cherry, mix(red, vec3(0.2, 0.07, 0.05), clear.mul(0.7)), mix(vec3(0.15, 0.135, 0.095), vec3(0.085, 0.036, 0.018), ring.mul(0.8))).toVar(), limbA = select(cherry, mix(float(0.95), 0.5, clear), 0.46).add(ring.mul(0.15)).toVar();
+    // Fan and paddles are thin leaves with ribs and a fringe.
+    const fan = is(SH.fan), across = fract(s).div(0.9).mul(2).sub(1), rib = smoothstep(0.14, 0.04, abs(across)), fringe = smoothstep(0.86, 0.98, max(v, abs(across))).mul(step(0.45, fract(across.mul(17).add(v.mul(9)))));
+    const spot = select(cherry, 0, smoothstep(0.3, 0.12, length(vec2(across.mul(0.5), v.sub(0.62)))).mul(0.75)).toVar();
+    limbC.assign(select(fan, mix(mix(limbC, glassy, clear.mul(0.4)), vec3(0.05, 0.018, 0.01), spot), limbC)); limbA.assign(select(fan, mix(float(0.88), 0.34, clear).add(rib.mul(0.3)).add(spot.mul(0.5)).mul(fringe.mul(0.8).oneMinus()), limbA));
+    limbA.assign(select(is(SH.swim), limbA.mul(0.72), select(is(SH.ant), 0.8, limbA)));
+    const c = select(core, meat, select(body, shellC, limbC)).toVar(), a = select(core, deep, select(body, shellA, limbA)).toVar();
+    const cast = tint.greaterThan(1.5); c.assign(select(cast, color(0xd8dccf), c)); a.assign(select(cast, select(body, film.mul(0.8).add(0.06), limbA.mul(0.35)), a));
+    return { c, a: a.clamp(0, 0.98), r: select(core, 0.55, edge.mul(0.15).add(0.2).add(select(fan, 0.2, 0))), rel: grain.mul(0.07).mul(near) };
   });
   return {
-    color: k.c, alpha: k.a, depthWrite: true, roughness: k.seam.mul(0.2).add(0.27).add(k.rel.mul(0.9)), translucency: k.c.mul(clear.mul(0.5).add(0.05)),
-    normal: normalize(N.mul(sg).add(vec3(k.rel, float(0.14).add(k.rel), k.rel))).mul(sg),
-    mask: A.x.greaterThan(0.5).or(dot(N, cameraPosition.sub(positionWorld)).greaterThan(-0.02)),
+    color: k.c, alpha: k.a, depthWrite: true, roughness: k.r.add(k.rel.mul(0.8)), translucency: k.c.mul(clear.mul(0.5).add(0.1)),
+    normal: normalize(N.mul(sg).add(vec3(k.rel, float(0.08).add(k.rel), k.rel))).mul(sg),
+    mask: A.x.greaterThan(0.5).and(core.not()).or(dot(N, cameraPosition.sub(positionWorld)).greaterThan(-0.02).and(core.and(tint.greaterThan(1.5)).not())),
   };
 };
+const box2 = (x, a, b) => smoothstep(a, a + 0.03, x).mul(smoothstep(b, b - 0.03, x));
 
 // ================= zebra nerite =================
 export function snailGeo() {

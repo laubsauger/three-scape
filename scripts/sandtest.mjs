@@ -31,6 +31,13 @@ for (const [name, edge] of [['sand', -2], ['gravel', 0], ['soil', 2]]) {
 { const s = flat(-2); s.dig(1, 1, 0.12, 0.05); const a = -s.offset(1, 1); run(s, 60); const m = -s.offset(1, 1); run(s, 360); const b = -s.offset(1, 1);
   check('a small mark fades over minutes, not seconds', a > 0.02 && m > a * 0.35 && b < a * 0.25, [a, m, b].map((x) => x.toFixed(4)).join(' -> ')); check('and loses no volume', Math.abs(s.volume()) < 1e-9);
   const t = flat(-2); t.dig(1, 1, 0.6, 0.3); run(t, 12); const c = t.offset(1, 1); run(t, 600); check('a pit made on purpose stays', Math.abs(t.offset(1, 1) - c) < 0.002); }
+{ // loose stones: a pit pushes them to its rim and no further, they stay there, and none is pressed into glass or stone
+  const s = flat(-2), at = (x, z) => { const c = Math.floor((x + 12) / CX) + W * Math.floor((z + 4.5) / CZ), hx = ((c % W) + 0.5) * CX - 12, hz = (Math.floor(c / W) + 0.5) * CZ - 4.5; return Math.hypot(hx + s.drift[c * 2], hz + s.drift[c * 2 + 1]); };
+  s.dig(0, 0, 0.5, 0.3); const near = at(0.2, 0.1), far = at(0.9, 0); check('a pit rolls its stones to the rim', near > 0.45 && near < 0.62 && Math.abs(far - 0.9) < CX, `${near.toFixed(2)}, ${far.toFixed(2)}`);
+  run(s, 600); check('and they stay', Math.abs(at(0.2, 0.1) - near) < 1e-6);
+  const t = flat(-2); t.push(0, 0, 1, 0, 0.3, 0.15); let sx = 0; for (let c = 0; c < W * H; c++) sx += t.drift[c * 2]; check('a push carries stones ahead', sx > 1, sx.toFixed(1));
+  const w = createSand((x) => ({ y: 1, edge: -2, gap: x, land: -9 })); for (let i = 0; i < 300; i++) w.dig(0.2 + (i % 7) * 0.1, (i % 11) * 0.4 - 2, 0.4, 0.2); let bad = 0, most = 0;
+  for (let c = 0; c < W * H; c++) { const [a, b] = [w.drift[c * 2], w.drift[c * 2 + 1]]; most = Math.max(most, Math.hypot(a, b)); if (a || b) { const x = ((c % W) + 0.5) * CX - 12 + a; if (x < -0.05 || Math.abs((Math.floor(c / W) + 0.5) * CZ - 4.5 + b) > 4.25) bad++; } } check('stones keep out of stone and glass', !bad && most <= 0.6 + 1e-6, `furthest ${most.toFixed(2)}`); }
 { // corners, panes, and clumsy hands on the real ground
   const g = createGround(layout), s = createSand((x, z) => ({ y: g.bed(x, z), edge: g.pathEdge(x, z), gap: 9, land: g.landEdge(x, z) })); let v = 0, q = 1; const r = () => (q = (q * 16807) % 2147483647) / 2147483647;
   for (let i = 0; i < 400; i++) { const x = r() * 26 - 13, z = r() * 10 - 5, k = i % 3; if (k === 0) s.dig(x, z, 0.05 + r(), r()); else if (k === 1) s.push(x, z, r() * 4 - 2, r() * 4 - 2, 0.05 + r() * 0.6, r() * 0.4); else v += s.fill(x, z, 0.05 + r() * 0.8, r()); s.step(1 / 60); }

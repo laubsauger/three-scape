@@ -6,12 +6,12 @@ import { clamp, quat } from './brain.js';
 /** The colours of the fine pebbles in scene/substrate.js, linear, as sandColor() gives them. */
 const lin = (h) => [16, 8, 0].map((s) => { const c = ((h >> s) & 255) / 255; return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4; });
 const [DARK, GREY, OCHRE, BUFF, CREAM, PALE] = [0x4d463e, 0x8f8a80, 0x9c7a52, 0xa38a68, 0xcbbb9c, 0xddd4c2].map(lin);
-const tone = (id) => { if (id < 0.03) return DARK; if (id < 0.14) return GREY; if (id < 0.24) return OCHRE; if (id > 0.9) return PALE; const k = clamp((id - 0.24) / 0.56, 0, 1); return BUFF.map((v, i) => v + (CREAM[i] - v) * k); };
+const tone = (id) => { if (id < 0.012) return DARK; if (id < 0.09) return GREY; if (id < 0.24) return OCHRE; if (id > 0.9) return PALE; const k = clamp((id - 0.24) / 0.56, 0, 1); return BUFF.map((v, i) => v + (CREAM[i] - v) * k); };
 
 export function createGrains(M, base, count) {
   const nav = M.nav, r = M.rand, open = (x, z) => nav.sandAt(x, z) < -0.06 && Math.abs(x) < HALF.x - 0.1 && Math.abs(z) < HALF.z - 0.1 && nav.hard(x, nav.bedAt(x, z) + 0.05, z) > 0.05;
   const list = Array.from({ length: count }, (_, i) => {
-    const rad = 0.012 + 0.024 * r() ** 2, shade = (0.75 + r() * 0.4) * 0.44; let x = 3, z = 2;
+    const rad = 0.007 + 0.012 * r() ** 2, shade = (0.8 + r() * 0.35) * 0.7; let x = 3, z = 2;
     for (let t = 0; t < 200; t++) { x = -HALF.x + r() * 2 * HALF.x; z = (r() * 2 - 1) * HALF.z; if (open(x, z) && Math.hypot(x - 3, z - 1.4) < 1 + r() * 6) break; }
     return { slot: base + i, x, y: 0, z, vx: 0, vy: 0, vz: 0, s: rad * 2, yaw: r() * 6.28, pitch: r() * 6.28, roll: 0, turn: 0, awake: false, c: tone(r()).map((v) => v * shade), q: [0, 0, 0, 1], seed: r() };
   });

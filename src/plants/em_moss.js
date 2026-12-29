@@ -1,7 +1,7 @@
 // Moss clumps, spike moss and hanging strands. Every clump brings its own dark cushion so no soil shows between fronds.
 import { BufferGeometry, BufferAttribute } from 'three/webgpu';
 import { MeshoptSimplifier } from 'meshoptimizer';
-import { Geo, wander, spine, blade, tube, bead, add, norm, mixv, cross } from './em_geo.js';
+import { Geo, fine, wander, spine, blade, tube, bead, add, norm, mixv, cross } from './em_geo.js';
 import { noise3, worley3 } from '../core/noise.js';
 import { HALF } from '../config.js';
 import { COAT_FAR } from './em_mat.js';
@@ -75,7 +75,7 @@ function feather(g, r, p, d, L, { pairs = 11, w = 0.034, droop = 1.1, ao = 1, ag
       const A = age + (r() - 0.5) * 0.15, n1 = norm(add(q.u, sd, -0.25));
       const b1 = g.vert(add(q.p, q.d, -W), n1, -1, 0, ao * 0.6, A - 0.1, 0, rn), b2 = g.vert(add(q.p, q.d, W), n1, 1, 0, ao * 0.6, A - 0.1, 0, rn), out = g.vert(add(add(q.p, sd, len), q.u, -len * (0.15 + r() * 0.3)), norm(add(q.u, sd, 0.5)), 0, 1, ao, A + 0.2, 0, rn);
       g.tri(b1, b2, out);
-      if (!sparse || (k + (s > 0 ? 1 : 0)) % 2) g.far(b1, b2, out); // far away the side leaves alone, without the axis
+      if (!sparse) g.far(b1, b2, out); // far away the side leaves alone, without the axis, and only those on top
     }
   }
 }
@@ -91,7 +91,7 @@ export function fernMoss(r, { fronds = 17, R = 0.17, hang = 0 } = {}) {
     if (hang) d = [d[0] * 0.5, 0.35, 1.1];
     feather(g, r, add([Math.cos(a) * q, 0.012 + top * 0.03, Math.sin(a) * q], norm([d[0], 0, d[2]]), top > 0.45 ? -0.05 : 0), d, (0.095 + r() * 0.075) * (1 + hang), { pairs: 7 + (r() * 3 | 0), droop: 0.9 + r() * 0.6 + hang, age: 0.25 + top * 0.25 + r() * 0.2, ao: 0.4 + 0.6 * top, sparse: top < 0.45 });
   }
-  return g.finish(4);
+  return fine(g.finish(4));
 }
 
 /** Selaginella: flat sprays that fork again and again. */
@@ -133,10 +133,10 @@ export function strand(r, { len = 1, threads = 4 } = {}) {
       const l = (0.014 + r() * 0.04) * (1 - f.t * 0.5), s = [f.d[0] * 0.007, f.d[1] * 0.007, f.d[2] * 0.007], nn = norm(add(f.u, [0, 1, 0]));
       const age = 0.35 + r() * 0.3 + f.t * 0.2, rn = r(), W = -0.006, i = g.vert(add(c, s), nn, -1, 0, 0.7, age, 0, rn, W), j = g.vert(add(c, s, -1), nn, 1, 0, 0.7, age, 0, rn, W);
       const t = g.vert(add(add(c, o, l), [0, -l * r() * 0.8, 0]), nn, 0, 1, 1, age + 0.2, 0, rn, W);
-      g.tri(i, j, t); if (k % 5 < 2) g.far(i, j, t);
+      g.tri(i, j, t); if (k % 4 === 0) g.far(i, j, t);
     }
   }
-  return g.finish(1.1 / len);
+  return fine(g.finish(1.1 / len));
 }
 
 /** Small turf of upright shoots that stands on the coat and breaks its outline. */
@@ -183,10 +183,10 @@ export function usnea(r, { threads = 5, len = 1 } = {}) {
     tube(g, sp, 0.0034, 0.0016, { part: 0, age: 0.35, step: 2 });
     for (let k = 1; k < n; k++) for (let j = 0; j < 2; j++) {
       const f = sp[k], b = r() * 6.28, o = norm([Math.cos(b), -0.5 - r(), Math.sin(b)]);
-      blade(g, spine(f.p, o, norm([-o[1], o[0], 0.2]), (0.05 + r() * 0.06) * (1 - f.t * 0.4), 2, { curl: (r() - 0.5) * 3 }), { w: 0.0026, prof: 'grass', nx: 1, age: 0.35 + r() * 0.4, rnd: r(), ao: 0.7 + r() * 0.3, far: (k + j) % 2 === 0 });
+      blade(g, spine(f.p, o, norm([-o[1], o[0], 0.2]), (0.05 + r() * 0.06) * (1 - f.t * 0.4), 2, { curl: (r() - 0.5) * 3 }), { w: 0.0026, prof: 'grass', nx: 1, age: 0.35 + r() * 0.4, rnd: r(), ao: 0.7 + r() * 0.3, far: (k + j) % 3 === 0 });
     }
   }
-  return g.finish(0.9 / len);
+  return fine(g.finish(0.9 / len));
 }
 
 const step = (a, b, x) => { const t = Math.max(0, Math.min(1, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
@@ -221,7 +221,7 @@ export function coarse(index, pos, ratio, err, C = 2.4) {
  */
 export async function mossCoat(sources, thick, hidden, target, species = () => 0.5) {
   await MeshoptSimplifier.ready;
-  const P = [], N = [], A = [], I = [];
+  const P = [], N = [], A = [], I = [], keep = [], rims = []; // keep: fine triangles along crests; rims: places for single shoots there
   for (const { pos, nrm, idx, id, smooth = 10 } of sources) {
     const map = new Int32Array(pos.length / 3).fill(-1), old = [];
     const T = [], tris = [];
@@ -235,7 +235,18 @@ export async function mossCoat(sources, thick, hidden, target, species = () => 0
     const n = old.length; if (!n) continue;
     let q = new Float32Array(n * 3), m = new Float32Array(n * 3), t = Float32Array.from(T);
     old.forEach((v, i) => { for (let k = 0; k < 3; k++) { q[i * 3 + k] = pos[v * 3 + k]; m[i * 3 + k] = nrm[v * 3 + k]; } });
-    const base = q.slice();
+    const base = q.slice(), rest = new Float32Array(n).fill(9);
+    { // Where the surface goes on bare the coat must thin out to nothing, or its last triangles end as a sharp sheet in the air.
+      const seen = new Map(), key = (a, b) => (a < b ? a * 16777216 + b : b * 16777216 + a);
+      for (let i = 0; i < tris.length; i += 3) for (let k = 0; k < 3; k++) { const e = key(old[tris[i + k]], old[tris[i + (k + 1) % 3]]); seen.set(e, (seen.get(e) || 0) + 1); }
+      for (const [e, c] of seen) if (c > 1) seen.delete(e); else seen.set(e, 0);
+      for (let i = 0; i < idx.length; i += 3) for (let k = 0; k < 3; k++) { const e = key(idx[i + k], idx[i + (k + 1) % 3]), c = seen.get(e); if (c !== undefined) seen.set(e, c + 1); }
+      for (const [e, c] of seen) if (c > 1) for (const v of [Math.floor(e / 16777216), e % 16777216]) if (depth[v] > -0.9) rest[map[v]] = 0; // not where the ground hides it, nor at the rim of the surface itself
+      for (let it = 0; it < 16; it++) for (let i = 0; i < tris.length; i += 3) for (let k = 0; k < 3; k++) {
+        const a = tris[i + k], b = tris[i + (k + 1) % 3], l = Math.hypot(base[a * 3] - base[b * 3], base[a * 3 + 1] - base[b * 3 + 1], base[a * 3 + 2] - base[b * 3 + 2]);
+        rest[a] = Math.min(rest[a], rest[b] + l); rest[b] = Math.min(rest[b], rest[a] + l);
+      }
+    }
     for (let it = 0; it < smooth; it++) {
       const q2 = new Float32Array(n * 3), m2 = new Float32Array(n * 3), t2 = new Float32Array(n), w = new Float32Array(n);
       for (let i = 0; i < tris.length; i += 3) for (let k = 0; k < 3; k++) {
@@ -244,11 +255,21 @@ export async function mossCoat(sources, thick, hidden, target, species = () => 0
       }
       for (let i = 0; i < n; i++) { const c = 0.6 / w[i]; t[i] = t[i] * 0.4 + t2[i] * c; for (let e = 0; e < 3; e++) { q[i * 3 + e] = q[i * 3 + e] * 0.4 + q2[i * 3 + e] * c; m[i * 3 + e] = m[i * 3 + e] * 0.4 + m2[i * 3 + e] * c; } }
     }
+    // Before a crest with bare wood behind it the mat thins to nothing. At full thickness it would end there as one straight outline.
+    let crest = new Float32Array(n);
+    for (let i = 0; i < n; i++) { const o = norm([m[i * 3], m[i * 3 + 1], m[i * 3 + 2]]); crest[i] = step(0.009, 0.04, (base[i * 3] - q[i * 3]) * o[0] + (base[i * 3 + 1] - q[i * 3 + 1]) * o[1] + (base[i * 3 + 2] - q[i * 3 + 2]) * o[2]) * step(0.68, 0.36, rest[i]); }
+    for (let it = 0; it < 4; it++) for (let i = 0; i < tris.length; i += 3) for (let k = 0; k < 3; k++) { // carried down the slope, fading over a finger's width
+      const a = tris[i + k], b = tris[i + (k + 1) % 3], l = 5 * Math.hypot(base[a * 3] - base[b * 3], base[a * 3 + 1] - base[b * 3 + 1], base[a * 3 + 2] - base[b * 3 + 2]);
+      crest[a] = Math.max(crest[a], crest[b] - l); crest[b] = Math.max(crest[b], crest[a] - l);
+    }
     const first = P.length / 3;
     for (let i = 0; i < n; i++) {
-      const o = norm([m[i * 3], m[i * 3 + 1] + 0.12, m[i * 3 + 2]]), k = step(-0.02, 0.06, t[i]);
+      const o = norm([m[i * 3], m[i * 3 + 1] + 0.12, m[i * 3 + 2]]), k = step(-0.02, 0.06, (t[i] = Math.min(t[i], rest[i] * 0.4 - 0.02, 0.13 - 0.15 * crest[i])));
+      // Smoothing may bridge a groove but not cut a crest: there the bare edge of the wood would show as a line.
+      const cut = Math.min(0, (q[i * 3] - base[i * 3]) * o[0] + (q[i * 3 + 1] - base[i * 3 + 1]) * o[1] + (q[i * 3 + 2] - base[i * 3 + 2]) * o[2]); for (let e = 0; e < 3; e++) q[i * 3 + e] -= o[e] * cut;
       const s = [base[i * 3] + (q[i * 3] - base[i * 3]) * k, base[i * 3 + 1] + (q[i * 3 + 1] - base[i * 3 + 1]) * k, base[i * 3 + 2] + (q[i * 3 + 2] - base[i * 3 + 2]) * k];
       const lump = cushionField(...s), d = t[i] > 0 ? t[i] * (0.3 + 1.05 * lump) : t[i], p = add(s, o, d);
+      const rim = crest[i] > 0.35 && crest[i] < 0.9 && t[i] > 0; keep.push(crest[i] > 0.6 && t[i] > 0 && i % 3 === 0 ? 1 : 0); if (rim) rims.push({ p, n: o, t: t[i], kind: species(...s) });
       P.push(...p); A.push(Math.min(1, Math.max(0, t[i] / 0.1)), lump, species(...s), 0.72 + 0.28 * step(0.1, 0.8, lump)); // gentle: the mesh is coarser than the domes, more would show its triangles
     }
     const nn = new Float32Array(n * 3);
@@ -261,8 +282,10 @@ export async function mossCoat(sources, thick, hidden, target, species = () => 0
     for (let i = 0; i < n; i++) { const v = norm([nn[i * 3], nn[i * 3 + 1], nn[i * 3 + 2]]), s = v[0] * m[i * 3] + v[1] * m[i * 3 + 1] + v[2] * m[i * 3 + 2] < 0 ? -1 : 1; N.push(...norm([v[0] * s * 0.45 + m[i * 3] * 0.55, v[1] * s * 0.45 + m[i * 3 + 1] * 0.55, v[2] * s * 0.45 + m[i * 3 + 2] * 0.55])); }
   }
   const pos = new Float32Array(P);
-  const [index] = MeshoptSimplifier.simplify(new Uint32Array(I), pos, 3, target * 3, 0.004, ['Permissive']);
+  // The thinning towards the border counts as shape: without it the slope is cut out and the mat ends along the sides of triangles.
+  const [index] = MeshoptSimplifier.simplifyWithAttributes(new Uint32Array(I), pos, 3, new Float32Array(A), 4, [0.02, 0, 0, 0], Uint8Array.from(keep), target * 3, 0.004, ['Permissive']);
   const g = new BufferGeometry();
+  g.userData.rims = rims; g.userData.kept = keep.reduce((a, b) => a + b, 0);
   g.userData.short = coarse(index, pos, 0.55, 0.02); g.userData.shortAt = COAT_FAR;
   g.setAttribute('position', new BufferAttribute(pos, 3)); g.setAttribute('normal', new BufferAttribute(new Float32Array(N), 3));
   g.setAttribute('aA', new BufferAttribute(new Float32Array(A), 4)); g.setIndex(new BufferAttribute(index, 1));

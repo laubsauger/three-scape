@@ -1,8 +1,8 @@
 // Everything that grows above the waterline: moss, ferns, creepers, bank plants, epiphytes, litter and the water drops on them.
-import { Matrix4, Mesh, Vector3, InstancedBufferAttribute } from 'three/webgpu';
+import { Matrix4, Mesh, Vector3, InstancedBufferAttribute, SphereGeometry } from 'three/webgpu';
 import { vec3, float, color, mix, smoothstep, abs, fract, sin, dot as dotN, normalize, normalWorldGeometry, positionWorld, cameraPosition } from 'three/tsl';
 import { U } from '../core/env.js';
-import { HALF, WATER_Y } from '../config.js';
+import { HALF, WATER_Y, LAYER } from '../config.js';
 import { rng, fbm3 } from '../core/noise.js';
 import { tankMaterial } from '../core/material.js';
 import { Geo, wander, dome, splitAt, stack, spine, blade, tube, add, norm, cross, dot, mixv } from './em_geo.js';
@@ -26,6 +26,43 @@ class Near {
 }
 
 const ramp = (a, b, x) => { const t = Math.max(0, Math.min(1, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
+
+/** Now and then a drop gathers at a leaf tip, swells, lets go and rings the water. One at a time, 10 to 40 seconds apart. */
+function falling(world, tips, feet, wetAt, material) {
+  const spots = [], score = (t) => Math.sin(t.x * 91.7 + t.z * 47.3) + t.z * 0.35; // scattered, rather towards the front
+  for (const t of tips.sort((a, b) => score(b) - score(a))) {
+    if (spots.length >= 9) break;
+    if (spots.some((o) => Math.hypot(o.x - t.x, o.z - t.z) < 0.7) || feet.some((f) => f[1] < t.y - 0.1 && f[1] > WATER_Y - 0.1 && Math.hypot(f[0] - t.x, f[2] - t.z) < 0.22)) continue;
+    let free = true; for (let y = t.y - 0.1; y > WATER_Y - 0.1 && free; y -= 0.12) free = world.solid(t.x, y, t.z) > 0.12;
+    if (free) spots.push(t);
+  }
+  if (!spots.length || !material) return 0;
+  const m = world.instances(new SphereGeometry(1, 10, 7), material, [new Matrix4().makeScale(0, 0, 0)], [[0, 0, 0, 0]]), at = m.geometry.attributes, m4 = new Matrix4();
+  for (const [name, n] of [['iSway', 4], ['iNod', 4], ['iAxis', 3]]) m.geometry.setAttribute(name, new InstancedBufferAttribute(new Float32Array(n), n));
+  m.name = 'falling drop'; m.userData.noLod = true;
+  world.place(m, 'dry', { mirror: false, shadow: false });
+  const s = m.userData.drop = { wait: 4 + Math.random() * 12, grow: 0, long: 7, y: 0, v: 0, spot: null, last: -1 };
+  const show = (R, tall) => { m4.makeScale(R, R * tall, R).setPosition(s.spot.x, s.y, s.spot.z); m.setMatrixAt(0, m4); m.instanceMatrix.needsUpdate = true; };
+  world.onUpdate((dt) => {
+    if (!s.spot) {
+      if ((s.wait -= dt) > 0) return;
+      let k = Math.floor(Math.random() * spots.length); if (k === s.last) k = (k + 1) % spots.length;
+      s.last = k; s.spot = spots[k]; s.grow = 0; s.long = 5 + Math.random() * 4; s.v = 0; s.size = 0.019 + Math.random() * 0.006;
+      const w = wetAt(s.spot.g, s.spot.mv, s.spot.q, s.spot.v); // it hangs on the leaf, so it moves with it
+      for (const [name, of] of [['iSeed', w.seed], ['iSway', w.sway], ['iNod', w.nod], ['iAxis', w.axis]]) { at[name].array.set(of); at[name].needsUpdate = true; }
+    }
+    if (s.grow < 1) {
+      s.grow += dt / s.long;
+      const R = s.size * Math.cbrt(Math.min(1, s.grow)), heavy = Math.max(0, s.grow - 0.85) / 0.15, tall = 1 + 0.35 * heavy * heavy;
+      s.y = s.spot.y - R * tall * 0.8; show(R, tall); return;
+    }
+    s.v += 98 * dt; s.y -= s.v * dt; // 9.8 m/s2, one unit is 10 cm
+    if (s.y > WATER_Y) { show(s.size, 1.1); return; }
+    world.water.ripple(s.spot.x, s.spot.z, 0.11, -0.03);
+    s.y = -1; show(0, 1); s.spot = null; s.wait = 4 + 27 * Math.random() ** 1.4;
+  });
+  return `${tips.length}, drops fall from ${spots.map((o) => [o.x, o.y, o.z].map((e) => e.toFixed(1)).join(' ')).join(', ')}`;
+}
 
 export async function buildEmersed(world) {
   const { ground, tier, layout } = world, r = rng(layout.seed * 131 + 5), D = tier.density, few = (n) => Math.max(3, Math.round(n * (0.3 + 0.7 * D))); // fewer fronds per plant on lower tiers
@@ -135,7 +172,34 @@ export async function buildEmersed(world) {
     seed = seed || [r(), drift, r(), scale];
     return { m: m4.clone(), p, scale, hang, seed: [seed[0], seed[1], Math.min(0.99, seed[2]) + Math.round(airy(p) * 8), seed[3]] }; // z: random, plus eight steps of open air
   };
-  const drops = [], cost = {};
+  const drops = [], cost = {}, tips = [], feetAt = [];
+  /** Water at vertex v of plant q: where it sits and how its leaf moves there. */
+  const wetAt = (g, mv, q, v) => {
+    const { position: po, normal: no, aA, aB } = g.attributes;
+    vx.fromBufferAttribute(po, v).applyMatrix4(q.m); vy.fromBufferAttribute(no, v).transformDirection(q.m);
+    const axis = vy.toArray(), k3 = q.seed[3], flex = aA.getZ(v) * k3, nod = mv.nod ? nodAt(mv, aA.getX(v), aA.getY(v)) : [0, 0]; if (vy.y < 0) vy.negate();
+    return { p: vx.toArray(), n: vy.toArray(), axis, seed: [q.seed[0], Math.floor(q.seed[2]) / 8, mv.swing ? (flex * Math.floor(q.seed[2])) / 8 : q.hang, flex], sway: [mv.lean || 0, mv.bob || 0, mv.swing ? 1.25 - 0.65 * (q.seed[2] % 1) : 0.7, 0],
+      nod: [nod[0] * k3, nod[1] * k3, aB.getZ(v), mv.give ? Math.min(0.9, Math.min(flex * mv.give, mv.most ?? 0.5) + q.hang * 1.2) : 0] };
+  };
+  const openWater = (x, z) => Math.abs(x) < HALF.x - 0.2 && Math.abs(z) < HALF.z - 0.2 && !ground.isLand(x, z);
+  /** Leaf tips that point down over open water: water can gather and fall there. */
+  const findTips = (g, mat, items) => {
+    const { position: po, aA, aB } = g.attributes, mv = mat.userData.move || {};
+    for (const q of items) {
+      feetAt.push(q.p);
+      if (q.p[1] < WATER_Y || q.p[1] > 9.6 || /cushion|fernmoss|usneoides|litter/.test(mat.name)) continue;
+      for (let v = 6; v < po.count; v++) {
+        if (aA.getY(v) < 0.97 || aB.getY(v) > 0.5) continue;
+        const [x, y, z] = vx.fromBufferAttribute(po, v).applyMatrix4(q.m).toArray();
+        if (y < WATER_Y + 0.35 || y > 9.2 || !openWater(x, z)) continue;
+        let b = v - 1; while (b > v - 7 && aA.getY(b) > 0.9) b--;
+        if (aB.getY(b) > 0.5 || vx.fromBufferAttribute(po, b).applyMatrix4(q.m).y < y + 0.015) continue;
+        tips.push({ g, mv, q, v, x, y, z });
+      }
+    }
+  };
+  // Under a hand wide: the culler may leave these out of reflections (mesh.userData.small).
+  const SMALL = new Set(['cushion', 'fernmoss', 'usneoides', 'spleenwort', 'restrepia', 'masdevallia', 'tillandsia', 'shingle', 'litter', 'wet litter', 'selaginella']);
   const placed = (g, mat, items) => {
     const m = world.instances(g, mat, items.map((q) => q.m), items.map((q) => q.seed));
     if (mat.userData.move?.vine) m.geometry.setAttribute('iHang', new InstancedBufferAttribute(new Float32Array(items.map((q) => q.hang)), 1));
@@ -148,17 +212,15 @@ export async function buildEmersed(world) {
       // Whatever stays clear of the waterline needs only one of the optical passes.
       const sets = { dry: [], both: [], wet: [] }; g.computeBoundingSphere();
       for (const q of mine) { const y = vx.copy(g.boundingSphere.center).applyMatrix4(q.m).y, R = g.boundingSphere.radius * q.scale + 0.05; sets[where !== 'both' ? where : y - R > WATER_Y ? 'dry' : y + R < WATER_Y ? 'wet' : 'both'].push(q); }
-      for (const w in sets) if (sets[w].length) world.place(placed(g, mat, sets[w]), w, { mirror: false, shadow });
+      for (const w in sets) if (sets[w].length) world.place(placed(g, mat, sets[w]), w, { mirror: false, shadow }).userData.small = SMALL.has(mat.name);
+      findTips(g, mat, mine);
       tris += (g.index.count / 3) * mine.length; cost[mat.name] = (cost[mat.name] || 0) + (g.index.count / 3) * mine.length;
       if (mine.length && dew) { // drops hang on upper sides, margins and tips
-        const { position: po, normal: no, aA, aB } = g.attributes, mv = mat.userData.move || {};
+        const { position: po, aA, aB } = g.attributes, mv = mat.userData.move || {};
         for (const q of mine) for (let k = 0, n = dew * (0.5 + r()); k < n * (seepDist(q.p) < 0.9 ? 3 : 1); k++) {
           const v = (r() * po.count) | 0;
           if (aB.getY(v) > 0.5 || aA.getW(v) < 0.5) continue;
-          vx.fromBufferAttribute(po, v).applyMatrix4(q.m); vy.fromBufferAttribute(no, v).transformDirection(q.m);
-          const axis = vy.toArray(), k3 = q.seed[3], flex = aA.getZ(v) * k3, nod = mv.nod ? nodAt(mv, aA.getX(v), aA.getY(v)) : [0, 0]; if (vy.y < 0) vy.negate();
-          drops.push({ p: vx.toArray(), n: vy.toArray(), axis, seed: [q.seed[0], Math.floor(q.seed[2]) / 8, mv.swing ? (flex * Math.floor(q.seed[2])) / 8 : q.hang, flex], sway: [mv.lean || 0, mv.bob || 0, mv.swing ? 1.25 - 0.65 * (q.seed[2] % 1) : 0.7, 0],
-            nod: [nod[0] * k3, nod[1] * k3, aB.getZ(v), mv.give ? Math.min(0.9, Math.min(flex * mv.give, mv.most ?? 0.5) + q.hang * 1.2) : 0] });
+          drops.push(wetAt(g, mv, q, v));
         }
       }
     });
@@ -284,7 +346,7 @@ export async function buildEmersed(world) {
     tube(g, path.map((q, i) => {
       const a = path[Math.max(0, i - 1)], b = path[Math.min(path.length - 1, i + 1)], d = norm(add(b.p, a.p, -1)), s = norm(cross(d, q.n));
       return { p: add(q.p, q.n, off + Math.max(0, q.t || 0)), d, s, u: cross(s, d), t: i / (path.length - 1) };
-    }), rad, rad * 0.6, { sides: 5, rnd: r(), ...o });
+    }), rad, rad * 0.6, { rnd: r(), ...o });
   };
   const penny = [], pUsed = new Near(0.3);
   for (let k = 0; k < 6 * D; k++) {
@@ -557,7 +619,7 @@ export async function buildEmersed(world) {
   put([P.bromeliad(r, { leaves: 11, len: 0.7 })], bromMat, forks.filter((_, i) => i % 5 === 2).map((q) => item(q, 0.3 + r() * 0.14, { up: 0.5 })), { dew: 4 });
 
   // ---- The moss body, last, because it closes around everything that stands in it ----
-  const coat = await M.mossCoat(sources, depth, buried, Math.round(17500 * (0.4 + 0.6 * D)), species);
+  const coat = await M.mossCoat(sources, depth, buried, Math.round(14000 * (0.4 + 0.6 * D)), species);
   { // contact shade in the moss around every foot
     const p = coat.attributes.position, a = coat.attributes.aA;
     for (let i = 0; i < p.count; i++) { const f = footAt([p.getX(i), p.getY(i), p.getZ(i)]); if (f > 0) a.setW(i, a.getW(i) * (1 - 0.75 * ramp(0, 0.8, f))); }
@@ -565,10 +627,12 @@ export async function buildEmersed(world) {
   const shells = 5, coatMat = coatMaterial(world.renderer, shells);
   const coats = splitAt(coat, WATER_Y + 0.06).map((g, i) => [g, i ? 'both' : 'dry']);
   for (const [g, where] of coats) {
-    world.place(new Mesh(stack(g, [[0, 0, 0, 0]]), coatMat), where, { mirror: false });
+    world.place(new Mesh(stack(g, [[0, 0, 0, 0]]), coatMat), where, { mirror: false, shadow: false });
     // All shells near the camera, two of them far away: one alone would show dark gaps.
     world.place(new Mesh(stack(g, Array.from({ length: shells }, (_, k) => [(k + 1) / shells, 0, 0, 0]), [1, 3]), coatMat), where, { mirror: false, shadow: false });
   }
+  // One full mesh of the mat casts the shadow and is never drawn itself. The coarse one would leave streaks on the moss.
+  const caster = world.place(new Mesh(stack(coat, [[0, 0, 0, 0]]), coatMat), 'dry', { mirror: false }); caster.layers.set(LAYER.SHADOW); caster.name = 'moss shadow';
   tris += (coat.index.count / 3) * (shells + 1);
   const { points: turfAt, area: coatArea } = M.onCoat(coat, Math.round(3000 * D), r), grown = turfAt.filter((q) => q.t > 0.8 && q.p[1] > WATER_Y);
   // Hair-cap tufts in drifts break the outline; low turf fills between.
@@ -576,6 +640,11 @@ export async function buildEmersed(world) {
   for (const q of grown) { const k = q.kind + (r() - 0.5) * 0.12; if (k > 0.58) tall.push(q); else if (k > 0.4) low.push(q); }
   put([M.haircap(r, { tall: 0.08 }), M.haircap(r, { tall: 0.13 }), M.haircap(r, { tall: 0.19, stems: 8 }), M.haircap(r, { tall: 0.1, stems: 14, R: 0.1 })], mossMat, tall.map((q) => item(q, 0.75 + r() * 0.5, { up: 0.45, sink: 0.005 })), { dew: 0.35, shadow: false });
   put([M.turf(r), M.turf(r, { shoots: 28 }), M.turf(r, { shoots: 20, tall: 1.5 })], mossMat, low.filter((_, i) => i % 3).map((q) => item(q, 0.75 + r() * 0.55, { up: 0.1, sink: 0.005 })), { dew: 0.35, shadow: false });
+  // Single shoots stand along the crests where the mat runs out.
+  const rim = [], rimUsed = new Near(0.3);
+  for (const q of coat.userData.rims) if (rim.length < 190 * D && q.p[1] > WATER_Y + 0.1 && r() < 0.5 && rimUsed.free(q.p, 0.075)) { rimUsed.add({ p: q.p }); rim.push(q); }
+  put([M.turf(r, { shoots: 9, R: 0.05, tall: 1.2 }), M.turf(r, { shoots: 12, R: 0.065, tall: 0.9 })], mossMat, rim.map((q) => item(q, 0.7 + r() * 0.5, { up: 0.2, sink: 0.005 })), { shadow: false });
+  console.log(`emersed rims: ${rim.length} of ${coat.userData.rims.length}, kept vertices ${coat.userData.kept}`);
   turfAt.forEach((q, i) => { if (i % 2) world.occ.splat(...q.p, 0.13, 0.22, GREEN); });
 
   // ---- Leaf litter ----
@@ -604,18 +673,20 @@ export async function buildEmersed(world) {
     ds[k].push(q);
     dm[k].push(new Matrix4().makeBasis(vx.set(...x), vy.set(...n), vz.set(...z)).scale(new Vector3(R, R * (bead ? 0.58 : 0.72), R)).setPosition(...add(q.p, n, R * 0.35)));
   }
+  let dropMat = null;
   if (nd) {
     // A drop is mostly a lens: dark towards the light, bright on the far rim, with a hard glint.
     const N = normalize(normalWorldGeometry), rim = smoothstep(-0.2, 0.9, dotN(N, U.keyDir)), eye = abs(dotN(N, normalize(cameraPosition.sub(positionWorld))));
-    const dropMat = tankMaterial({ name: 'dew', color: mix(vec3(0.02, 0.035, 0.012), vec3(0.42, 0.55, 0.3), rim.max(smoothstep(0.75, 0.2, eye).mul(0.35))), roughness: float(0.03), ...dropMotion(), translucency: vec3(0.5, 0.62, 0.38), specular: float(1) });
+    dropMat = tankMaterial({ name: 'dew', color: mix(vec3(0.02, 0.035, 0.012), vec3(0.42, 0.55, 0.3), rim.max(smoothstep(0.75, 0.2, eye).mul(0.35))), roughness: float(0.03), ...dropMotion(), translucency: vec3(0.5, 0.62, 0.38), specular: float(1) });
     [dome(5, 1), dome(9, 3)].forEach((g, k) => { // fine dew, and standing beads on the leaves near the water
       if (!dm[k].length) return;
       const m = world.instances(g, dropMat, dm[k], ds[k].map((q) => q.seed));
       for (const [name, of, n] of [['iSway', 'sway', 4], ['iNod', 'nod', 4], ['iAxis', 'axis', 3]]) m.geometry.setAttribute(name, new InstancedBufferAttribute(new Float32Array(ds[k].flatMap((q) => q[of])), n));
-      world.place(m, 'dry', { mirror: false, shadow: false });
+      world.place(m, 'dry', { mirror: false, shadow: false }).userData.small = true;
       tris += (g.index.count / 3) * dm[k].length;
     });
   }
+  console.log(`emersed tips: ${falling(world, tips, feetAt, wetAt, dropMat)}`);
   console.log('emersed cost', JSON.stringify(Object.fromEntries(Object.entries(cost).sort((a, b) => b[1] - a[1]).map(([k, v]) => [k, Math.round(v / 1000)]))));
   const bark = hard.filter((q) => q.id[0] === 'W' && q.p[1] < 10.8 && q.p[0] < 8);
   console.log(`emersed: bark bare ${Math.round(bark.filter((q) => q.t < 0).length / bark.length * 100)}%, W1 top bare ${Math.round(bark.filter((q) => q.id === 'W1' && q.n[1] > 0.2 && q.t < 0).length / bark.filter((q) => q.id === 'W1' && q.n[1] > 0.2).length * 100)}%, tufts ${tall.length}+${low.length}, forks ${forks.length}, lichen ${count}, ${Math.round(tris / 1000)}k triangles, coat ${coat.index.count / 3} on ${coatArea.toFixed(1)}, moss ${cu.length}+${fe.length}+${dr.length}, grey ${silver.length}, vines ${lines.length}, shingles ${tiles.length}, afloat ${afloat.length}, fig ${figs.length}, pennywort ${penny.length}, strands ${hang.length}, drops ${nd}, surface points ${hard.length}+${soil.length}`);
