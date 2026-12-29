@@ -423,7 +423,7 @@ export function buildRocks(world) {
     }
   }
 
+  const m = rockMaterial(renderer, world.carry, world.feet); // others read its grain too
   if (!all.length) return; // a shore of bare mud has not one stone
-  const m = rockMaterial(renderer, world.carry, world.feet);
   placeSplit(world, mergeParts(all), m, 'rocks', { order: -3 });
 }
