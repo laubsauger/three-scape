@@ -139,7 +139,7 @@ function materials(renderer, dug) {
     const next = tile(sandT, SAND * 4.6, 0.3), nc = next.c(xz).toVar(), nn2 = next.m(xz).toVar(), drift = smoothstep(0.35, 0.65, sorted.z.mul(0.5).add(mid.x.mul(0.5))).mul(0.6).add(0.4).mul(blur).mul(isSoil.oneMinus()).toVar();
     const coarse = mix(1, dot(tone(nc), vec3(0.3, 0.6, 0.1)).div(0.37).mul(nn2.z.mul(0.5).add(0.6)).clamp(0.45, 1.5), drift.mul(0.5)).mul(mix(1, big.z.sub(0.5).mul(0.9).add(mid.y.sub(0.5).mul(0.7)).add(1), blur)).toVar();
     const tint = mix(vec3(0.86, 0.8, 0.72), vec3(1.08, 1.07, 1.05), smoothstep(0.3, 0.7, mid.x.mul(0.6).add(big.y.mul(0.4))));
-    const cn = mix(mix(tone(n), sandMean, blur.mul(0.65)).mul(0.44).mul(tint).mul(coarse).mul(g.w.mul(0.1).add(1)), mix(color(0x3d2f1e), color(0x75603f), mid.z), flock.mul(0.75).mul(fresh.oneMinus())).mul(mix(vec3(1), vec3(1.3, 1.32, 1.36), fresh)).mul(mix(cavity(nm, 0.24), 0.78, blur.mul(0.6)));
+    const cn = mix(mix(tone(n), sandMean, blur.mul(0.65)).mul(0.44).mul(tint).mul(coarse).mul(g.w.mul(layout0.ripples ? 0.24 : 0.1).add(1)), mix(color(0x3d2f1e), color(0x75603f), mid.z), flock.mul(0.75).mul(fresh.oneMinus())).mul(mix(vec3(1), vec3(1.3, 1.32, 1.36), fresh)).mul(mix(cavity(nm, 0.24), 0.78, blur.mul(0.6)));
     const c = mix(cn, cs.mul(fresh.mul(-0.25).add(1)), isSoil).mul(nook), nx = mix(nm.xy, sm.xy, isSoil).sub(0.5).mul(2).mul(blur.mul(isSoil.oneMinus()).mul(-0.6).add(1)).add(nn2.xy.sub(0.5).mul(drift).mul(0.9)).toVar();
     const contact = smoothstep(-0.05, 0.4, g.y).mul(0.5).add(0.5);
     const ao = mix(mix(nm.z, 0.85, blur.mul(0.6)), sm.z, isSoil).mul(contact).mul(nook), gloss = nm.w.mul(0.24).add(0.34).add(flock.mul(0.4)).add(blur.mul(0.04)); // a wet film over every stone
@@ -306,8 +306,13 @@ export function buildSubstrate(world) {
   const { ground: G, layout } = world, M = materials(world.renderer, dug), r = rng(layout.seed * 17 + 9);
   const X = HALF.x - 0.012, Z = HALF.z - 0.012;
   // Faint current ripples on open sand: uneven crests that fork and die out, about 5 cm apart.
+  const [RIPPLES, RISE] = layout.ripples ?? [1, 0.014]; // how much closer than usual the crests lie, and how high they stand
   const ripple = (x, z) => {
     const e = -G.pathEdge(x, z); if (e < 0.15) return 0;
+    if (layout.ripples) { // open lake floor: a swell from the front right has combed it into fine, sharp crests that run on for a hand or two, bend around the stones and fork
+      const p = (z * 7.8 + x * 5.2) * RIPPLES + 9 * noise3(x * 0.42, 3, z * 0.5) + 2.6 * noise3(x * 1.3, 8, z * 1.6), s = Math.sin(p);
+      return ((1 - Math.abs(Math.sin(p / 2 + 0.4))) * 1.5 - 0.55 + 0.25 * s) * sstep(0.15, 0.8, e) * (0.3 + 0.9 * sstep(0.3, 0.62, noise3(x * 0.5, 5, z * 0.7)));
+    }
     const p = z * 9.5 + x * 1.6 + 5.5 * noise3(x * 0.55, 3, z * 0.55) + 1.6 * noise3(x * 1.7, 8, z * 1.7), s = Math.sin(p);
     return (s > 0 ? s : s * 0.6) * sstep(0.15, 0.8, e) * (0.35 + 0.65 * noise3(x * 0.8, 5, z * 0.8)) * sstep(-3.5, 0, z);
   };
@@ -319,14 +324,14 @@ export function buildSubstrate(world) {
       pos[i * 3] = x; pos[i * 3 + 1] = y; pos[i * 3 + 2] = z; ok[i] = keep(x, z) ? 1 : 0;
       if (!ok[i]) continue;
       aG[i * 4] = land ? 3 : Math.max(-3, Math.min(3, G.pathEdge(x, z))); aG[i * 4 + 1] = Math.max(-0.3, Math.min(1, world.solid(x, y + 0.03, z))); aG[i * 4 + 2] = land ? 1 : 0;
-      if (!land) { const rp = ripple(x, z); aG[i * 4 + 3] = rp; pos[i * 3 + 1] += rp * 0.014; }
+      if (!land) { const rp = ripple(x, z); aG[i * 4 + 3] = rp; pos[i * 3 + 1] += rp * RISE; }
     }
     for (let j = 0; j < nz; j++) for (let k = 0; k < nx; k++) { const a = j * (nx + 1) + k, b = a + 1, c = a + nx + 1, d = c + 1; if (ok[a] && ok[b] && ok[c] && ok[d]) idx.push(a, c, b, b, c, d); }
     const g = new BufferGeometry(), ix = Uint32Array.from(idx);
     g.setAttribute('position', new BufferAttribute(pos, 3)); g.setAttribute('normal', new BufferAttribute(vertexNormals(pos, ix), 3)); g.setAttribute('aG', new BufferAttribute(aG, 4)); g.setIndex(new BufferAttribute(ix, 1));
     return g;
   };
-  const NX = 300, NZ = 114, inland = [], floor = grid(-X, X, -Z, Z, NX, NZ, frontBed, (x, z) => { const e = G.landEdge(x, z); inland.push(e); return e < 0.6; }, false);
+  const NX = 300, NZ = layout.ripples ? 228 : 114, inland = [], floor = grid(-X, X, -Z, Z, NX, NZ, frontBed, (x, z) => { const e = G.landEdge(x, z); inland.push(e); return e < 0.6; }, false);
   { // From afar every second vertex: a mesh thinned for the resting shape would not show a pit.
     const at = (i, j) => j * (NX + 1) + i, sh = [];
     for (let j = 0; j < NZ; j += 2) for (let i = 0; i < NX; i += 2) { const a = at(i, j), b = at(i + 2, j), c = at(i, j + 2), d = at(i + 2, j + 2); if (Math.max(inland[a], inland[b], inland[c], inland[d], inland[at(i + 1, j + 1)]) < 0.6) sh.push(a, c, b, b, c, d); }
@@ -441,7 +446,7 @@ export function buildSubstrate(world) {
 
   // ---- real stones and pellets, half sunk: the coarse ones everywhere on the path, the fine ones only near the camera ----
   const fine = { mats: [], seeds: [], home: [] }, coarse = { mats: [], seeds: [], home: [] }, q = new Quaternion(), e = new Euler(), v = new Vector3(), s = new Vector3();
-  const put = (set, x, z, rad, sand, sink = 0.1, y = frontBed(x, z) + (sand ? ripple(x, z) * 0.014 : 0)) => {
+  const put = (set, x, z, rad, sand, sink = 0.1, y = frontBed(x, z) + (sand ? ripple(x, z) * RISE : 0)) => {
     x = Math.max(-X + rad, Math.min(X - rad, x)); z = Math.max(-Z + rad, Math.min(Z - rad, z));
     e.set((r() - 0.5) * 0.5, r() * 6.3, (r() - 0.5) * 0.5);
     set.mats.push(new Matrix4().compose(v.set(x, y - rad * sink, z), q.setFromEuler(e), s.set(rad * (0.85 + 0.4 * r()), rad * (0.55 + 0.25 * r()), rad * (0.7 + 0.25 * r()))));

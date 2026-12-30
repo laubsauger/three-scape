@@ -652,7 +652,7 @@ export function buildAquatic(world) {
       for (const q of from) {
         if (n >= count) break;
         if (!up(q) || spots.some((c) => c.p.distanceTo(q.p) < gap)) continue;
-        const high = E.mossFoot && wood.includes(q.id) ? clamp((q.p.y - E.mossFoot) / 4) : 0; // mossFoot: thick at the foot of a trunk, further up only a thin, broken fur
+        const high = E.mossFoot && wood.includes(q.id) ? clamp((q.p.y - E.mossFoot) / 4) || (q.id.includes('~') ? 0.75 : 0) : 0; // mossFoot: thick at the foot of a trunk, further up only a thin, broken fur
         if (high && r() < high * 1.2) continue;
         const R = R0 * (0.6 + r() * 0.7) * (1 - high * 0.45), H = thick * (0.6 + r() * 0.6) * (1 - high * 0.65), near = from.filter((k) => k.id === q.id && k.p.distanceTo(q.p) < R * 3 && k.n.dot(q.n) > 0.2), A = V.perp(q.n.toArray()), B = V.cross(q.n.toArray(), A);
         // Along the grain the surface turns least.

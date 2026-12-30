@@ -63,6 +63,12 @@ export function createGround(layout) {
     }
     return best + fbm3(x * 0.9, 3.1, z * 0.9, 4) * 0.55;
   };
+  const creeks = (layout.creeks ?? []).map(scale); // runnels the ebb has cut into flat mud: [x, z, half width, depth], in centimetres
+  const cut = (x, z) => {
+    const u = x + 0.5 * fbm3(x * 0.8, 21, z * 0.8, 3), v = z + 0.5 * fbm3(x * 0.8, 27, z * 0.8, 3); let y = 0;
+    for (const P of creeks) for (let i = 0; i < P.length - 1; i++) { const [d, t] = segDist(u, v, P[i], P[i + 1]), w = P[i][2] * (1 - t) + P[i + 1][2] * t, h = P[i][3] * (1 - t) + P[i + 1][3] * t; y = Math.max(y, h * ramp(1.9, 0.35, d / w)); }
+    return y;
+  };
   const bed = (x, z) => {
     const c = x * 10, w = z * 10;
     const base = cubic(zs, rows.map((r) => cubic(layout.bed.x, r, c)), w) / 10;
@@ -73,7 +79,7 @@ export function createGround(layout) {
     const heap = Math.max(0, Math.min(1, (-e - 0.3) / 1.2)); // towards the middle of the path the sand lies deeper, so that there is something to dig in
     const dug = 0.16 * Math.exp(-((x - cave[0]) ** 2 + (z - cave[1]) ** 2) / 0.45); // the floor of the cave is fanned out
     const terrace = rise * Math.exp(-((((x - cave[0] - 0.1) ** 2 + (z - cave[1] - 0.5) ** 2) / 1.5) ** 1.5)); // the bay climbs to it, so that it shows over the carpet
-    return base - dug + terrace + soilN * (1 - sand) + (sandN - 0.075) * sand + 0.15 * heap * heap * (3 - 2 * heap);
+    return base - cut(x, z) - dug + terrace + soilN * (1 - sand) + (sandN - 0.075) * sand + 0.15 * heap * heap * (3 - 2 * heap);
   };
   const isLand = (x, z) => inPoly(x, z, landPoly);
   const landEdge = (x, z) => { // distance inside the land outline, ignoring sides that touch glass

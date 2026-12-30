@@ -13,7 +13,7 @@ export default base({
   name: 'The Blue Shore', water: 9.4, hour: 12,
   views: { near: { p: [54, 30, 165], t: [40, 21, 18], mm: 56, f: 145 } },
   bed: { x: BX, z: BZ, y: BY },
-  path: [[-119, 0, 70], [119, 0, 70]], rocks, crisp: 0.5, round: 0.3, worn: 0.6, sand: true, rubble: 620, paneTint: [2.05, 2.25, 2.6], litter: 0, leaves: 0.5, floaters: 0, pearls: 0, stoneTint: [1.75, 1.6, 1.35],
+  path: [[-119, 0, 70], [119, 0, 70]], rocks, crisp: 0.5, round: 0.3, worn: 0.6, sand: true, ripples: [2, 0.028], rubble: 620, paneTint: [2.05, 2.25, 2.6], litter: 0, leaves: 0.5, floaters: 0, pearls: 0, stoneTint: [1.75, 1.6, 1.35],
   epi: { anub: 0, buce: 0, bolb: 0, wood: 0, stone: 0, tufts: 0, sprigs: 0 }, noEpi: true,
   chemistry: { absorb: [0.08, 0.016, 0.005], scatter: 0.0035, haze: [0.1, 0.27, 0.42] },
   look: kelvinLook(-0.5, 1.35, (U) => { U.halo.value = 0.35; U.godray.value = 1.1; U.mist.value = 0.00007; U.backPool.value.setRGB(0.05, 0.13, 0.15); U.backAt.value.set(4.5, 6.6, 0); U.backReach.value.set(7, 2.2, 0); U.backWash.value.setRGB(0.004, 0.035, 0.1); }),
