@@ -55,7 +55,7 @@ export function createRig(world) {
      * One instanced draw. pose(state) returns { p, n, t } in world space (nodes); surface() returns tankMaterial options,
      * plus `alpha` (float node) for real blending, and `airy` (with `mask`) for things that are partly as clear as glass.
      */
-    draw({ name, geometry, base, count, pose, surface, where = 'wet', mirror = true, shadow = true, order = 0 }) {
+    draw({ name, geometry, base, count, pose, surface, where = 'wet', mirror = true, shadow = true, order = 0, organs = false }) {
       if (!count) return {}; // not every tank has everybody
       const rich = geometry.index.count > 900, half = rich ? shortIndex(geometry, geometry.userData.mid || 0.3, 0.006) : geometry.index; // up to about 500 pixels long: the outline moves by less than half a pixel
       const short = geometry.index.count > 900 ? shortIndex(geometry, 0.3 * (geometry.userData.coarse || 1)) : geometry.index;
@@ -94,7 +94,7 @@ export function createRig(world) {
       const put = (index, tag, opts, mat = m) => { const mesh = new Mesh(make(index), mat); mesh.name = name + tag; mesh.renderOrder = order; world.place(mesh, where, opts); return mesh; };
       const main = (index, tag) => put(index, tag, { mirror: false, shadow: false }, clear || m), nearMesh = main(geometry.index, ''), midMesh = main(half, ' mid'), farMesh = main(short, ' far'), tinyMesh = main(least, ' tiny'), allMesh = put(least, ' reflected', { mirror, shadow });
       allMesh.layers.disable(LAYER.WET); allMesh.layers.disable(LAYER.DRY);
-      const twins = solid ? [nearMesh, midMesh, farMesh, tinyMesh].map((a) => { const b = new Mesh(a.geometry, solid); b.name = a.name + ' solid'; b.renderOrder = order; world.place(b, where, { mirror: false, shadow: false }); return [a, b]; }) : [];
+      const twins = solid ? [nearMesh, midMesh, farMesh, tinyMesh].map((a) => { const b = new Mesh(a.geometry, solid); b.name = a.name + ' solid'; b.renderOrder = order - (organs ? 0.1 : 0); world.place(b, where, { mirror: false, shadow: false }); return [a, b]; }) : [];
       const l = { twins, midMesh, mid: midMesh.geometry, half: half.count / 3, midAt: geometry.userData.midAt || 0.24, tinyMesh, tiny: tinyMesh.geometry, least: least.count / 3, near: nearMesh.geometry, far: farMesh.geometry, nearMesh, farMesh, allMesh, base, count, full: geometry.index.count / 3, nearAt: geometry.userData.nearAt || (rich ? 0.8 : 0.24), short: short.count / 3, hidden: false };
       lods.push(l); return l;
     },

@@ -85,12 +85,12 @@ const PLAN = [
 function stage(name, share = 0) {
   const i = PLAN.findIndex((x) => x[0] === name), [, cost, words] = PLAN[i], done = PLAN.slice(0, i).reduce((a, x) => a + x[1], 0), pace = done ? Math.min(6, Math.max(0.3, (performance.now() - began) / 1000 / done)) : 1;
   opening.progress((done + cost * Math.min(0.97, share + 0.6 * (1 - share) + (share ? 0 : 0.35))) / whole, cost * pace * (1 - share));
-  if (words && !share) opening.say(words);
+  if (words && !share) opening.say(layout.words?.[name] ?? words);
 }
 const world = await buildWorld({ renderer, scene, layout, tier, lights, water, env }, (n) => stage(n));
 world.touch = createTouch(renderer);
 const frame = createFrame({ renderer, scene, camera, tier, water, lights, culler: world.culler });
-frame.ground = world.life?.agents.filter((a) => a.species === 'cory' || a.species === 'kuhli') ?? [];
+frame.ground = world.life?.agents.filter((a) => a.grounded || a.species === 'cory' || a.species === 'kuhli') ?? [];
 water.uni.mirror.value = frame.targets.mirror.texture; water.uni.depth.value = frame.targets.main.depthTexture; water.uni.shafts.value = frame.targets.vol.texture; water.uni.mirrorDepth.value = frame.targets.mirror.depthTexture;
 scene.add(createGlass({ env, fresnel: water.fresnel, mirrorTex: water.uni.mirror, beams: water.beams }));
 
@@ -139,7 +139,7 @@ renderer.setAnimationLoop((now) => {
     opening.progress(1, 0.3); if (shared.cam === 'window') rig.setMode('window'); else if (!shotMode && !q.has('still') && !shared.cam) rig.setMode('drift'); still = n; frame.reset(); }
   U.time.value += dt; U.dt.value = dt;
   if (!manual) { ui.update(dt, now); rig.update(dt); } else rig.settle(dt);
-  water.update(dt);
+  water.update(dt * (layout.pace ?? 1)); // a heavy liquid on a small world takes its time
   world.update(dt, camera); world.touch.update(dt);
   // Under water at night the eye adapts to the dark.
   dark += ((rig.inside ? lights.night * 0.25 : 0) - dark) * (1 - Math.exp(-dt * 1.2));

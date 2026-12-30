@@ -40,7 +40,7 @@ export function createNames({ el, world, camera, frame, onPick }) {
     const b = document.createElement('button'), more = document.createElement('small'), tag = { b, more, a: null, since: 0 };
     b.append('', more); b.addEventListener('click', () => { if (tag.a) onPick(tag.a); }); b.tabIndex = -1; el.append(b); tags.push(tag);
   }
-  const put = (tag, a, now) => { tag.a = a; tag.since = now; tag.b.classList.toggle('on', !!a); tag.b.tabIndex = a ? 0 : -1; if (a) { tag.b.firstChild.data = KIND[a.species] ?? a.species; tell(tag, now); } };
+  const put = (tag, a, now) => { tag.a = a; tag.since = now; tag.b.classList.toggle('on', !!a); tag.b.tabIndex = a ? 0 : -1; if (a) { tag.b.firstChild.data = a.kind ?? KIND[a.species] ?? a.species; tell(tag, now); } };
   const tell = (tag, now) => { const text = story && story.a === tag.a && now < story.to ? story.text : ''; if (tag.more.textContent !== text) tag.more.textContent = text; };
   /** Asks the finished picture itself: animals carry a negative depth there, so leaves, stones and other fish in front all count. */
   async function look(a, p, now) {

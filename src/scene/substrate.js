@@ -18,14 +18,16 @@ import { vertexNormals, placeSplit, fb, sstep, toEye, march } from './meshkit.js
 const SOIL = 1.28, SAND = 1.2, GRAINS = 104, GRAVEL = 6.8; // tile sizes, world units. The drainage gravel is the sand tile, larger.
 const DEPTH = 0.044; // relief of the soil tile
 
+const TONE = vec3(...(layout0.sandTone ?? [1, 1, 1])); // a tank with ground of another mineral
+const SILT = layout0.sandTone ? TONE.mul(1.7) : vec3(1); // and what settles on it
 const soilColor = (id) => mix(mix(color(0x231a13), color(0x41352a), smoothstep(0.0, 0.5, id)), color(0x534535), smoothstep(0.6, 1.0, id).mul(0.8));
 /** One stone: mostly buff quartz of slightly different tones, some ochre and grey, few pale or dark ones. */
 const sandColor = (id) => {
   const c = mix(color(0xa98f6d), color(0xc6b595), smoothstep(0.24, 0.8, id));
   const d = mix(mix(c, color(0xd2c6af), smoothstep(0.9, 0.91, id)), color(0xa08059), smoothstep(0.24, 0.23, id));
-  return mix(mix(d, color(0x8f8a80), smoothstep(0.14, 0.13, id)), color(0x685d50), smoothstep(0.035, 0.03, id));
+  return mix(mix(d, color(0x8f8a80), smoothstep(0.14, 0.13, id)), color(0x685d50), smoothstep(0.035, 0.03, id)).mul(TONE);
 };
-const sandMean = vec3(0.47, 0.355, 0.225); // what the stones above come to, seen from too far to tell them apart
+const sandMean = vec3(0.47, 0.355, 0.225).mul(TONE); // what the stones above come to, seen from too far to tell them apart
 /** 0 close up, 1 where a grain is about as wide as a pixel px: there it would only sparkle. */
 const blurred = (px) => smoothstep(0.0028, 0.0105, px);
 
@@ -131,7 +133,7 @@ function materials(renderer, dug) {
     const fresh = smoothstep(0.3, 0.95, stirred.mul(1.15).add(nm.w.sub(0.5).mul(0.45)).add(mid.z.sub(0.5).mul(0.5)).add(0.02)).mul(smoothstep(0, 0.12, stirred)).toVar();
     let cs = tone(s).mul(mix(0.6, 0.38, under)).mul(big.x.sub(0.5).mul(1.1).add(1)).mul(land.mul(-0.4).add(1)).mul(cavity(sm, 0.25));
     // Crumbled leaf and root matter fills the gaps between the pellets, most of it on land and in corners.
-    cs = mix(cs, mix(color(0x231a12), color(0x4c3b28).mul(land.mul(-0.35).add(1)), mid.z), smoothstep(0.45, 0.7, mid.y.add(s.w.sub(0.5).mul(-0.35))).mul(mix(0.35, 0.75, land)));
+    cs = mix(cs, mix(color(0x231a12), color(0x4c3b28).mul(land.mul(-0.35).add(1)), mid.z).mul(SILT), smoothstep(0.45, 0.7, mid.y.add(s.w.sub(0.5).mul(-0.35))).mul(mix(0.35, 0.75, land)));
     const settle = smoothstep(0.5, 0.0, g.y).mul(0.5).add(smoothstep(0.47, 0.72, big.y).mul(0.55)).add(smoothstep(-0.45, 0.0, e).mul(0.45)).clamp(0, 1).toVar();
     // Mulm: brown flock between the stones, in the lee of rocks, in ripple troughs and along the soil line.
     const flock = smoothstep(0.42, 0.7, mid.z.mul(0.5).add(big.z.mul(0.2)).add(settle.mul(0.42)).add(g.w.mul(-0.1)).add(n.w.sub(0.55).mul(-0.5))).mul(settle.mul(0.75).add(0.12)).toVar();
@@ -139,7 +141,7 @@ function materials(renderer, dug) {
     const next = tile(sandT, SAND * 4.6, 0.3), nc = next.c(xz).toVar(), nn2 = next.m(xz).toVar(), drift = smoothstep(0.35, 0.65, sorted.z.mul(0.5).add(mid.x.mul(0.5))).mul(0.6).add(0.4).mul(blur).mul(isSoil.oneMinus()).toVar();
     const coarse = mix(1, dot(tone(nc), vec3(0.3, 0.6, 0.1)).div(0.37).mul(nn2.z.mul(0.5).add(0.6)).clamp(0.45, 1.5), drift.mul(0.5)).mul(mix(1, big.z.sub(0.5).mul(0.9).add(mid.y.sub(0.5).mul(0.7)).add(1), blur)).toVar();
     const tint = mix(vec3(0.86, 0.8, 0.72), vec3(1.08, 1.07, 1.05), smoothstep(0.3, 0.7, mid.x.mul(0.6).add(big.y.mul(0.4))));
-    const cn = mix(mix(tone(n), sandMean, blur.mul(0.65)).mul(0.44).mul(tint).mul(coarse).mul(g.w.mul(layout0.ripples ? 0.24 : 0.1).add(1)), mix(color(0x3d2f1e), color(0x75603f), mid.z), flock.mul(0.75).mul(fresh.oneMinus())).mul(mix(vec3(1), vec3(1.3, 1.32, 1.36), fresh)).mul(mix(cavity(nm, 0.24), 0.78, blur.mul(0.6)));
+    const cn = mix(mix(tone(n), sandMean, blur.mul(0.65)).mul(0.44).mul(tint).mul(coarse).mul(g.w.mul(layout0.ripples ? 0.24 : 0.1).add(1)), mix(color(0x3d2f1e), color(0x75603f), mid.z).mul(SILT), flock.mul(0.75).mul(fresh.oneMinus())).mul(mix(vec3(1), vec3(1.3, 1.32, 1.36), fresh)).mul(mix(cavity(nm, 0.24), 0.78, blur.mul(0.6)));
     const c = mix(cn, cs.mul(fresh.mul(-0.25).add(1)), isSoil).mul(nook), nx = mix(nm.xy, sm.xy, isSoil).sub(0.5).mul(2).mul(blur.mul(isSoil.oneMinus()).mul(-0.6).add(1)).add(nn2.xy.sub(0.5).mul(drift).mul(0.9)).toVar();
     const contact = smoothstep(-0.05, 0.4, g.y).mul(0.5).add(0.5);
     const ao = mix(mix(nm.z, 0.85, blur.mul(0.6)), sm.z, isSoil).mul(contact).mul(nook), gloss = nm.w.mul(0.24).add(0.34).add(flock.mul(0.4)).add(blur.mul(0.04)); // a wet film over every stone
