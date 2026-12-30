@@ -7,7 +7,7 @@ export const TANKS = {
   stones: { name: 'Wind Over Grass', mood: 'open, light', ready: true, load: () => import('./stones.js') },
   blue: { name: 'The Blue Shore', mood: 'wide, cool', ready: true, load: () => import('./blue.js') },
   tide: { name: 'Low Tide', mood: 'warm, drowsy', ready: true, load: () => import('./tide.js') },
-  far: { name: 'Far From Here', mood: 'strange, tender', ready: false, load: () => import('./far.js') },
+  far: { name: 'Far From Here', mood: 'strange, tender', ready: true, load: () => import('./far.js') },
 };
 const asked = new URLSearchParams(globalThis.location?.search ?? '').get('tank');
 let last; try { last = localStorage.dioTank; } catch { /* storage is off */ }

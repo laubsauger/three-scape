@@ -58,7 +58,7 @@ Nobody follows a fixed path. Each animal gets hungry, tired, curious or scared, 
 
 The lamps warm up in the evening, and at night there is only a little moonlight. If you don't want to wait, drag the time yourself, let a whole day pass in 24 minutes, or pick a light and keep it: warm evening, daylight, plant light or moonlight.
 
-## Five more tanks
+## Six more tanks
 
 The icon with the small tank, or `T`, brings up the others. Each has its own water, light and animals, and the page remembers which one you were in.
 
@@ -86,6 +86,14 @@ The icon with the small tank, or `T`, brings up the others. Each has its own wat
     <td colspan="2" align="center"><sub>Low Tide</sub></td>
   </tr>
 </table>
+
+### And one from far away
+
+<img src="docs/media/tank-far.jpg" width="100%" alt="A plum coloured sea under a great arch, with glassy ring shaped animals, a tall five legged walker and a meadow of small red hoops.">
+
+Far From Here is a shallow sea on the moon of another planet. One rule holds it together: nothing that lives there has an end. Plants leave the ground and come back to it. The animals are rings. They swim in trains, and the last one slips through all the others to get to the front. The great arches are what is left of the ones that came before.
+
+How that world works is written down in [`docs/far/world.md`](docs/far/world.md).
 
 ## Things to try
 
