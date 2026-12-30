@@ -1,1 +1,293 @@
-export function buildLife() {}
+// Who lives in the far sea, and what they want. Units are 10 cm and seconds. Everything here is plain numbers; bodies.js turns them into flesh.
+// Threaders swim in trains and slip through one another; the gate combs them; breathers let rings of gas rise; moorings drink those in the air;
+// pennies roll over the sand; stilts walk among them all. What one does another notices.
+import { createRig } from '../life/rig.js';
+import { rng, noise3 } from '../core/noise.js';
+import { HALF, WATER_Y } from '../config.js';
+import { U } from '../core/env.js';
+import { gladeOf } from './where.js';
+import * as B from './bodies.js';
+
+const TAU = Math.PI * 2, cl = (v, a = 0, b = 1) => Math.min(b, Math.max(a, v)), ss = (a, b, v) => { const t = cl((v - a) / (b - a)); return t * t * (3 - 2 * t); }, mix = (a, b, t) => a + (b - a) * t, ease = (r, dt) => 1 - Math.exp(-r * dt), hyp = Math.hypot;
+const dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2], cross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]], len = (a) => hyp(a[0], a[1], a[2]), unit = (a) => { const l = len(a) || 1; return [a[0] / l, a[1] / l, a[2] / l]; }, gap = (a, b) => hyp(a[0] - b[0], a[1] - b[1], a[2] - b[2]);
+const qmul = (a, b) => [a[3] * b[0] + a[0] * b[3] + a[1] * b[2] - a[2] * b[1], a[3] * b[1] - a[0] * b[2] + a[1] * b[3] + a[2] * b[0], a[3] * b[2] + a[0] * b[1] - a[1] * b[0] + a[2] * b[3], a[3] * b[3] - a[0] * b[0] - a[1] * b[1] - a[2] * b[2]], qnorm = (q) => { const l = hyp(...q) || 1; return q.map((v) => v / l); };
+const zOf = (q) => [2 * (q[0] * q[2] + q[1] * q[3]), 2 * (q[1] * q[2] - q[0] * q[3]), 1 - 2 * (q[0] * q[0] + q[1] * q[1])];
+/** The shortest turn that takes direction a to b. */
+const between = (a, b) => { const c = cross(a, b), d = dot(a, b); if (d < -0.9999) return [0, 1, 0, 0]; return qnorm([c[0], c[1], c[2], 1 + d]); };
+const basis = (x, y, z) => { const t = x[0] + y[1] + z[2]; let q; if (t > 0) { const s = Math.sqrt(t + 1) * 2; q = [(y[2] - z[1]) / s, (z[0] - x[2]) / s, (x[1] - y[0]) / s, s / 4]; } else if (x[0] > y[1] && x[0] > z[2]) { const s = Math.sqrt(1 + x[0] - y[1] - z[2]) * 2; q = [s / 4, (y[0] + x[1]) / s, (z[0] + x[2]) / s, (y[2] - z[1]) / s]; } else if (y[1] > z[2]) { const s = Math.sqrt(1 + y[1] - x[0] - z[2]) * 2; q = [(y[0] + x[1]) / s, s / 4, (z[1] + y[2]) / s, (z[0] - x[2]) / s]; } else { const s = Math.sqrt(1 + z[2] - x[0] - y[1]) * 2; q = [(z[0] + x[2]) / s, (z[1] + y[2]) / s, s / 4, (x[1] - y[0]) / s]; } return q; };
+
+export function buildLife(world) {
+  const rig = createRig(world), d = rig.data, { layout } = world, rand = rng(2024), glade = gladeOf(layout), rnd = (a, b) => a + (b - a) * rand(), pick = (l) => l[(rand() * l.length) | 0];
+  const bed = (x, z) => (world.sand ? world.sand.surface(x, z) : world.ground.bed(x, z));
+
+  // How much room there is at a place, up to the horn, the ground and the panes. Worked out once on a coarse grid.
+  const C = 0.25, NX = 97, NY = 45, NZ = 37, room = new Float32Array(NX * NY * NZ);
+  { const caps = []; for (const w of layout.wood) for (let i = 0; i < w.pts.length - 1; i++) { const a = w.pts[i].map((v) => v / 10), b = w.pts[i + 1].map((v) => v / 10); caps.push([a[0], a[1], a[2], b[0] - a[0], b[1] - a[1], b[2] - a[2], (b[0] - a[0]) ** 2 + (b[1] - a[1]) ** 2 + (b[2] - a[2]) ** 2, Math.max(a[3], b[3])]); } room.fill(3);
+    for (const [x, y, z, dx, dy, dz, l2, r] of caps) { const R = r + 1.6, lo = [Math.min(x, x + dx) - R, Math.min(y, y + dy) - R, Math.min(z, z + dz) - R], hi = [Math.max(x, x + dx) + R, Math.max(y, y + dy) + R, Math.max(z, z + dz) + R], a = [Math.max(0, Math.floor((lo[0] + 12) / C)), Math.max(0, Math.floor(lo[1] / C)), Math.max(0, Math.floor((lo[2] + 4.5) / C))], b = [Math.min(NX - 1, Math.ceil((hi[0] + 12) / C)), Math.min(NY - 1, Math.ceil(hi[1] / C)), Math.min(NZ - 1, Math.ceil((hi[2] + 4.5) / C))];
+      for (let k = a[2]; k <= b[2]; k++) for (let j = a[1]; j <= b[1]; j++) for (let i = a[0]; i <= b[0]; i++) { const px = i * C - 12 - x, py = j * C - y, pz = k * C - 4.5 - z, t = cl((px * dx + py * dy + pz * dz) / l2), e = hyp(px - dx * t, py - dy * t, pz - dz * t) - r, n = (k * NY + j) * NX + i; if (e < room[n]) room[n] = e; } } }
+  const horn = (x, y, z) => { const fx = cl((x + 12) / C, 0, NX - 1.001), fy = cl(y / C, 0, NY - 1.001), fz = cl((z + 4.5) / C, 0, NZ - 1.001), i = fx | 0, j = fy | 0, k = fz | 0, u = fx - i, v = fy - j, w = fz - k, n = (k * NY + j) * NX + i, m = n + NX * NY; return mix(mix(mix(room[n], room[n + 1], u), mix(room[n + NX], room[n + NX + 1], u), v), mix(mix(room[m], room[m + 1], u), mix(room[m + NX], room[m + NX + 1], u), v), w); };
+  const wetRoom = (x, y, z) => Math.min(horn(x, y, z), 11.85 - Math.abs(x), 4.4 - Math.abs(z), y - bed(x, z), WATER_Y - 0.05 - y);
+  const airRoom = (x, y, z) => Math.min(horn(x, y, z), 11.7 - Math.abs(x), 4.3 - Math.abs(z), y - WATER_Y, 10.9 - y);
+  const slope = (f, x, y, z, e = 0.15) => unit([f(x + e, y, z) - f(x - e, y, z), f(x, y + e, z) - f(x, y - e, z), f(x, y, z + e) - f(x, y, z - e)]);
+
+  const agents = [], log = [], hits = [], foods = world.foods, sim = { mute: true };
+  const M = { rig, world, agents, foods, t: 100, day: 1, hour: 14, viewer: null, log(text) { const l = log[log.length - 1]; if (l?.text === text && M.t - l.t < 45) return; log.push({ t: M.t, hour: M.hour, text }); if (log.length > 40) log.shift(); }, highlight(at, radius, label, score, seconds) { hits.push({ at, radius, label, score, from: M.t, to: M.t + seconds }); if (hits.length > 12) hits.shift(); } };
+  const ripple = (x, z, r, h) => { if (!sim.mute && Math.abs(x) < 11.9 && Math.abs(z) < 4.4) world.water.ripple(x, z, r, h); };
+  const add = (species, kind, name, size, base, i, o) => { const a = { species, kind, name, len: size * 2, size, slot: base + i, x: 0, y: 0, z: 0, q: [0, 0, 0, 1], seed: rand(), say: -1, state: '', ...o }; agents.push(a); return a; };
+  const say = (a) => { if (a && a.say < 0) a.say = 0; };
+
+  // ---------------------------------------------------------------- threaders
+  const TRAINS = 6, PER = 6, thBase = rig.alloc(TRAINS * PER), trains = [], STEP = 0.05;
+  class Train {
+    constructor(n) {
+      this.n = n; this.dir = unit([rnd(-1, 1), rnd(-0.15, 0.15), rnd(-0.4, 0.4)]); this.turn = [0, 0, 0]; this.speed = 0.45; this.gap = 0.42; this.mode = 'wander'; this.until = 0; this.tempo = rnd(0.88, 1.12); this.pass = null; this.rest = rnd(1, 5); this.spread = 0;
+      this.p = freeWater(0.75); this.path = []; for (let i = 0; i < 90; i++) this.path.push(this.p.map((v, k) => v - this.dir[k] * STEP * (90 - i))); this.over = 0; this.S = 0;
+      this.rings = [...Array(PER)].map((_, i) => add('threader', 'Threader', `Threader ${n * PER + i + 1}`, rnd(0.165, 0.245), thBase, n * PER + i, { train: this, o: i, w: 1, wob: 0, wobP: rand() * 6, roll: rand() * 6, gloss: 0.2 + rand() * 0.3, age: rand(), v: [0, 0, 0], nx: rand() * 50, turnQ: null })); for (const r of this.rings) { [r.x, r.y, r.z] = this.at(r.o * this.gap); r.q = between([0, 0, 1], this.dir); }
+      this.aim();
+    }
+    /** A place on the way the first one took, s behind it. */
+    at(s) { const f = s / STEP - this.over / STEP, n = this.path.length; if (f <= 0) { const k = cl(s / Math.max(1e-6, this.over)), a = this.path[n - 1]; return [0, 1, 2].map((i) => mix(this.p[i], a[i], k)); } const i = Math.min(n - 2, Math.floor(f)), u = Math.min(1, f - i), a = this.path[n - 1 - i], b = this.path[n - 2 - i]; return [0, 1, 2].map((k) => mix(a[k], b[k], u)); }
+    aim(p, reach = 0.6) { this.to = p || this.wish(); this.reach = reach; this.since = 0; }
+    /** Somewhere with room. Now and then the way leads through an arch. */
+    wish() { if (rand() < 0.4) { const h = pick(holes); return [h[0] + rnd(-0.5, 0.5), h[1] + rnd(-0.4, 0.4), h[2] + rnd(-0.6, 0.6)]; } let best = null, far = -1; for (let i = 0; i < 5; i++) { const p = freeWater(0.7), g = gap(p, this.p) * (0.5 + rand()) - trains.reduce((s, t) => s + (t !== this ? 2.5 * Math.exp(-gap(t.p, p)) : 0), 0) - Math.abs(p[2]) * 0.3; if (g > far) { far = g; best = p; } } return best; }
+    set(mode, seconds) { this.mode = mode; this.until = M.t + seconds; for (const r of this.rings) r.state = mode; }
+    think() {
+      const night = M.day < 0.12;
+      if (this.mode === 'dart' && M.t > this.until) { this.set('wander', 20); this.aim(); }
+      if (['wander', 'coast', 'feed'].includes(this.mode)) {
+        if (night && !this.food) { this.wheel(); return; }
+        if (M.t > this.until) { const k = rand(); if (k < 0.3) this.set('coast', rnd(6, 14)); else if (k < 0.5) this.set('feed', rnd(18, 34)); else this.set('wander', rnd(14, 30)); }
+        const f = foods.filter((q) => q.live && q.y < WATER_Y - 0.25 && gap([q.x, q.y, q.z], this.p) < 5).sort((a, b) => gap([a.x, a.y, a.z], this.p) - gap([b.x, b.y, b.z], this.p))[0]; this.food = f || null;
+        if (gap(this.p, this.to) < this.reach || this.since > 26) this.aim();
+      }
+      if (this.mode === 'wheel' && !night && M.day > 0.2) { this.set('wander', 20); this.aim(); }
+    }
+    /** At night a train closes until its first swims behind its last, and turns. */
+    wheel() {
+      this.set('wheel', 1e9); const two = trains.find((t) => t.mode === 'wheel' && t.wh.big && t.n === 0);
+      if (this.n < 2) { const w = bigWheel; this.wh = { c: w.c, a: w.a, b: w.b, r: w.r, big: true, shift: this.n * Math.PI }; void two; } else { let c = freeWater(1.0); for (let i = 0; i < 30; i++) { const p = freeWater(0.95); if (p[1] < 4.8 && trains.every((t) => t.mode !== 'wheel' || gap(t.wh.c, p) > 2) && (gap(p, this.p) < gap(c, this.p) || i === 0)) c = p; } const w = rand() * TAU, a = [Math.cos(w), rnd(-0.25, 0.25), Math.sin(w)], u = unit(a); this.wh = { c, a: u, b: unit(cross(u, cross([0, 1, 0], u))), r: 0.52, shift: 0 }; }
+    }
+    step(dt) {
+      this.since += dt; const t = M.t; let goal = this.to, want = 0.46 * this.tempo, sharp = 1.0, room = 0.55, g = 0.4, avoid = 1;
+      if (this.mode === 'coast') { want = 0.2; g = 0.46; } else if (this.mode === 'feed') { want = 0.2; g = 0.62; } else if (this.mode === 'dart') { want = 2.6 * ss(0, 0.5, this.until - t) + 0.5; g = 0.16; sharp = 2.4; }
+      if (this.food && this.mode !== 'dart' && this.mode !== 'gate') { goal = [this.food.x, this.food.y, this.food.z]; want = 0.85; sharp = 2.2; room = 0.35; }
+      if (this.mode === 'gate') { const s = this.leg; goal = s.pts[s.i](); room = 0.3; avoid = s.i === 0 ? 1 : 0; sharp = 1.7; want = s.i === 0 ? 0.55 : 0.36; g = 0.36; if (s.i === 0 && gap(this.p, goal) > 2.5) want = 0.7; const near = gap(this.p, goal); if (near < (s.i === 0 ? 0.45 : 0.3) || (s.i && dot(this.dir, unit([goal[0] - this.p[0], goal[1] - this.p[1], goal[2] - this.p[2]])) < -0.2)) { if (++s.i >= s.pts.length) { this.set('wander', 15); this.aim(); gate.busy = null; for (const r of this.rings) r.gloss = 1; } } else if (this.since > 45 && s.i === 0) { this.set('wander', 10); this.aim(); gate.busy = null; } }
+      if (this.mode === 'chase') { const b = this.gas; if (!b.live || b.y > WATER_Y - 0.4 || this.p[1] > WATER_Y - 0.5) { this.set('wander', 14); this.aim(); } else { const under = this.p[1] < b.y - 0.1 && hyp(this.p[0] - b.x, this.p[2] - b.z) < 0.5; goal = under || this.up ? [b.x, b.y + 0.7, b.z] : [b.x, b.y - 0.5, b.z]; this.up ||= under; want = 1.05; sharp = 2.6; room = 0.25; g = 0.3; if (this.p[1] > b.y + 0.4) { this.set('wander', 14); this.aim(); } } }
+      if (this.mode === 'wheel') { const w = this.wh, r = [this.p[0] - w.c[0], this.p[1] - w.c[1], this.p[2] - w.c[2]], u = dot(r, w.a), v = dot(r, w.b), off = len(r), a = Math.atan2(v, u), lead = off > w.r * 2.2 ? 0 : 0.7, at = a + lead; goal = [0, 1, 2].map((i) => w.c[i] + (w.a[i] * Math.cos(at) + w.b[i] * Math.sin(at)) * w.r); sharp = 3.2; room = w.big ? 0.2 : 0.3; g = (TAU * w.r) / (w.big ? 12 : 6); const on = off < w.r * 1.35; want = on ? (TAU * w.r) / 50 : 0.4; w.on = mix(w.on ?? 0, on ? 1 : 0, ease(0.6, dt)); if (w.big && on) { const slip = ((t * (TAU / 50) + w.shift - a) % TAU + TAU + Math.PI) % TAU - Math.PI; want *= cl(1 + slip * 1.4, 0.25, 2.6); } if (this.rings[0].o === 0) avoid = w.on > 0.5 ? 0 : 1; }
+      this.speed += (want - this.speed) * ease(this.mode === 'dart' ? 9 : 0.9, dt); this.gap += (g - this.gap) * ease(this.mode === 'dart' ? 5 : 0.5, dt);
+      // Where to: towards the goal, never in a straight line, round whatever stands in the way.
+      let w = unit([goal[0] - this.p[0], goal[1] - this.p[1], goal[2] - this.p[2]]); const free = this.mode === 'gate' && avoid === 0 ? 0 : this.mode === 'wheel' ? 0 : 0.32, k = this.n * 13; w = [w[0] + free * (noise3(t * 0.21, k, 1) - 0.5) * 2, w[1] * 0.85 + free * (noise3(t * 0.17, k, 5) - 0.5) * 1.1, w[2] + free * (noise3(t * 0.23, k, 9) - 0.5) * 2];
+      if (avoid) for (const s of [0.15, 0.6, 1.2]) { const x = this.p[0] + this.dir[0] * s, y = this.p[1] + this.dir[1] * s, z = this.p[2] + this.dir[2] * s, m = wetRoom(x, y, z); if (m < room) { const n = slope(wetRoom, x, y, z), f = ((room - m) / room) * (2.8 - s) * 1.3; for (let i = 0; i < 3; i++) w[i] += n[i] * f; } }
+      if (this.mode === 'wander' || this.mode === 'coast') { for (const o of trains) if (o !== this) { const e = gap(o.p, this.p); if (e < 1.3 && e > 1e-3) for (let i = 0; i < 3; i++) w[i] += ((this.p[i] - o.p[i]) / e) * (1.3 - e); } const e = gap([gate.x, gate.y, gate.z], this.p); if (e < 1.9) for (let i = 0; i < 3; i++) w[i] += ((this.p[i] - [gate.x, gate.y, gate.z][i]) / e) * (1.9 - e) * 1.4; }
+      w = unit(w); const c = cross(this.dir, w), most = sharp * (0.6 + this.speed * 0.9), ang = Math.atan2(len(c), dot(this.dir, w)), ax = unit(c), rate = Math.min(most, ang * 2.4);
+      for (let i = 0; i < 3; i++) this.turn[i] += (ax[i] * rate - this.turn[i]) * ease(4, dt);
+      const dv = cross(this.turn, this.dir); this.dir = unit([0, 1, 2].map((i) => this.dir[i] + dv[i] * dt)); if (this.mode !== 'gate' && this.mode !== 'chase') { this.dir[1] = cl(this.dir[1], -0.75, 0.75); this.dir = unit(this.dir); }
+      const go = this.speed * dt; for (let i = 0; i < 3; i++) this.p[i] += this.dir[i] * go;
+      if (avoid) { const m = wetRoom(...this.p); if (m < 0.22) { const n = slope(wetRoom, ...this.p), f = (0.22 - m) * ease(6, dt); for (let i = 0; i < 3; i++) this.p[i] += n[i] * f; } }
+      this.p[0] = cl(this.p[0], -11.6, 11.6); this.p[2] = cl(this.p[2], -4.15, 4.15); this.p[1] = cl(this.p[1], bed(this.p[0], this.p[2]) + 0.24, WATER_Y - 0.28);
+      { const l = this.path[this.path.length - 1]; let e = gap(l, this.p); while (e > STEP) { const q = this.path[this.path.length - 1], v = unit([this.p[0] - q[0], this.p[1] - q[1], this.p[2] - q[2]]); this.path.push([q[0] + v[0] * STEP, q[1] + v[1] * STEP, q[2] + v[2] * STEP]); if (this.path.length > 130) this.path.shift(); e -= STEP; } this.over = e; }
+      // The last one draws itself together, slips through all the others, who widen for it, and opens at the front.
+      const n = this.rings.length, order = this.rings.slice().sort((a, b) => a.o - b.o);
+      if (!this.pass) { this.rest -= dt; if (this.rest < 0 && this.mode !== 'dart' && !(this.mode === 'wheel' && this.wh.on > 0.3) && this.mode !== 'gate') { this.pass = { r: order[n - 1], t: 0, T: (this.mode === 'coast' || this.mode === 'feed' ? 4.6 : 3.4) / this.tempo }; for (const r of this.rings) r.o0 = Math.round(r.o); } }
+      else { const P = this.pass; P.t += dt; const u = cl((P.t - 0.9) / P.T), e = u * u * (3 - 2 * u); for (const r of this.rings) r.o = r === P.r ? mix(n - 1, 0, e) : r.o0 + ss(0.0, 1, (e * (n - 1) - (n - 1 - r.o0 - 0.8)) / 1.6) ; if (P.t > 0.9 + P.T) { for (const r of this.rings) r.o = r === P.r ? 0 : r.o0 + 1; this.pass = null; this.rest = this.mode === 'coast' ? rnd(5, 12) : rand() < 0.25 ? rnd(4, 9) : rnd(0.4, 1.6); } }
+      for (const r of this.rings) {
+        const passing = this.pass && r === this.pass.r; let W = this.mode === 'feed' ? 1.22 : this.mode === 'dart' ? 0.84 : this.mode === 'gate' ? 0.8 : 1;
+        if (passing) W *= mix(1, 0.7, ss(0, 0.9, this.pass.t) * ss(this.pass.T + 0.9, this.pass.T + 0.1, this.pass.t)); else if (this.pass) { const e = (r.o - this.pass.r.o) / 0.62; W *= 1 + 0.26 * Math.exp(-e * e) * ss(0.2, 1, this.pass.t); }
+        const w0 = r.w; r.w += (W - r.w) * ease(passing ? 5 : 4, dt); if (this.pass && !passing && Math.abs(r.o - this.pass.r.o) < 0.12) r.wob = Math.max(r.wob, 0.055); r.wob += (0.012 - r.wob) * ease(0.55, dt); r.wobP += dt * (4.6 + r.seed); r.roll += dt * (1.1 + this.speed * 2.6 + Math.abs(r.w - w0) * 30);
+        const s = r.o * this.gap + 0.02, q = this.at(s), a = this.at(Math.max(0, s - 0.09)), b = this.at(s + 0.09), T = unit([a[0] - b[0], a[1] - b[1], a[2] - b[2]]), loose = (this.mode === 'feed' ? 0.17 : this.mode === 'gate' || this.mode === 'wheel' ? 0.01 : 0.075) * (this.pass ? 0.35 : 1); r.loose = mix(r.loose ?? 0, loose, ease(1.2, dt));
+        const side = unit(cross([0, 1, 0], T)), up = cross(T, side), n1 = (noise3(t * 0.31, r.nx, 2) - 0.5) * 2 * r.loose, n2 = (noise3(t * 0.27, r.nx, 7) - 0.5) * 2 * r.loose, bob = 0.012 * Math.sin(r.roll * 1.9); const to = [q[0] + side[0] * n1 + up[0] * n2 + T[0] * bob, q[1] + side[1] * n1 + up[1] * n2 + T[1] * bob, q[2] + side[2] * n1 + up[2] * n2 + T[2] * bob];
+        const f = ease(this.mode === 'dart' ? 14 : 7, dt), ox = r.x, oy = r.y, oz = r.z; r.x += (to[0] - r.x) * f; r.y += (to[1] - r.y) * f; r.z += (to[2] - r.z) * f; r.vx = (r.x - ox) / dt; r.vy = (r.y - oy) / dt; r.vz = (r.z - oz) / dt;
+        const z = zOf(r.q), k = ease(5.5, dt), tilt = 0.12 * r.loose / 0.075, z1 = unit([mix(z[0], T[0] + side[0] * n2 * 2 * tilt, k), mix(z[1], T[1] + n1 * 2 * tilt, k), mix(z[2], T[2] + side[2] * n2 * 2 * tilt, k)]); r.q = qnorm(qmul(between(z, z1), r.q));
+        r.gloss += (0.15 - r.gloss) * dt * 0.004; r.speed = this.speed;
+        for (const f2 of foods) if (f2.live && !f2.by && gap([f2.x, f2.y, f2.z], [r.x, r.y, r.z]) < r.size * r.w + 0.06) { f2.by = r; r.wob = 0.06; }
+      }
+    }
+  }
+  const freeWater = (m) => { for (let i = 0; i < 300; i++) { const x = rnd(-11, 11), z = rnd(-3.6, 3.6), y = rnd(bed(x, z) + 0.7, WATER_Y - 0.7); if (wetRoom(x, y, z) > m) return [x, y, z]; } return [0, 4, 1]; };
+
+  // The middles of the arches, for whoever likes to swim through them.
+  const holes = [[-3, 3.6, 0], [-5, 3.0, 0.3], [0, 3.2, -0.6], [9.6, 2.6, -0.4], [-9.0, 2.6, -3.9]].filter((p) => wetRoom(...p) > 0.5); if (!holes.length) holes.push([0, 4, 1]);
+  const bigWheel = (() => { const c = layout.wood.filter((w) => w.group === 'M' && w.pts.length > 8), at = (k) => [0, 1, 2].map((i) => c.reduce((s, w) => s + w.pts[Math.round(k * (w.pts.length - 1))][i], 0) / c.length / 10), m = at(0.42), t = unit([at(0.55)[0] - at(0.3)[0], at(0.55)[1] - at(0.3)[1], at(0.55)[2] - at(0.3)[2]]), a = unit(cross(t, [0, 1, 0])); let r = 0.8; for (; r < 1.3; r += 0.04) { let ok = 1e9; for (let i = 0; i < 24; i++) { const w = (i / 24) * TAU, b = cross(a, t), p = [0, 1, 2].map((k) => m[k] + (a[k] * Math.cos(w) + b[k] * Math.sin(w)) * r); ok = Math.min(ok, horn(...p)); } if (ok > 0.27) break; } return { c: m, a, b: cross(a, t), r }; })();
+
+  // ---------------------------------------------------------------- the gate
+  const gate = add('gate', 'The gate', 'The gate', 0.95, rig.alloc(1), 0, { len: 2.6, x: -2.6, y: 3.7, z: 0.2, yaw: 0.5, pitch: 0, yv: 0, wide: 1, breath: 0, rip: 2, ripA: 0, gather: 0, next: 25, busy: null, home: [-2.4, 3.75, 0.2], sp: 0.1 });
+  const axisOf = (g) => [Math.cos(g.pitch) * Math.cos(g.yaw), Math.sin(g.pitch), Math.cos(g.pitch) * Math.sin(g.yaw)];
+  gate.tail = [1, 2, 3].map((k) => { const a = axisOf(gate); return [0, 1, 2].map((i) => [gate.x, gate.y, gate.z][i] - a[i] * 0.88 * k); });
+  function moveGate(dt) {
+    const g = gate, t = M.t, night = M.day < 0.12, T = g.busy; g.breath += dt / 7.5;
+    const ph = g.breath % 1, br = ph < 0.4 ? ss(0, 0.4, ph) : 1 - ss(0.4, 1, ph), near = T && T.mode === 'gate' ? ss(3.2, 1.2, gap(T.p, [g.x, g.y, g.z])) : 0; g.wide += (0.95 + br * 0.09 + near * 0.12 - (night ? 0.06 : 0) - g.wide) * ease(2.2, dt); g.gather += ((night ? 0.8 : 0) - g.gather) * ease(0.25, dt);
+    // It drifts under the great arch as if it were thinking, and turns to whoever is on the way to it.
+    const home = [g.home[0] + 1.1 * Math.sin(t * 0.021) + 0.5 * Math.sin(t * 0.047 + 1), g.home[1] + 0.3 * Math.sin(t * 0.033 + 2) + (br - 0.5) * 0.05, g.home[2] + 0.6 * Math.sin(t * 0.027 + 4)]; let yaw = Math.atan2(home[2] - g.z, home[0] - g.x) * 0 + 0.55 + 0.75 * Math.sin(t * 0.017) + 0.3 * Math.sin(t * 0.041 + 2), pitch = 0.1 + 0.1 * Math.sin(t * 0.05); if (night) pitch = 0.75;
+    if (T && T.leg?.i === 0) { const b = [T.p[0] - g.x, T.p[1] - g.y, T.p[2] - g.z]; yaw = Math.atan2(b[2], b[0]); pitch = cl(Math.atan2(b[1], hyp(b[0], b[2])), -0.3, 0.3); const to = Math.atan2(Math.sin(yaw - g.yaw), Math.cos(yaw - g.yaw)); if (Math.abs(to) > 1.1) yaw = g.yaw + Math.sign(to) * 1.1; } else if (T) { yaw = g.yaw; pitch = g.pitch; }
+    const e = Math.atan2(Math.sin(yaw - g.yaw), Math.cos(yaw - g.yaw)); g.yv += (cl(e * 0.5, -0.22, 0.22) - g.yv) * ease(0.8, dt); g.yaw += g.yv * dt; g.pitch += (pitch - g.pitch) * ease(0.4, dt);
+    const still = T && T.leg?.i > 0 ? 0.1 : 1, ox = g.x, oy = g.y, oz = g.z; g.x += cl(home[0] - g.x, -0.12, 0.12) * dt * still; g.y += cl(home[1] - g.y, -0.1, 0.1) * dt * still; g.z += cl(home[2] - g.z, -0.12, 0.12) * dt * still; const m = wetRoom(g.x, g.y, g.z); if (m < 1.15) { const n = slope(wetRoom, g.x, g.y, g.z); for (const [k, v] of [['x', 0], ['y', 1], ['z', 2]]) g[k] += n[v] * (1.15 - m) * dt * 0.3; } g.vx = (g.x - ox) / dt; g.vy = (g.y - oy) / dt; g.vz = (g.z - oz) / dt;
+    // The veil follows, each part of it later than the one before, and sinks a little.
+    const a = axisOf(g); let from = [g.x, g.y, g.z], way = a.map((v) => -v); g.tail.forEach((p, k) => { const L = 0.88 * (1 - g.gather * 0.3), drift = [0.05 * Math.sin(t * 0.43 - k * 1.3), 0.06 * Math.sin(t * 0.36 - k * 1.1) - 0.05, 0.06 * Math.sin(t * 0.39 - k * 1.2 + 1)], to = [0, 1, 2].map((i) => from[i] + (way[i] + drift[i] * (k + 0.6)) * L), r = ease(2.4 / (k + 1), dt); for (let i = 0; i < 3; i++) p[i] += (to[i] - p[i]) * r; const f = bed(p[0], p[2]) + 0.8; if (p[1] < f) p[1] += (f - p[1]) * ease(2, dt); const h = horn(...p); if (h < 0.75) { const n = slope(horn, ...p); for (let i = 0; i < 3; i++) p[i] += n[i] * (0.75 - h) * ease(2.5, dt); } p[2] = cl(p[2], -3.6, 3.6); const v = unit([p[0] - from[0], p[1] - from[1], p[2] - from[2]]); way = unit([0, 1, 2].map((i) => way[i] * 0.45 + v[i] * 0.55)); from = p; });
+    const z = zOf(g.q), z1 = unit([0, 1, 2].map((i) => mix(z[i], a[i], ease(6, dt)))); g.q = qnorm(qmul(between(z, z1), g.q));
+    if (g.rip < 1.6) g.rip += dt * 0.55; g.ripA += ((g.rip < 1.2 ? 1 : 0) - g.ripA) * ease(3, dt);
+    for (const tr of trains) for (const r of tr.rings) { const s = (r.x - g.x) * a[0] + (r.y - g.y) * a[1] + (r.z - g.z) * a[2], b = r.gs ?? s; r.gs = s; if (b > 0 && s <= 0 && gap([r.x, r.y, r.z], [g.x, g.y, g.z]) < 0.9) { if (g.rip > 0.35) g.rip = 0; r.gloss = 1; } }
+    if (!T && t > g.next && !night) { const c = trains.filter((q) => ['wander', 'coast'].includes(q.mode) && !q.pass && !q.food).sort((p, q) => gap(p.p, [g.x, g.y, g.z]) - gap(q.p, [g.x, g.y, g.z]))[0]; if (c) { g.busy = c; g.next = t + rnd(70, 110); c.set('gate', 90); c.since = 0; const front = (m) => () => { const b = axisOf(g); return [g.x + b[0] * m, g.y + b[1] * m, g.z + b[2] * m]; }, tail = (i) => () => g.tail[i], out = () => { const p = g.tail[2], q = g.tail[1], v = unit([p[0] - q[0], p[1] - q[1], p[2] - q[2]]); return [p[0] + v[0] * 0.9, p[1] + v[1] * 0.9, p[2] + v[2] * 0.9]; }; c.leg = { i: 0, pts: [front(1.7), front(0.2), tail(0), tail(1), tail(2), out] }; M.log('A train of threaders is on its way through the gate'); M.highlight(() => [g.x, g.y, g.z], 2.2, 'Threaders pass the gate', 0.9, 26); } }
+    if (T && T.mode !== 'gate') g.busy = null;
+  }
+
+  // ---------------------------------------------------------------- breathers, and the gas they let go
+  const nest = layout.breathers.map((p) => p.map((v) => v / 10)), brBase = rig.alloc(nest.length), breathers = nest.map(([x, z, s], i) => add('breather', 'Breather', `Breather ${i + 1}`, s, brBase, i, { x, z, y: bed(x, z), open: 0.15, swell: 0, next: 6 + i * 9 + rand() * 8, phase: 'rest', pt: 0, grounded: true }));
+  const GAS = 6, gasBase = rig.alloc(GAS), gas = [...Array(GAS)].map((_, i) => ({ slot: gasBase + i, live: false, x: 0, y: 0, z: 0, R: 0.1, r: 0.2, age: 0, a: 0, seed: rand(), q: [0, 0, 0, 1] }));
+  const shut = (b, s) => { if (b.phase !== 'shut') { b.phase = 'shut'; b.pt = 0; } b.for = s; };
+  function moveBreathers(dt) {
+    for (const b of breathers) {
+      b.pt += dt; let open = 0.14 + 0.05 * Math.sin(M.t * 0.5 + b.seed * 9), swell = 0.1 + 0.1 * Math.sin(M.t * 0.7 + b.seed * 20), r = 1.4;
+      if (b.phase === 'rest' && M.t > b.next && M.day > 0.15) { b.phase = 'fill'; b.pt = 0; }
+      if (b.phase === 'fill') { swell = ss(0, 6.5, b.pt); open = 0.05; if (b.pt > 7.6) { b.phase = 'puff'; b.pt = 0; } } else if (b.phase === 'puff') { open = b.pt < 0.6 ? 0.75 : 1; swell = 0.25; r = 6; if (b.pt > 0.22 && !b.done) { b.done = true; blow(b); } if (b.pt > 1.6) { b.phase = 'sag'; b.pt = 0; b.done = false; } }
+      else if (b.phase === 'sag') { open = mix(1, 0.15, ss(0, 4, b.pt)); swell = -0.25 * Math.sin(cl(b.pt / 3) * Math.PI) * Math.exp(-b.pt * 0.3); if (b.pt > 5) { b.phase = 'rest'; b.next = M.t + rnd(16, 40); } } else if (b.phase === 'shut') { open = 0; swell = -0.35; r = 5; if (b.pt > b.for) { b.phase = 'rest'; b.next = M.t + rnd(5, 14); } }
+      b.open += (open - b.open) * ease(r, dt); b.swell += (swell - b.swell) * ease(r, dt); b.state = b.phase; b.y = bed(b.x, b.z) - 0.02;
+    }
+    for (const g of gas) if (g.live) {
+      g.age += dt; const up = mix(0.95, 0.55, ss(0, 4, g.age)); g.y += up * dt; g.R = Math.min(0.46, 0.13 + 0.055 * g.age); g.r = 0.3 * (0.13 / g.R) ** 0.75; g.wob = 0.03 + 0.05 * ss(1, 5, g.age); g.a = ss(0, 0.4, g.age); g.x += 0.03 * Math.sin(M.t * 0.6 + g.seed * 9) * dt; g.z += 0.03 * Math.cos(M.t * 0.5 + g.seed * 7) * dt;
+      if (!g.asked && g.age > 1.4) { g.asked = true; const c = trains.filter((q) => ['wander', 'coast'].includes(q.mode) && !q.food && gap(q.p, [g.x, g.y, g.z]) < 3.2)[0]; if (c && rand() < 0.75) { c.gas = g; c.up = false; c.set('chase', 14); } }
+      if (g.y > WATER_Y - 0.06) { g.live = false; for (let i = 0; i < 9; i++) { const w = (i / 9) * TAU; ripple(g.x + Math.cos(w) * g.R, g.z + Math.sin(w) * g.R, 0.16, 0.026); } drink(g); }
+    }
+  }
+  const blow = (b) => { const g = gas.find((q) => !q.live); if (!g) return; Object.assign(g, { live: true, x: b.x, y: b.y + b.size * 0.9, z: b.z, R: 0.13, age: 0, a: 0, asked: false, seed: rand() }); };
+
+  // ---------------------------------------------------------------- moorings
+  const MOOR = [[-9.6, 8.6, 2.0, 0.42], [6.6, 8.9, -1.0, 0.5], [9.4, 7.9, 2.1, 0.33], [-10.4, 7.8, -2.6, 0.3], [4.9, 7.7, 2.6, 0.27]], moBase = rig.alloc(MOOR.length), moorings = MOOR.map(([x, y, z, s], i) => add('mooring', 'Mooring', `Mooring ${i + 1}`, s, moBase, i, { x, y, z, y0: y, len: s * 3, fill: 0.95, yaw: rand() * 3, vx: 0, vy: 0, vz: 0, end: [x, WATER_Y - 0.35, z], mid: [x, (y + WATER_Y) / 2, z], gulp: 2, nx: rand() * 60, tilt: 0, thirst: null }));
+  const drink = (g) => { const m = moorings.filter((q) => !q.thirst && hyp(q.x - g.x, q.z - g.z) < 5).sort((a, b) => hyp(a.x - g.x, a.z - g.z) - hyp(b.x - g.x, b.z - g.z))[0]; if (m) m.thirst = { x: g.x, z: g.z, to: M.t + 16 }; };
+  function moveMoorings(dt) {
+    for (const m of moorings) {
+      const t = M.t, low = 1 - ss(0.05, 0.6, M.day); let tx = MOOR[m.slot - moBase][0] + 1.5 * (noise3(t * 0.013, m.nx, 1) - 0.5) * 2, tz = MOOR[m.slot - moBase][2] + 1.0 * (noise3(t * 0.012, m.nx, 6) - 0.5) * 2, ty = m.y0 - low * 0.75 + (m.fill - 0.95) * 1.6 + 0.12 * Math.sin(t * (0.55 + m.seed * 0.15) + m.seed * 9), fill = 0.95, top = 0.085, tilt = 0;
+      if (m.thirst) { const e = hyp(m.x - m.thirst.x, m.z - m.thirst.z); tx = m.thirst.x; tz = m.thirst.z; top = 0.2; if (e < 0.7) { ty -= 0.35; tilt = 0.4; m.sip = (m.sip || 0) + dt; if (m.sip > 0.5 && m.gulp > 1.3) m.gulp = 1; if (m.sip > 5) { m.thirst = null; m.sip = 0; m.fill = 1.12; } } if (m.thirst && t > m.thirst.to) m.thirst = null; }
+      for (const o of moorings) if (o !== m) { const e = hyp(o.x - m.x, o.z - m.z), R = (o.size + m.size) * 1.5 + 0.35; if (e < R && e > 1e-3) { tx += ((m.x - o.x) / e) * (R - e) * 3; tz += ((m.z - o.z) / e) * (R - e) * 3; } }
+      const need = m.size * 1.5 + 0.2, h = airRoom(m.x, m.y, m.z), l = Math.min(horn(m.x, WATER_Y + 0.6, m.z), horn(m.x, WATER_Y, m.z)); let px = 0, py = 0, pz = 0; if (h < need) { const n = slope(airRoom, m.x, m.y, m.z); px = n[0] * (need - h); py = n[1] * (need - h); pz = n[2] * (need - h); } if (l < 0.6) { const n = slope(horn, m.x, WATER_Y + 0.3, m.z); px += n[0] * (0.6 - l); pz += n[2] * (0.6 - l); }
+      const ax = cl((tx - m.x) * 0.25, -top, top) + px * 0.8, ay = cl((ty - m.y) * 0.35, -0.12, 0.12) + py * 0.8, az = cl((tz - m.z) * 0.25, -top, top) + pz * 0.8, k = ease(0.55, dt); m.vx += (ax - m.vx) * k; m.vy += (ay - m.vy) * k; m.vz += (az - m.vz) * k; m.x += m.vx * dt; m.y += m.vy * dt; m.z += m.vz * dt;
+      m.fill += (fill - m.fill) * ease(0.02, dt); m.tilt += (tilt - m.tilt) * ease(0.7, dt); m.yaw += (0.05 * Math.sin(t * 0.06 + m.seed * 9) + m.vx * 0.15) * dt;
+      const roll = -m.vx * 0.9 + 0.05 * Math.sin(t * 0.5 + m.seed * 5), pit = m.vz * 0.9 + 0.05 * Math.sin(t * 0.43 + m.seed * 7) + m.tilt; m.q = qnorm(qmul([0, Math.sin(m.yaw / 2), 0, Math.cos(m.yaw / 2)], qmul([Math.sin(pit / 2), 0, 0, Math.cos(pit / 2)], [0, 0, Math.sin(roll / 2), Math.cos(roll / 2)])));
+      // The line hangs after it, and dents the surface where it goes in.
+      const deep = 0.3 + 0.1 * Math.sin(t * 0.4 + m.seed * 4) + m.size * 0.3, ox = m.end[0], oz = m.end[2]; m.end[0] += (m.x + 0.1 * Math.sin(t * 0.37 + m.seed * 11) - m.end[0]) * ease(0.6, dt); m.end[2] += (m.z + 0.1 * Math.cos(t * 0.31 + m.seed * 13) - m.end[2]) * ease(0.6, dt); m.end[1] += (WATER_Y - deep - m.end[1]) * ease(1.2, dt);
+      const mm = [(m.x + m.end[0]) / 2 + 0.06 * Math.sin(t * 0.5 + m.seed * 3), (m.y + m.end[1]) / 2, (m.z + m.end[2]) / 2 + 0.06 * Math.cos(t * 0.45 + m.seed)]; for (let i = 0; i < 3; i++) m.mid[i] += (mm[i] - m.mid[i]) * ease(1.1, dt);
+      m.wake = (m.wake || 0) + hyp(m.end[0] - ox, m.end[2] - oz); if (m.wake > 0.09) { m.wake = 0; ripple(m.end[0], m.end[2], 0.12, 0.008); }
+      if (m.gulp < 1.4) m.gulp = m.gulp > 1.3 ? 2 : m.gulp - dt / 7; if (m.gulp < -0.1) m.gulp = 2; if (m.gulp > 1.4 && rand() < dt / 45) m.gulp = 1;
+    }
+  }
+
+  // ---------------------------------------------------------------- pennies
+  const PEN = 9, peBase = rig.alloc(PEN), pennies = [...Array(PEN)].map((_, i) => { const p = freeSand(0.35); return add('penny', 'Penny', `Penny ${i + 1}`, rnd(0.13, 0.2), peBase, i, { x: p[0], z: p[1], th: 0, al: rand() * 6, ps: 0, head: rand() * TAU, hv: 0, v: 0, lean: 0, mode: 'graze', pt: rnd(0, 30), for: rnd(20, 50), grounded: true, h: 0 }); });
+  function freeSand(m) { for (let i = 0; i < 400; i++) { const x = rnd(-11, 11), z = rnd(-4, 4); if (glade(x, z) < -0.3 && horn(x, bed(x, z) + 0.2, z) > m && nest.every((n) => hyp(n[0] - x, n[1] - z) > 0.8)) return [x, z]; } return [5, 3.4]; }
+  const sandRoom = (x, z) => Math.min(-glade(x, z) + 0.15, horn(x, bed(x, z) + 0.15, z), 11.6 - Math.abs(x), 4.2 - Math.abs(z), ...nest.map((n) => hyp(n[0] - x, n[1] - z) - n[2] * 1.3));
+  const wake = (p, away) => { if (p.mode !== 'graze' && p.mode !== 'settle') { if (away !== undefined) p.fear = 2; return; } p.mode = 'rise'; p.pt = 0; p.th0 = p.th; p.quick = away !== undefined ? 2.2 : 1; if (away !== undefined) { p.want = away; p.fear = 5; } else p.want = null; };
+  function movePennies(dt) {
+    for (const p of pennies) {
+      p.pt += dt; const R = p.size, g = () => bed(p.x, p.z);
+      if (p.mode === 'graze') { p.th += (0.045 + 0.018 * Math.sin(M.t * 0.9 + p.seed * 9) - p.th) * ease(3, dt); p.al += dt * 0.22 * Math.sin(M.t * 0.2 + p.seed * 7); const w = p.al + 2; const nx = p.x + Math.cos(w) * dt * 0.006, nz = p.z + Math.sin(w) * dt * 0.006; if (sandRoom(nx, nz) > 0.2) { p.x = nx; p.z = nz; } if (p.pt > p.for) wake(p); }
+      else if (p.mode === 'rise') { // three rocks, each higher than the last, and over the edge
+        const T = 3.6 / (p.quick || 1), u = cl(p.pt / T), a = [0.16, 0.42, 1]; const k = u * 3, i = Math.min(2, Math.floor(k)), f = k - i, hop = i < 2 ? Math.sin(f * Math.PI) * a[i] * 0.9 : f * f * (3 - 2 * f) * (Math.PI / 2); p.th = Math.max(0.04, hop); if (u >= 1) { p.mode = 'roll'; p.pt = 0; p.for = rnd(8, 19); p.head = p.al + Math.PI / 2; if (p.want !== null && p.want !== undefined && Math.cos(p.want - p.head) < 0) { p.head += Math.PI; p.back = true; } else p.back = false; p.v = 0; p.lean = 0; } }
+      else if (p.mode === 'roll') {
+        p.fear = Math.max(0, (p.fear || 0) - dt); const slow = ss(0, 2.5, p.for - p.pt + (p.fear > 0 ? 3 : 0)), v = (0.42 + 0.16 * p.seed + (p.fear > 0 ? 0.5 : 0)) * slow; p.v += (v - p.v) * ease(0.9, dt);
+        let turn = (noise3(M.t * 0.23, p.seed * 90, 3) - 0.5) * 2.6; const L = 0.75, look = (o) => sandRoom(p.x + Math.cos(p.head + o) * L, p.z + Math.sin(p.head + o) * L), mid = look(0); if (mid < 0.45) turn += (look(0.7) > look(-0.7) ? 1 : -1) * (0.5 - mid) * 7; for (const o of pennies) if (o !== p) { const e = hyp(o.x - p.x, o.z - p.z); if (e < 0.8) { const w = Math.atan2(p.z - o.z, p.x - o.x) - p.head; turn += Math.sign(Math.sin(w)) * (0.8 - e) * 4; } } for (const s of stilts) for (const f of s.feet) { const e = hyp(f.x - p.x, f.z - p.z); if (e < 0.55) turn += Math.sign(Math.sin(Math.atan2(p.z - f.z, p.x - f.x) - p.head)) * (0.55 - e) * 9; }
+        if (p.want !== null && p.want !== undefined && p.fear > 0) turn += Math.sin(p.want - p.head) * 1.6;
+        p.hv += (cl(turn, -1.9, 1.9) - p.hv) * ease(3, dt); p.head += p.hv * dt; const nx = p.x + Math.cos(p.head) * p.v * dt, nz = p.z + Math.sin(p.head) * p.v * dt; if (sandRoom(nx, nz) > 0.08) { p.x = nx; p.z = nz; } else p.v *= 0.9; p.lean += (cl(p.hv * p.v * 0.55, -0.33, 0.33) + 0.05 * Math.sin(M.t * 5.1 + p.seed * 9) * ss(0.3, 0.05, p.v) - p.lean) * ease(5, dt);
+        p.al = p.head - Math.PI / 2; p.th = Math.PI / 2 + p.lean; p.ps -= (p.v / R) * dt; p.track = (p.track || 0) + p.v * dt; if (p.track > 0.2 && !sim.mute && world.sand) { p.track = 0; world.sand.push(p.x, p.z, Math.cos(p.head) * 0.04, Math.sin(p.head) * 0.04, 0.05, 0.007); }
+        if (p.pt > p.for && !(p.fear > 0)) { p.mode = 'settle'; p.pt = 0; p.th0 = p.th; p.for = rnd(3.2, 4.4); p.dir = rand() < 0.5 ? 1 : -1; p.roll0 = p.hv; }
+      } else if (p.mode === 'settle') { // like a coin: it falls round and round, quicker and lower
+        const u = cl(p.pt / p.for), w = mix(1.6, 24, u ** 2.2) * ss(0, 0.12, u); p.th = Math.max(0.045, Math.PI / 2 * (1 - u) ** 0.62 * (1 - 0.35 * ss(0, 0.3, u))); if (u < 0.1) p.th = mix(p.th0, p.th, u / 0.1); p.al += p.dir * w * dt; p.ps -= p.dir * w * Math.cos(p.th) * dt; p.v *= Math.exp(-dt * 3); const nx = p.x + Math.cos(p.head) * p.v * dt, nz = p.z + Math.sin(p.head) * p.v * dt; if (sandRoom(nx, nz) > 0.08) { p.x = nx; p.z = nz; } if (u >= 1) { p.mode = 'graze'; p.pt = 0; p.for = rnd(16, 55); } }
+      p.state = p.mode; const n = [Math.sin(p.th) * Math.cos(p.al), Math.cos(p.th), Math.sin(p.th) * Math.sin(p.al)], e1 = [-Math.sin(p.al), 0, Math.cos(p.al)], e2 = cross(n, e1), c = Math.cos(p.ps), s = Math.sin(p.ps), X = [0, 1, 2].map((i) => e1[i] * c + e2[i] * s); p.q = qnorm(basis(X, n, cross(X, n)));
+      const gy = g(); p.gy = p.gy === undefined ? gy : p.gy + (gy - p.gy) * ease(10, dt); p.y = p.gy + Math.abs(Math.sin(p.th)) * R * 0.98 + 0.105 * R * Math.abs(Math.cos(p.th)) + 0.006;
+    }
+  }
+
+  // ---------------------------------------------------------------- stilts
+  const STI = [[1.4, 1.9, 0.98], [6.9, 0.4, 0.74], [-9.6, 2.7, 0.6]], stBase = rig.alloc(STI.length), stilts = STI.map(([x, z, s], i) => { const a = add('stilt', 'Stilt', `Stilt ${i + 1}`, s, stBase, i, { x, z, len: s * 2, yaw: rand() * TAU, open: 0, dir: rand() * TAU, v: 0, high: 1.9 * s, vx: 0, vz: 0, sx: 0, sz: 0, mode: 'walk', pt: 0, for: rnd(8, 20), drop: [0, 0, 0, 0, 0], last: -1 }); a.feet = [...Array(5)].map((_, k) => { const h = home(a, k, 0, 0); return { x: h[0], z: h[1], y: bed(h[0], h[1]), t: -1 }; }); a.cx = x; a.cz = z; a.y = bed(x, z) + a.high; return a; });
+  function home(a, k, lx, lz) { const w = a.yaw + (k / 5) * TAU, r = a.size * (1.02 + 0.09 * Math.sin(k * 2.4 + a.seed * 9)); return [a.x + lx + Math.cos(w) * r, a.z + lz + Math.sin(w) * r]; }
+  const walkRoom = (a, x, z) => Math.min(horn(x, bed(x, z) + a.size * 0.5, z), horn(x, bed(x, z) + a.size * 1.5, z) + a.size * 0.25, 11.75 - Math.abs(x), 4.25 - Math.abs(z), ...nest.map((n) => hyp(n[0] - x, n[1] - z) - n[2] * 0.6 + a.size * 0.4), ...stilts.filter((o) => o !== a).map((o) => hyp(o.x - x, o.z - z) - o.size * 1.25)) - a.size * 1.12;
+  function moveStilts(dt) {
+    for (const a of stilts) {
+      a.pt += dt; let v = 0, open = 0, high = 1.9 * a.size; const drop = [0, 0, 0, 0, 0], night = M.day < 0.12;
+      if (a.mode === 'walk') { v = (0.12 + 0.03 * a.seed) * (night ? 0.4 : 1) * (0.75 + 0.25 * Math.sin(a.pt * 1.3)); if (a.pt > a.for) { const c = pennies.filter((p) => p.mode === 'graze' && hyp(p.x - a.x, p.z - a.z) < a.size * 2.6 && walkRoom(a, p.x, p.z) > -0.02)[0]; a.pt = 0; if (c && rand() < 0.6 && !night) { a.mode = 'over'; a.prey = c; c.for = Math.max(c.for, c.pt + 30); a.for = 26; } else { a.mode = rand() < 0.6 ? 'graze' : 'rest'; a.for = rnd(12, 24); a.which = (rand() * 5) | 0; } } }
+      else if (a.mode === 'graze') { const u = ss(0, 5, a.pt) * ss(a.for, a.for - 5, a.pt); drop[a.which] = u * (0.84 + 0.05 * Math.sin(M.t * 1.7)); high *= 1 - 0.1 * u; if (a.pt > a.for) { a.mode = 'walk'; a.pt = 0; a.for = rnd(12, 30); a.dir += rnd(-1.5, 1.5); } }
+      else if (a.mode === 'rest') { high *= 0.985 + 0.015 * Math.sin(M.t * 0.8); if (a.pt > a.for) { a.mode = 'walk'; a.pt = 0; a.for = rnd(12, 30); a.dir += rnd(-2, 2); } }
+      else if (a.mode === 'over') { const e = hyp(a.prey.x - a.x, a.prey.z - a.z); a.dir = Math.atan2(a.prey.z - a.z, a.prey.x - a.x); v = e > 0.08 ? 0.15 : 0; if (e < 0.12) { a.mode = 'cage'; a.pt = 0; M.highlight(() => [a.x, a.y * 0.6, a.z], a.size * 1.6, 'A stilt lowers itself over a penny', 0.8, 14); } if (a.pt > a.for) { a.mode = 'walk'; a.pt = 0; } }
+      else if (a.mode === 'cage') { const u = ss(0, 4, a.pt) * ss(12, 8, a.pt); high *= 1 - 0.5 * u; if (a.pt > 5 && !a.told) { a.told = true; wake(a.prey, rand() * TAU); say(a); } if (a.pt > 12) { a.told = false; a.mode = 'walk'; a.pt = 0; a.for = rnd(14, 30); } }
+      else if (a.mode === 'flat') { open = ss(0, 1.1, a.pt) * ss(a.for, a.for - 6, a.pt); high = mix(high, 0.25 * a.size, open); if (a.pt > a.for) { a.mode = 'walk'; a.pt = 0; a.for = rnd(10, 20); } }
+      a.state = a.mode; a.drop = a.drop.map((o, i) => o + (drop[i] - o) * ease(2, dt)); a.open += (open - a.open) * ease(3.5, dt);
+      // It goes where it likes, without turning: any side is its front.
+      if (v) { a.dir += (noise3(M.t * 0.05, a.seed * 70, 2) - 0.5) * 1.2 * dt; const lx = Math.cos(a.dir) * 0.4, lz = Math.sin(a.dir) * 0.4; if (a.mode === 'walk' && walkRoom(a, a.x + lx, a.z + lz) < 0) { let best = a.dir, top = -9; for (let i = 0; i < 12; i++) { const w = a.dir + (i / 12) * TAU, r = walkRoom(a, a.x + Math.cos(w) * 0.5, a.z + Math.sin(w) * 0.5) - Math.abs(Math.sin((w - a.dir) / 2)) * 0.12; if (r > top) { top = r; best = w; } } a.dir = best; v *= 0.3; } }
+      const k = ease(1.6, dt), wx = Math.cos(a.dir) * v, wz = Math.sin(a.dir) * v; a.vx += (wx - a.vx) * k; a.vz += (wz - a.vz) * k; const wait = Math.max(...a.feet.map((f, i) => { const h = home(a, i, 0, 0); return f.t < 0 ? hyp(h[0] - f.x, h[1] - f.z) : 0; })) > a.size * 0.5 ? 0.15 : 1; a.x += a.vx * dt * wait; a.z += a.vz * dt * wait; const wr = walkRoom(a, a.x, a.z); if (wr < -0.06) { const e = 0.12, gx = walkRoom(a, a.x + e, a.z) - walkRoom(a, a.x - e, a.z), gz = walkRoom(a, a.x, a.z + e) - walkRoom(a, a.x, a.z - e), l = hyp(gx, gz) || 1; a.x += (gx / l) * 0.06 * dt; a.z += (gz / l) * 0.06 * dt; }
+      // One foot at a time, the one that has fallen furthest behind.
+      const up = a.feet.findIndex((f) => f.t >= 0); if (up < 0) { let far = a.size * 0.2, w = -1; a.feet.forEach((f, i) => { if (i === a.last && a.size * 0.55 > 0) { /* never the same twice running */ } const h = home(a, i, a.vx * 1.6, a.vz * 1.6), e = hyp(h[0] - f.x, h[1] - f.z) * (i === a.last ? 0.6 : 1); if (e > far) { far = e; w = i; } }); if (w >= 0 && a.open < 0.3) { const f = a.feet[w]; f.t = 0; f.from = [f.x, f.y, f.z]; a.last = w; } }
+      a.feet.forEach((f, i) => { if (f.t < 0) { f.y = bed(f.x, f.z); return; } f.t += dt / (1.45 + 0.3 * a.seed); const h = home(a, i, a.vx * 1.5, a.vz * 1.5); let hx = cl(h[0], -11.7, 11.7), hz = cl(h[1], -4.3, 4.3); for (let j = 0; j < 4 && horn(hx, bed(hx, hz) + 0.2, hz) < 0.1; j++) { hx = mix(hx, a.x, 0.18); hz = mix(hz, a.z, 0.18); } const u = Math.min(1, f.t), e = u * u * u * (u * (6 * u - 15) + 10); f.x = mix(f.from[0], hx, e); f.z = mix(f.from[2], hz, e); const gy = bed(f.x, f.z); f.y = mix(f.from[1], gy, e) + Math.sin(Math.PI * Math.min(1, u * 1.02)) ** 1.2 * 0.24 * a.size; if (f.t >= 1) { f.t = -1; f.y = gy; if (!sim.mute && world.sand && glade(f.x, f.z) < 0.05) world.sand.dig(f.x, f.z, 0.1, 0.018); for (const b of breathers) if (hyp(b.x - f.x, b.z - f.z) < 0.9 && b.phase !== 'shut') shut(b, 9); for (const p of pennies) if (hyp(p.x - f.x, p.z - f.z) < 0.55 && a.prey !== p) wake(p, Math.atan2(p.z - f.z, p.x - f.x)); } });
+      // The shoulders sway after the feet, over the middle of what stands.
+      const mx = a.feet.reduce((s, f) => s + f.x, 0) / 5, mz = a.feet.reduce((s, f) => s + f.z, 0) / 5, gy = a.feet.reduce((s, f) => s + bed(f.x, f.z), 0) / 5; let tx = mix(a.x, mx, 0.55), tz = mix(a.z, mz, 0.55); if (up >= 0) { const f = a.feet[up], u = Math.sin(Math.PI * cl(f.t)); tx -= (f.x - mx) * 0.1 * u; tz -= (f.z - mz) * 0.1 * u; } a.sx += ((tx - a.cx) * 9 - a.sx * 4.2) * dt; a.sz += ((tz - a.cz) * 9 - a.sz * 4.2) * dt; a.cx += a.sx * dt; a.cz += a.sz * dt; a.high += (high - a.high) * ease(1.3, dt); const y = gy + a.high - (up >= 0 ? 0.035 * a.size * Math.sin(Math.PI * cl(a.feet[up].t)) : 0) + 0.012 * Math.sin(M.t * 1.1 + a.seed * 9); a.y = a.y === undefined ? y : a.y + (y - a.y) * ease(4, dt);
+    }
+  }
+  const flatten = (a) => { if (a.mode !== 'flat') { a.mode = 'flat'; a.pt = 0; a.for = rnd(15, 22); if (!sim.mute && world.sand) for (const f of a.feet) if (glade(f.x, f.z) < 0.05) world.sand.dig(f.x, f.z, 0.12, 0.02); } else if (a.pt > a.for - 6) a.pt = 1.2; };
+
+  // ---------------------------------------------------------------- food, talk, the day
+  const GR = 48, grBase = rig.alloc(GR), grains = [...Array(GR)].map((_, i) => ({ slot: grBase + i, live: false, x: 0, y: 0, z: 0, s: 0 })); let feeds = 0;
+  function moveGrains(dt) {
+    for (let i = foods.length - 1; i >= 0; i--) if (!foods[i].live) foods.splice(i, 1);
+    for (const g of grains) if (g.live) {
+      g.age += dt; if (g.by) { const r = g.by; g.x += (r.x - g.x) * ease(5, dt); g.y += (r.y - g.y) * ease(5, dt); g.z += (r.z - g.z) * ease(5, dt); g.s -= dt * 0.035; if (g.s < 0.004) g.live = false; continue; }
+      if (g.y > WATER_Y) { g.vy -= 5 * dt; g.y += g.vy * dt; if (g.y <= WATER_Y) { g.vy = -0.16; ripple(g.x, g.z, 0.14, 0.03); } } else { g.vy += (-0.2 - g.vy) * ease(3, dt); const f = bed(g.x, g.z) + g.s; if (g.y > f) { g.y = Math.max(f, g.y + g.vy * dt); g.x += 0.05 * Math.sin(g.age * 1.7 + g.seed * 9) * dt; g.z += 0.05 * Math.cos(g.age * 1.4 + g.seed * 7) * dt; } else { for (const p of pennies) if (hyp(p.x - g.x, p.z - g.z) < p.size + 0.05) g.by = p; if (g.age > 70) g.s -= dt * 0.01; if (g.s <= 0.002) g.live = false; } }
+    }
+  }
+  let talk = 12, slow = 0, lastDay = 1;
+  function step(dt) {
+    M.t += dt; M.day = sim.day ?? world.lights.daylight; M.hour = sim.hour ?? world.lights.hour;
+    if ((slow += dt) > 0.4) { slow = 0; for (const t of trains) t.think(); }
+    for (const t of trains) t.step(dt); moveGate(dt); moveBreathers(dt); moveMoorings(dt); movePennies(dt); moveStilts(dt); moveGrains(dt);
+    // They speak when the light goes: a green line runs round one of them, and a little later round a neighbour.
+    if (M.day < 0.45 && (talk -= dt) < 0) { talk = rnd(9, 24); const a = pick(agents), b = agents.filter((o) => o !== a && gap([o.x, o.y, o.z], [a.x, a.y, a.z]) < 3).sort((p, q) => gap([p.x, p.y, p.z], [a.x, a.y, a.z]) - gap([q.x, q.y, q.z], [a.x, a.y, a.z])); say(a); if (b.length) { const w = b[Math.min(b.length - 1, (rand() * 4) | 0)]; w.answer = 1.2 + rand() * 2.2; } }
+    for (const a of agents) { if (a.answer > 0 && (a.answer -= dt) <= 0) say(a); if (a.say >= 0) { a.say += dt / 3; if (a.say > 1) a.say = -1; } if (!Number.isFinite(a.x + a.y + a.z + a.q[0])) { console.error('life: lost', a.name, a.state); a.x = a.good?.[0] ?? 0; a.y = a.good?.[1] ?? 3; a.z = a.good?.[2] ?? 0; a.q = [0, 0, 0, 1]; } else a.good = [a.x, a.y, a.z]; }
+    lastDay = M.day;
+  }
+  function write() {
+    const w = (slot, k, a, b, c, e) => { const i = (slot * 7 + k) * 4; d[i] = a; d[i + 1] = b; d[i + 2] = c; d[i + 3] = e; }, main = (a, size = a.size) => { w(a.slot, 0, a.x, a.y, a.z, size); w(a.slot, 1, ...a.q); };
+    for (const t of trains) for (const r of t.rings) { main(r); w(r.slot, 2, r.w, r.roll, r.wob, r.wobP); w(r.slot, 3, r.say, r.gloss, r.age, r.seed); }
+    main(gate); w(gate.slot, 2, gate.wide, M.t, gate.rip, gate.ripA); w(gate.slot, 3, ...gate.tail[0], gate.seed); w(gate.slot, 4, ...gate.tail[1], gate.say); w(gate.slot, 5, ...gate.tail[2], gate.gather);
+    for (const b of breathers) { main(b); w(b.slot, 2, b.open, b.swell, M.t, b.seed); w(b.slot, 3, b.say, 0, 0, 0); }
+    for (const g of gas) { w(g.slot, 0, g.x, g.y, g.z, g.live ? g.R : 0); w(g.slot, 1, 0, 0, 0, 1); w(g.slot, 2, g.r, g.wob || 0, M.t + g.seed * 9, g.a); }
+    for (const m of moorings) { main(m); w(m.slot, 2, ...m.mid, m.fill); w(m.slot, 3, ...m.end, M.t); w(m.slot, 4, m.say, m.gulp, 0, m.seed); }
+    for (const p of pennies) { main(p); w(p.slot, 2, p.say, 0, 0, p.seed); }
+    for (const a of stilts) { w(a.slot, 0, a.cx, a.y, a.cz, a.size); w(a.slot, 1, a.open, a.yaw, a.say, a.seed); a.feet.forEach((f, i) => w(a.slot, 2 + i, f.x, f.y, f.z, a.drop[i])); }
+    for (const g of grains) w(g.slot, 0, g.x, g.y, g.z, g.live ? g.s : 0);
+  }
+  for (let i = 0; i < TRAINS; i++) trains.push(new Train(i));
+
+  // ---------------------------------------------------------------- draw
+  const air = { roughness: 0 }; void air;
+  rig.draw({ name: 'threaders', geometry: B.threaderGeo(), base: thBase, count: TRAINS * PER, pose: B.threaderPose, surface: B.threaderSurface(rig, thBase), order: 2 });
+  rig.draw({ name: 'gate', geometry: B.gateGeo(), base: gate.slot, count: 1, pose: B.gatePose, surface: B.gateSurface(rig, gate.slot), order: 3 });
+  rig.draw({ name: 'stilts', geometry: B.stiltGeo(), base: stBase, count: STI.length, pose: B.stiltPose, surface: B.stiltSurface(rig, stBase) });
+  rig.draw({ name: 'pennies', geometry: B.pennyGeo(), base: peBase, count: PEN, pose: B.pennyPose, surface: B.pennySurface(rig, peBase) });
+  rig.draw({ name: 'moorings', geometry: B.mooringGeo(), base: moBase, count: MOOR.length, where: 'both', pose: B.mooringPose, surface: B.mooringSurface(rig, moBase), order: 3 });
+  rig.draw({ name: 'breathers', geometry: B.breatherGeo(), base: brBase, count: nest.length, pose: B.breatherPose, surface: B.breatherSurface(rig, brBase) });
+  rig.draw({ name: 'gas rings', geometry: B.gasGeo(), base: gasBase, count: GAS, pose: B.gasPose, surface: B.gasSurface(rig, gasBase), order: 4, shadow: false });
+  rig.draw({ name: 'grains', geometry: B.grainGeo(), base: grBase, count: GR, where: 'both', pose: B.grainPose, surface: B.grainSurface, mirror: false });
+
+  // ---------------------------------------------------------------- every frame
+  const touching = [];
+  function touch(c) { // what gives way: plants before whoever swims, walks or rolls
+    touching.length = 0; const put = (a, x, y, z, r, vx, vy, vz) => touching.push({ x, y, z, r, vx, vy, vz, w: 0, d: (x - c.x) ** 2 + (y - c.y) ** 2 + (z - c.z) ** 2 });
+    for (const t of trains) for (const r of t.rings) put(r, r.x, r.y, r.z, r.size * 0.7, r.vx, r.vy, r.vz); for (const a of stilts) a.feet.forEach((f) => { put(a, f.x, f.y + 0.12, f.z, 0.1, 0, 0, 0); put(a, mix(f.x, a.cx, 0.1), f.y + a.size * 0.6, mix(f.z, a.cz, 0.1), 0.07, a.vx, 0, a.vz); }); put(gate, gate.x, gate.y, gate.z, 0.5, gate.vx, gate.vy, gate.vz); for (const p of pennies) put(p, p.x, p.y, p.z, p.size * 0.5, 0, 0, 0);
+    touching.sort((p, q) => p.d - q.d); if (touching.length > 48) touching.length = 48; world.touch.set(touching);
+  }
+  let cpu = 0, paused = false;
+  world.onUpdate((dt0, camera) => { const dt = cl(dt0 || 0, 0, 0.05); if (paused || dt <= 0) { rig.settle(); return; } const t0 = performance.now(); rig.begin(); step(dt); if (world.touch) touch(camera.position); write(); rig.end(camera); cpu += (performance.now() - t0 - cpu) * 0.03; });
+
+  let shown = null, shownT = -99;
+  const life = world.life = {
+    agents, M, sim, step, rig, trains, gate, gas, stilts, pennies, moorings, breathers, grains,
+    feed(x, z) { if (++feeds) for (let i = 0, n = 0; i < GR && n < 9; i++) if (!grains[i].live) { const g = grains[i]; Object.assign(g, { live: true, by: null, x: cl(x + rnd(-0.5, 0.5), -11.6, 11.6), z: cl(z + rnd(-0.4, 0.4), -4.2, 4.2), y: WATER_Y + 1.2 + rand() * 1.4, vy: -0.5, s: rnd(0.022, 0.042), age: 0, seed: rand() }); foods.push(g); n++; } M.log('Seeds are sinking through the sea'); M.highlight(() => { const f = foods[0]; return f ? [f.x, Math.min(f.y, WATER_Y - 0.4), f.z] : [x, 4.5, z]; }, 1.6, 'Feeding time', 1.1, 20); },
+    startle(p, strength = 1) { const R = 1.4 + strength * 2.6, at = [p.x, p.y, p.z]; for (const t of trains) { const e = gap(t.p, at); if (e < R && t.mode !== 'gate') { const v = unit([t.p[0] - at[0], (t.p[1] - at[1]) * 0.5, t.p[2] - at[2]]); t.set('dart', 1.3); t.aim([0, 1, 2].map((i) => t.p[i] + v[i] * 4), 0.1); t.pass = null; t.rings.sort((a, b) => a.o - b.o).forEach((r, i) => { r.o = i; }); } } for (const a of stilts) if (gap([a.x, a.y, a.z], at) < R + a.size) flatten(a); for (const b of breathers) if (gap([b.x, b.y, b.z], at) < R) shut(b, rnd(8, 14)); for (const q of pennies) if (gap([q.x, q.y, q.z], at) < R * 0.8) wake(q, Math.atan2(q.z - p.z, q.x - p.x)); for (const m of moorings) if (gap([m.x, m.y, m.z], at) < R) { const v = unit([m.x - p.x, 0, m.z - p.z]); m.vx += v[0] * 0.25; m.vz += v[2] * 0.25; } M.log('Something startled them'); },
+    get events() { return log; },
+    interesting() {
+      for (let i = hits.length - 1; i >= 0; i--) if (hits[i].to < M.t) hits.splice(i, 1); const live = hits.slice().sort((p, q) => q.score - p.score)[0];
+      if (live) { if (shown !== live) { shown = live; shownT = M.t; } } else if (!shown?.idle || M.t - shownT > 24 + shown.seed * 20) { const t = pick(trains), one = (l, r, label) => { const a = pick(l); return { idle: true, seed: rand(), at: () => [a.x, a.y, a.z], radius: r, label }; }, o = [[0.4, () => ({ idle: true, seed: rand(), at: () => [t.rings[2].x, t.rings[2].y, t.rings[2].z], radius: 1.3, label: 'A train of threaders' })], [0.2, () => one([gate], 2.2, 'The gate')], [0.14, () => one(stilts, 1.6, 'A stilt')], [0.12, () => one(pennies, 0.6, 'A penny')], [0.08, () => one(moorings, 1.3, 'A mooring')], [0.06, () => one(breathers, 0.9, 'A breather')]]; let k = rand(), i = 0; while (i < o.length - 1 && (k -= o[i][0]) > 0) i++; shown = o[i][1](); shownT = M.t; }
+      const p = shown.at(); return { position: { x: p[0], y: p[1], z: p[2] }, radius: shown.radius, label: shown.label };
+    },
+    list: () => agents.map((a) => ({ species: a.species, name: a.name, state: a.state, position: { x: a.x, y: a.y, z: a.z }, length: a.len })),
+    stats: () => ({ cpu: +cpu.toFixed(3), triangles: rig.tris(), animals: agents.length }), pause(v = true) { paused = v; },
+  };
+  for (let i = 0; i < (layout.settle ?? 240); i++) step(1 / 30); sim.mute = false; log.length = 0; hits.length = 0; write(); rig.settle(); void lastDay; void U; void HALF;
+  console.log('life', JSON.stringify(life.stats()));
+}

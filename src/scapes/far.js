@@ -34,20 +34,21 @@ arch('M', [82, -20], [111, 12], 36, { n: 4, r: 2.1, gap: 2.6, twist: 2.2, skew: 
 arch('C', [-104, 22], [-80, 31], 21, { n: 4, r: 1.5, gap: 1.9, twist: 2, skew: -2, splay: 2.2, bridges: 2 }); // a young one
 arch('D', [-113, -37], [-66, -41], 48, { n: 3, r: 1.5, gap: 2.2, twist: 2.4, skew: 6, splay: 2.2, bridges: 2 }); // far ones, half lost in the haze
 arch('E', [76, -42], [114, -38], 72, { n: 4, r: 1.5, gap: 2.2, twist: 2.4, skew: -8, splay: 2.2, bridges: 2 });
-{ // an old one that fell long ago: a ring on its side, half drowned in the sand
-  const o = [58, 22], R = 13, n = 3;
-  for (let i = 0; i < n; i++) { const pts = [], w = q() * 9; for (let k = 0; k <= 16; k++) { const a = (k / 16) * 6.283, b = a * 1 + (i / n) * 6.283, x = o[0] + Math.cos(a) * (R + Math.cos(b) * 1.5), z = o[1] + Math.sin(a) * (R * 0.86 + Math.cos(b) * 1.5); pts.push([x, bedAt(x, z) + 2.0 + 5.2 * Math.sin(a + 0.6) + Math.sin(b) * 1.5, z, [1.5, 1.05, 0.75][i] * (1 + 0.2 * Math.sin(w + a * 2))]); } wood.push({ id: `R${i}`, group: 'R', ring: true, dead: 1, pts }); }
+{ // an old one that fell long ago: a ring that leans back out of the sand, its front edge buried
+  const o = [60, 20], R = 14, n = 3;
+  for (let i = 0; i < n; i++) { const pts = [], w = q() * 9; for (let k = 0; k <= 16; k++) { const a = (k / 16) * 6.283, b = a + (i / n) * 6.283, up = 0.5 - 0.5 * Math.sin(a), x = o[0] + Math.cos(a) * (R + Math.cos(b) * 1.5), z = o[1] + Math.sin(a) * R * 0.62; pts.push([x, bedAt(o[0], o[1]) - 2.5 + 15 * up + Math.sin(b) * 1.5 + Math.cos(a) * 1.5, z, [1.7, 1.1, 0.8][i] * (1 + 0.2 * Math.sin(w + a * 2))]); } wood.push({ id: `R${i}`, group: 'R', ring: true, dead: 1, pts }); }
 }
 export default base({
-  name: 'Far From Here', water: 5.9, hour: 14, pace: 0.62,
+  name: 'Far From Here', water: 5.9, hour: 14, pace: 0.62, washTop: 0,
   words: { hardscape: 'Rings are growing out of the sand.', aquatic: 'The plants are finding their way back down.', life: 'Something is waking up.', light: 'A red star is rising.' },
   views: {
     home: { p: [104, 40, 285], t: [-8, 44, 0], mm: 40, f: 290 }, near: { p: [-20, 30, 168], t: [-14, 30, 8], mm: 50, f: 158 }, crossing: { p: [-52, 66, 190], t: [-20, 60, 0], mm: 60, f: 195 },
     inside: { p: [64, 17, 37], t: [-16, 32, -8], mm: 24, f: 80 }, macro: { p: [2, 17, 112], t: [6, 12, 14], mm: 62, f: 100 }, left: { p: [-150, 52, 255], t: [-22, 44, 0], mm: 48, f: 285 },
   },
   bed: { x: BX, z: BZ, y: BY }, bedAt,
-  path: [[-119, 0, 70], [119, 0, 70]], rocks: [], wood, sand: true, rubble: 0, litter: 0, leaves: 0, floaters: 0, frogbit: 0, pearls: 0, sandTone: [0.2, 0.29, 0.28], paneTint: [0.5, 0.56, 0.64],
+  path: [[-119, 0, 70], [119, 0, 70]], rocks: [], wood, sand: true, rubble: 0, litter: 0, leaves: 0, floaters: 0, frogbit: 0, pearls: 0, sandTone: [0.14, 0.25, 0.25], paneTint: [0.5, 0.56, 0.64],
   glade: [[74, 45, 17], [40, 30, 16], [6, 16, 13], [-16, 2, 11], [-24, -14, 8], [-10, -30, 5], [6, -44, 4]], // open sand: from the front right through the great arch and out behind it: x, z, half width
+  breathers: [[-55, 24, 4.2], [-40, 31, 2.8], [47, 8, 3.8], [22, -20, 3.2], [92, 33, 3.0]], // x, z, size
   noEpi: true, epi: { anub: 0, buce: 0, bolb: 0, wood: 0, stone: 0, tufts: 0, sprigs: 0 },
   chemistry: { absorb: [0.046, 0.08, 0.026], scatter: 0.0032, haze: [0.3, 0.13, 0.19] },
   look: kelvinLook(0.05, 1.25, (U) => { U.godray.value = 0.9; U.mist.value = 0.0001; U.halo.value = 0.35; U.backSky.value = 1; U.backPool.value.setRGB(0.26, 0.19, 0.095); U.backAt.value.set(-2.4, 7.2, 0); U.backReach.value.set(5.4, 3.0, 0); U.backWash.value.setRGB(0.11, 0.06, 0.12); }),

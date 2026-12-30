@@ -28,7 +28,7 @@ function material(renderer, feet) {
     const a = cord(4, 0.2, 0.36).toVar(), b = cord(13, 0.55, 0.5).toVar(), fib = fb(vec2(p.x, v).mul(vec2(5, 80)), vec2(5, 80), 4).toVar(), broad = fb(p.mul(vec2(3, 3)), vec2(3), 5, 0.6).toVar();
     const w = p.x.add(fb(p.mul(vec2(4, 6)), vec2(4, 6), 4).sub(0.5).mul(0.09)).mul(9).toVar(), grow = smoothstep(0, 0.9, fract(w)).mul(smoothstep(1, 0.94, fract(w))).toVar();
     const pt = cellular(vec2(p.x.mul(12), v.mul(34)), vec2(12, 34)).toVar(), pore = smoothstep(0.3, 0.12, pt.x).mul(step(0.86, pt.z)).toVar();
-    const h = float(0.12).add(a.y.mul(0.26)).add(a.x.mul(0.1)).add(b.y.mul(0.16)).add(b.x.mul(0.07)).add(fib.sub(0.5).mul(0.42)).add(grow.mul(0.09)).add(broad.sub(0.5).mul(0.25)).sub(pore.mul(0.3));
+    const h = float(0.12).add(a.y.mul(0.2)).add(a.x.mul(0.1)).add(b.y.mul(0.11)).add(b.x.mul(0.07)).add(fib.sub(0.5).mul(0.3)).add(grow.mul(0.025)).add(broad.sub(0.5).mul(0.25)).sub(pore.mul(0.3));
     return vec4(h.clamp(0, 1), broad, fib, pore);
   })(), { w: 2, h: 1.2, relief: 0.05, name: 'grown' });
   const A = attribute('aA', 'vec4'), B = attribute('aB', 'vec4'), Q = attribute('aT', 'vec4'); // A: along, around 0..1, cavity, tone. B: repeats round, melted, dead, thickness
