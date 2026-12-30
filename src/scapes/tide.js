@@ -99,5 +99,7 @@ export default base({
   skins: {
     cardinal: ({ s, y, py, vec3, vec4, float, mix, smoothstep, abs }) => { const sac = smoothstep(0.12, 0.02, abs(s.sub(0.34))).mul(smoothstep(-0.13, -0.05, y)).mul(smoothstep(0.06, 0.02, y)), spine = smoothstep(0.012, 0.004, abs(py.sub(0.01))).mul(smoothstep(0.3, 0.4, s)); return { c: mix(mix(vec3(0.075, 0.08, 0.06), vec3(0.03, 0.03, 0.022), spine), vec3(0.42, 0.43, 0.4), sac.mul(0.8)), gp: vec4(560, 0.4, sac.mul(0.25).add(0.03), 0.6), m: float(0) }; },
     hatchet: ({ s, y, vec3, vec4, float, mix, smoothstep }) => ({ c: mix(mix(vec3(0.1, 0.098, 0.08), vec3(0.06, 0.056, 0.026), smoothstep(0.02, 0.14, y)), vec3(0.012, 0.011, 0.008), [0.19, 0.38, 0.57, 0.76, 0.96].reduce((m, c, i) => m.max(smoothstep(0.06 - i * 0.005, 0.042 - i * 0.004, s.sub(c).abs()).mul(smoothstep(-0.09, -0.02, y))), float(0))), gp: vec4(580, 0.35, 0.02, 0.3), m: float(0) }) },
+  // eye: ring near the pupil, upper and lower iris; flesh: what shines through at the root of the tail
+  iris: { cardinal: [0x9a9684, 0x1e1e18, 0x46463c] }, flesh: { cardinal: 0x7c7c66 },
   fins: { hatchet: [0x8a8a60, 0x9a9050, 0.3, 0.7], cardinal: [0x808878, 0x9aa090, 0.04, 0.3] },
 });

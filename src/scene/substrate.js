@@ -157,7 +157,7 @@ function materials(renderer, dug) {
     const tile = reader(dx, dy), soil = tile(soilT, SOIL), powder = tile(soilT, SOIL * 0.42, 0.2), pum = tile(sandT, GRAVEL);
     // The same stones as on top, sorted by the same rule, so that a patch runs on over the rim in one size.
     const lie = P.xz.toVar(), sorted = cloud.sample(lie.mul(0.37).add(0.7)).toVar(), sort = sorted.x.add(sorted.z.sub(0.5).mul(0.16)).add(cloud.sample(lie.mul(1.9)).z.sub(0.5).mul(0.08)).add(smoothstep(-0.6, -0.1, g.w).mul(0.06));
-    const sand = tile(sandT, select(sort.lessThan(0.46), 0.6, select(sort.greaterThan(0.585), 1.5, 1)).mul(SAND).toVar()), next = tile(sandT, SAND * 4.6, 0.3);
+    const sand = tile(sandT, select(sort.lessThan(0.46), 0.6, select(sort.greaterThan(0.585), CLEAN ? 0.8 : 1.5, CLEAN ? 0.7 : 1)).mul(SAND).toVar()), next = tile(sandT, SAND * 4.6, 0.3);
     const over = (a, x) => smoothstep(px.negate().sub(0.004), px.add(0.004), x.sub(a)); // a step as wide as a pixel
     const w = cloud.sample(vec2(P2.x.mul(0.07), 0.4)).toVar(), w2 = cloud.sample(vec2(P2.x.mul(0.24), 0.83)).toVar(), below = g.z.sub(P2.y);
     const hP = min(smoothstep(0.5, 0.66, w.y.mul(0.65).add(w2.x.mul(0.35))).mul(0.3).sub(0.05), g.z.mul(0.5)).toVar(); // pumice: buried, showing in a few pockets
@@ -219,14 +219,14 @@ function materials(renderer, dug) {
       c = mix(body, color(0x3a2618), root.mul(0.8));
     }
     if (layout0.paneTint) c = c.mul(mix(vec3(0.75, 0.8, 0.95), vec3(...layout0.paneTint), smoothstep(4, 15, dot(U.keyColor, vec3(0.3, 0.6, 0.1))))); // the bed behind the glass in the tone of the ground on top of it, where the lamps do not reach the pane
-    const nn = tm.xy.sub(0.5).mul(2).mul(root.mul(-0.7).add(1));
+    const nn = tm.xy.sub(0.5).mul(CLEAN ? 0.9 : 2).mul(root.mul(-0.7).add(1));
     // What lies against the glass is lit by the lamps too, only not directly: from the bright sand above it, the water around it and through
     // the pale grains themselves. So it carries their colour, and the neutral light of the room steps back behind it.
     // Only the amount is read from the volume: its colour is that of the green all around, not of the sand the light comes through.
     const lamp = U.keyColor.mul(vec3(1, 0.96, 0.9)).mul(dot(sampleLampBounce(vec3(P.x, g.z.add(0.3), P.z.sub(N.z.mul(0.5)).sub(N.x.mul(0.5)))), vec3(0.3, 0.4, 0.3)));
     // In the evening the sand behind lies in long shadows, so the face steps back a little too.
     const even = max(smoothstep(1, 11, dot(U.keyColor, vec3(0.3, 0.6, 0.1))).mul(0.45).add(0.55), U.moon.mul(1.5)).toVar();
-    const lit = lamp.mul(layout0.sand && layout0.litter > 20 ? 0.3 : 1).mul(U.gi).mul(face.glow).mul(m0.y.mul(0.88).add(0.12)).mul(mix(exp(below.max(0).mul(-2.2)), 1, U.moon.mul(0.4).add(0.2))).mul(even), rim = exp(below.max(0).mul(-14)).mul(m0.y).mul(layout0.sand ? 0.35 : 1).toVar();
+    const lit = lamp.mul(layout0.sand && layout0.litter > 20 ? 0.3 : 1).mul(U.gi).mul(face.glow).mul(CLEAN ? 0.8 : m0.y.mul(0.88).add(0.12)).mul(mix(exp(below.max(0).mul(-2.2)), 1, U.moon.mul(0.4).add(0.2))).mul(even), rim = exp(below.max(0).mul(-14)).mul(m0.y).mul(layout0.sand ? 0.35 : 1).toVar();
     return tankMaterial({ name: 'section', solid: true, emissive: c.mul(lit).mul(tm.z.mul(0.7).add(0.3)), mask: P2.y.sub(g.z).lessThan(sand.c(P2).w.sub(0.62).max(-0.2).mul(0.09)) /* the top row stands up grain by grain */, color: c, normal: normalize(N.add(across.mul(nn.x)).add(vec3(0, nn.y.add(rim.mul(2.2)), 0))), ao: tm.z.mul(mix(face.room.add(U.moon.mul(0.35)), 1, rim)), roughness: mix(float(0.92), 0.6, deep), specular: mix(float(0.1), 0.35, deep) });
   })();
 

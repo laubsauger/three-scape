@@ -322,7 +322,7 @@ export function coatMaterial(renderer, shells) {
   const sparse = float(0.3).sub(edge).max(0).mul(1.6).mul(soft.mul(-0.4).add(1)).add(brow.mul(0.25));
   // Beyond the mat a dark film of young shoots and rhizoids thins out into bark and stone. It must be gone where the sheet dips
   // under the wood, or that cut shows as a straight edge. The shoots themselves shape its border, a little noise softens it.
-  const film = smoothstep(0.12, 0.62, A.x.add(fine.mul(0.16)).add(mid.mul(0.12))).greaterThan(tx.x.oneMinus().mul(0.65).add(dither.mul(0.35)).min(0.98)).and(tx.x.add(fine.mul(0.3)).greaterThan(brow.mul(0.75).sub(0.05)));
+  const film = smoothstep(0.05, 0.44, A.x.add(fine.mul(0.16)).add(mid.mul(0.12))).greaterThan(tx.x.oneMinus().mul(0.65).add(dither.mul(0.35)).min(0.98)).and(tx.x.add(fine.mul(0.3)).greaterThan(brow.mul(0.75).sub(0.05)));
   // The first, third and fifth shell are missing in the far mesh. They dissolve before it takes over.
   const odd = s0.mul(shells).add(0.5).floor().mod(2).greaterThan(0.5), stays = odd.not().or(smoothstep(COAT_FAR * 0.55, COAT_FAR, size).lessThan(fract(dither.add(s0.mul(3.7)))));
   const lift = s.mul(0.5).add(tx.x.mul(0.65)).toVar();
@@ -334,7 +334,7 @@ export function coatMaterial(renderer, shells) {
   // From afar the shoots are gone and only cushions are left: their gaps must go dark, or the mat is flat green paint.
   const gap = mix(float(1), smoothstep(0.05, 0.6, mound.x.min(mound.z.mul(0.7).add(0.3))).mul(1.05).add(0.14), smoothstep(0.005, 0.014, size).mul(0.9)).toVar();
   const lively = mix(vec3(dot(mat, vec3(0.25, 0.65, 0.1))), mat, 1.1).max(0.002).mul(gap).mul(vec3(1.03, 1, 0.9));
-  const plain = mix(mix(color(0x1c1f10), color(0x303d18), fine.add(0.5).clamp(0, 1)).mul(smoothstep(-0.5, -0.05, edge).mul(-0.6).add(1)), lively, smoothstep(-0.14, 0.08, edge)).toVar();
+  const plain = mix(mix(color(0x15160c), color(0x252d14), fine.add(0.5).clamp(0, 1)).mul(smoothstep(-0.5, -0.05, edge).mul(-0.72).add(1)), lively, smoothstep(-0.14, 0.08, edge)).toVar();
   const col = living(plain, 0.25);
   const ao = A.w.max(feather.mul(0.8)).mul(lift.mul(0.75).add(0.3)).mul(crease.mul(0.55).add(0.45)).mul(gap).min(1);
   const m = tankMaterial({

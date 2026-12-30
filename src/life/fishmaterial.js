@@ -254,12 +254,12 @@ const SKIN = {
 const COUNT = { cardinal: 32, rummynose: 33, ram: 25, cory: 26, oto: 26, hatchet: 31, kuhli: 85 };
 const IRIS = { // ring near the pupil, upper iris, lower iris
   cardinal: [0x3c5c60, 0x18a4c4, 0x2a3032], rummynose: [0x8a6430, 0xa03018, 0x5c4438], ram: [0xf6cc62, 0xb4501c, 0xd69a3a],
-  cory: [0xe8b35c, 0x7a5a30, 0xb08a50], oto: [0xe6c070, 0x7d6434, 0xc0a468], hatchet: [0xe8dca0, 0x5d5430, 0x9a9880], kuhli: [0x6a4a30, 0x2a1a10, 0x3e2a1c],
+  cory: [0xe8b35c, 0x7a5a30, 0xb08a50], oto: [0xe6c070, 0x7d6434, 0xc0a468], hatchet: [0xe8dca0, 0x5d5430, 0x9a9880], kuhli: [0x6a4a30, 0x2a1a10, 0x3e2a1c], ...SC.iris,
 };
 
 const GN0 = (k, N) => normalize(N.add(vec3(0, k.lift || 0.4, 0)));
 const BAND = 0.95; // how strongly the blue line answers to soft light
-const FLESHY = { cardinal: 0x7a1410, rummynose: 0x8a8a50, ram: 0x4a4636, hatchet: 0x9a9060, cory: 0x5a4a34, oto: 0x6a5a3a, kuhli: 0x7a4028 };
+const FLESHY = { cardinal: 0x7a1410, rummynose: 0x8a8a50, ram: 0x4a4636, hatchet: 0x9a9060, cory: 0x5a4a34, oto: 0x6a5a3a, kuhli: 0x7a4028, ...SC.flesh };
 export function bodySurface(name, sp, rig, base) {
   const PUP = { cardinal: 0.62, rummynose: 0.59, hatchet: 0.54, ram: 0.46 }[name] || 0.5; // pupil radius, 1 is the rim of the iris
   const SMALL = name === 'cardinal' || name === 'rummynose'; // their eyes are a few pixels wide: no drawn ring, a stronger glint
@@ -381,9 +381,10 @@ export function bodySurface(name, sp, rig, base) {
       iris.mulAssign(fib.mul(0.26).add(hair.mul(0.2)).add(mot.mul(0.6)).add(0.85).max(0.12)); iris.assign(mix(iris, color(IRIS[name][0]), smoothstep(0.2, 0.6, hair.mul(0.6).add(mot)).mul(0.4)));
       const inner = smoothstep(PUP + 0.1, PUP + 0.045, ang).toVar(), limb = smoothstep(0.84, 0.98, length(disc)).toVar(), fleck = smoothstep(0.12, 0.42, n3(disc.x.mul(27), disc.y.mul(27), s5.w.mul(3).add(5)).add(mot.mul(0.35))).toVar(); // fleck: loose grains of metal
       iris.assign(mix(iris, color(IRIS[name][0]).mul(hair.mul(0.35).add(1.05)), inner.mul(smoothstep(-0.5, 0.25, mot.add(fib.mul(0.5)))).mul(SMALL ? 0.35 : 0.75))); iris.addAssign(color(IRIS[name][0]).mul(fleck).mul(0.3)); iris.mulAssign(smoothstep(0.55, 0.95, length(disc)).mul(0.5).oneMinus());
-      const belt = name === 'cardinal' ? smoothstep(0.02, 0.24, disc.y.add(mot.mul(0.12))).mul(smoothstep(0.98, 0.78, disc.y)) : float(1); // the blue line runs on through the upper half of the eye, the rest is dark
+      const blue = name === 'cardinal' && !SC.skins?.cardinal; // only the real one wears its line across the eye
+      const belt = blue ? smoothstep(0.02, 0.24, disc.y.add(mot.mul(0.12))).mul(smoothstep(0.98, 0.78, disc.y)) : float(1); // the blue line runs on through the upper half of the eye, the rest is dark
       if (name === 'cory') iris.mulAssign(far.mul(0.7).add(1)); // the pale ring keeps the eye in sight from afar
-      if (name === 'cardinal') iris.mulAssign(belt.mul(0.9).add(0.35));
+      if (blue) iris.mulAssign(belt.mul(0.9).add(0.35));
       if (name === 'ram') iris.mulAssign(smoothstep(0.24, 0.12, abs(disc.x.add(disc.y.mul(0.3)))).mul(0.62).oneMinus()); // the face stripe runs through the eye
       if (name === 'oto') iris.mulAssign(smoothstep(0.34, 0.16, abs(disc.y.add(0.1))).mul(0.55).oneMinus().mul(0.62));
       iris.mulAssign(smoothstep(0.35, 1.0, disc.y).mul(0.45).oneMinus()); // the lid shades it from above
@@ -412,7 +413,7 @@ export function bodySurface(name, sp, rig, base) {
       const behind = k.thru ? ambientAt(positionWorld, V.negate()).toVar() : null; if (k.thru) e2.addAssign(thru.mul(behind)); // light that comes through the fish
       // Polished gill cover, and the ring of the iris, are guanine too.
       const oper = smoothstep(sp.eye[0] + sp.eye[2] * 0.45, sp.eye[0] + sp.eye[2] * 0.8, s).mul(headMask.oneMinus()).mul(smoothstep(-0.13, -0.07, y)).mul(smoothstep(sp.U[3] * 0.75, sp.U[3] * 0.2, y)).mul({ rummynose: 0.35, kuhli: 0, cory: 0.25 }[name] ?? 1);
-      const GP = mix(vec4(k.gp).add(vec4(0, 0, oper.mul(0.05).mul(slimy), oper.mul(0.35).mul(slimy))), vec4(mot.mul(45).add(name === 'cardinal' ? 610 : 720), name === 'cardinal' ? belt.mul(0.35).add(0.5) : 0.5, inner.mul(SMALL ? 0 : 0.1).add(0.12).mul(metal).mul(belt.mul(0.85).add(0.15)), metal.mul(fleck.mul(1.5).add(0.3)).mul(belt.mul(0.85).add(0.15))), eye).toVar(); GP.w.addAssign(smoothstep(0.08, 0.5, N.y).mul(mix(float(0.4), sc.raw.mul(0.45).add(0.18), sc.keep.mul(headMask))).mul(body).mul(slimy).mul({ cory: 0.5, oto: 0.3, kuhli: 0.3 }[name] ?? 1.3)); GP.zw.mulAssign(root.oneMinus()); if (name === 'cory') GP.zw.mulAssign(far.mul(0.6).oneMinus()); // single scales of the back flash under the lamps
+      const GP = mix(vec4(k.gp).add(vec4(0, 0, oper.mul(0.05).mul(slimy), oper.mul(0.35).mul(slimy))), vec4(mot.mul(45).add(blue ? 610 : 720), blue ? belt.mul(0.35).add(0.5) : 0.5, inner.mul(SMALL ? 0 : 0.1).add(0.12).mul(metal).mul(belt.mul(0.85).add(0.15)), metal.mul(fleck.mul(1.5).add(0.3)).mul(belt.mul(0.85).add(0.15))), eye).toVar(); GP.w.addAssign(smoothstep(0.08, 0.5, N.y).mul(mix(float(0.4), sc.raw.mul(0.45).add(0.18), sc.keep.mul(headMask))).mul(body).mul(slimy).mul({ cory: 0.5, oto: 0.3, kuhli: 0.3 }[name] ?? 1.3)); GP.zw.mulAssign(root.oneMinus()); if (name === 'cory') GP.zw.mulAssign(far.mul(0.6).oneMinus()); // single scales of the back flash under the lamps
       GP.zw.mulAssign(slit.mul(0.4).max(gape).max(nostril).max(smoothstep(1.16, 1.0, socket).mul(body)).mul(0.9).oneMinus());
       const Ng = normalize(N.sub(T.mul(dot(N, T)).mul(smoothstep(0.03, 0.012, abs(s.sub(ge))).mul(body)))).toVar(); // crystals and slime run on over the step of the gill cover
       const sky0 = ambientAt(positionWorld, vec3(0, 1, 0)).toVar(), sky = sky0.max(U.skyColor.mul(skyDown(positionWorld)).mul(0.5)).toVar(), // in the shade of a leaf a wet skin still mirrors the bright surface further off
@@ -438,7 +439,7 @@ export function bodySurface(name, sp, rig, base) {
         const flatly = dot(N, V).abs().toVar(); e2.addAssign(seen.max(sky.mul(0.5)).mul(spectrum(GP.x.mul(mix(float(0.7), 0.81, flatly).add(sc.raw.sub(0.5).mul(0.045))).max(442))).mul(k.band).mul(sc.raw.mul(0.9).add(0.55)).mul(x.fine.mul(0.5).add(1)).mul(sc.shade.mul(0.5).oneMinus()).mul(BAND));
       }
       lampPos.forEach((at, i) => { const L = normalize(vec3(at).sub(positionWorld)).toVar(); against.addAssign(pow(dot(V, L).negate().max(0), 2)); seep.addAssign(U.keyColor.mul(lampAt[i](positionWorld)).mul(dot(N, L).mul(-0.5).add(0.5).mul(0.005).add(pow(dot(V, L).negate().max(0), 2).mul(0.026)))); });
-      e2.addAssign(seep.mul(open).mul(warm).mul(c.mul(7).add(0.12).min(1)).mul(name === 'cory' ? far.mul(-0.25).add(0.35) : { oto: 0.6 }[name] ?? 1));
+      e2.addAssign(seep.mul(open).mul(warm).mul(c.mul(7).add(0.12).min(1)).mul(name === 'cory' ? far.mul(-0.25).add(0.35) : { oto: 0.6, ...SC.seep }[name] ?? 1));
       if (k.sheer) c.mulAssign(k.bone.mul(0.75).max(k.organ.mul(0.4)).mul(against.min(1)).mul(body).oneMinus()); // against the light the backbone and the sac stand dark in the fish
       // The wet cornea mirrors the water around it and carries one small window of light, whatever the lamps do.
       const Re = V.negate().reflect(normalize(N.add(vec3(0, 0.12, 0)))).toVar(), glass = pow(float(1).sub(dot(N, V).max(0)), 3).mul(0.35).add(0.03);
