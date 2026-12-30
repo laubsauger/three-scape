@@ -51,7 +51,9 @@ export function buildLife(world) {
   M.hot = Object.values(L.spots).map(cm).filter((p) => p[1] < WATER_Y - 1);
   const settle = (p, room) => { const o = [...p]; for (let i = 0; i < 400; i++) { const x = p[0] + Math.cos(i * 2.4) * i * 0.008, z = p[2] + Math.sin(i * 2.4) * i * 0.008; if (Math.abs(x) < HALF.x - 0.6 && Math.abs(z) < HALF.z - 0.6 && nav.hard(x, nav.bedAt(x, z) + room * 0.7, z) > room) { o[0] = x; o[2] = z; break; } } o[1] = nav.bedAt(o[0], o[2]); return o; };
   M.shadeSpots = nav.shaded(rand, 6); M.ramHome = settle(cm(L.spots.archFloor), 0.55); M.coryPile = nav.floorSpot(6.4, 2.2); M.cave = settle(cm(L.spots.cave), 0.35); M.cave[1] += 0.45;
-  if (world.cave) { const { inside, stone } = world.cave; M.ramHome = [stone[0], Math.max(stone[1], nav.bedAt(stone[0], stone[2])), stone[2]]; M.cave = inside; M.den = createDen(M, world.cave); } // the brooding cave of the cichlids
+  const cleft = () => { const { p, yaw } = LY.den, x = p[0] / 10, z = p[1] / 10, t = (yaw * Math.PI) / 180, dir = [Math.sin(t), Math.cos(t)], on = (f, h) => [x + dir[0] * f, nav.bedAt(x + dir[0] * f, z + dir[1] * f) + h, z + dir[1] * f]; return { mouth: on(0.75, 0.35), inside: on(0, 0.3), stone: on(1.2, 0), dir }; };
+  const cave = world.cave ?? (LY.den && by.ram ? cleft() : null); // built by the stones of the layout, or a gap found among them: den { p: x, z in cm, yaw: where it looks, 0 is the front }
+  if (cave && FISH.ram.count === 2) { const { inside, stone } = cave; M.ramHome = [stone[0], Math.max(stone[1], nav.bedAt(stone[0], stone[2])), stone[2]]; M.cave = inside; M.den = createDen(M, cave); } // the brooding cave of the cichlids
   const hatch = [5.2, 1.4]; M.hatchHome = hatch; M.leaves = createLeaves({ leaves: world.leaves, leafUp: world.leafUp, nav });
 
   // ---- populate ----
