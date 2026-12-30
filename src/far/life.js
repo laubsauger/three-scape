@@ -141,6 +141,7 @@ export function buildLife(world) {
   function moveBreathers(dt) {
     for (const b of breathers) {
       b.pt += dt; let open = 0.14 + 0.05 * Math.sin(M.t * 0.5 + b.seed * 9), swell = 0.1 + 0.1 * Math.sin(M.t * 0.7 + b.seed * 20), r = 1.4;
+      if (M.day <= 0.15) b.next = Math.max(b.next, M.t + 4 + b.seed * 70); // in the morning each wakes in its own time
       if (b.phase === 'rest' && M.t > b.next && M.day > 0.15) { b.phase = 'fill'; b.pt = 0; }
       if (b.phase === 'fill') { swell = ss(0, 6.5, b.pt); open = 0.05; if (b.pt > 7.6) { b.phase = 'puff'; b.pt = 0; } } else if (b.phase === 'puff') { open = b.pt < 0.6 ? 0.75 : 1; swell = 0.25; r = 6; if (b.pt > 0.22 && !b.done) { b.done = true; blow(b); } if (b.pt > 1.6) { b.phase = 'sag'; b.pt = 0; b.done = false; } }
       else if (b.phase === 'sag') { open = mix(1, 0.15, ss(0, 4, b.pt)); swell = -0.25 * Math.sin(cl(b.pt / 3) * Math.PI) * Math.exp(-b.pt * 0.3); if (b.pt > 5) { b.phase = 'rest'; b.next = M.t + rnd(16, 40); } } else if (b.phase === 'shut') { open = 0; swell = -0.35; r = 5; if (b.pt > b.for) { b.phase = 'rest'; b.next = M.t + rnd(5, 14); } }
