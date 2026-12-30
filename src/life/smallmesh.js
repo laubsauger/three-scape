@@ -419,7 +419,7 @@ export function fryGeo() {
   const g = new Geo(SPEC), X = [0.5, 0.47, 0.4, 0.3, 0.18, 0.05, -0.1, -0.25, -0.38], R = [0.012, 0.055, 0.088, 0.1, 0.092, 0.07, 0.05, 0.034, 0.02];
   g.tube(X.map((x, i) => [x, i < 4 ? 0.01 : 0, 0]), R, 9, (v) => ({ aux: [0, v, 0, 0] }), 0.72);
   for (const s of [1, -1]) g.ball([0.36, 0.028, s * 0.062], [0.05, 0.05, 0.026], 8, 6, (n) => ({ aux: [1, 0, 0, n[2] * s] }));
-  g.ball([0.17, -0.06, 0], [0.11, 0.08, 0.07], 8, 6, () => ({ aux: [2, 0, 0, 0] }));
+  g.ball([0.17, -0.05, 0], [0.1, 0.062, 0.06], 8, 6, () => ({ aux: [2, 0, 0, 0] }));
   g.grid(4, 4, (u, v) => { const x = -0.34 - u * 0.17, w = (0.03 + 0.075 * Math.sin(Math.min(1, u * 1.25) * 1.57)) * (v * 2 - 1); return { position: [x + 0.02 * (1 - (v * 2 - 1) ** 2), w, 0], normal: [0, 0, 1], aux: [3, u, v, 0] }; });
   for (const s of [1, -1]) g.grid(8, 1, (u, v) => ({ position: [0.14 - u * 0.44, s * (0.05 + (1 - u) * 0.028 + v * 0.045 * Math.sin(u * 3.14)), 0], normal: [0, 0, 1], aux: [3, u, v, 0] }));
   return g.build();
@@ -435,6 +435,6 @@ export const frySurface = (rig, base) => () => {
   const is = (k) => abs(A.x.sub(k)).lessThan(0.3), rim = float(1).sub(abs(dot(N, V)));
   const spot = smoothstep(0.15, 0.6, n3(P.x.mul(26), P.y.mul(30), h.mul(20))), line = smoothstep(0.022, 0.008, abs(P.y.sub(0.012))).mul(smoothstep(0.42, 0.3, P.x)); // clear as water at first, then the dark line of the grown ones
   const body = mix(color(0xb59a72), color(0x5c4630), spot.mul(0.5).add(line.mul(s2.y.mul(0.6).add(0.3))).min(1)).mul(rim.mul(0.35).add(0.75));
-  const c = select(is(1), mix(vec3(0.003), vec3(0.16, 0.13, 0.08), smoothstep(0.75, 0.35, A.w)), select(is(2), color(0xc07a34), select(is(3), color(0xa8967a), body)));
+  const c = select(is(1), mix(vec3(0.003), vec3(0.16, 0.13, 0.08), smoothstep(0.75, 0.35, A.w)), select(is(2), color(0x9a7040), select(is(3), color(0xa8967a), body)));
   return { color: c, roughness: select(is(1), 0.08, 0.38), alpha: select(is(3), 0.22, select(is(0), mix(0.8, 0.96, s2.y), 1)), depthWrite: false, translucency: select(is(1), vec3(0), c.mul(0.55)), normal: N.mul(s) };
 };
