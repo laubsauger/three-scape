@@ -38,7 +38,7 @@ arch('E', [76, -42], [114, -38], 72, { n: 4, r: 1.5, gap: 2.2, twist: 2.4, skew:
   const o = [60, 20], R = 13, n = 4;
   for (let i = 0; i < n; i++) { const pts = [], w = q() * 9; for (let k = 0; k <= 16; k++) { const a = (k / 16) * 6.283, b = a + (i / n) * 6.283, up = 0.5 - 0.5 * Math.sin(a), x = o[0] + Math.cos(a) * (R + Math.cos(b) * (1.6 + 0.9 * Math.sin(a * 2 + i))), z = o[1] + Math.sin(a) * R * 0.62 + Math.sin(b * 1.0) * 1.2; pts.push([x, bedAt(o[0], o[1]) - 9.5 + 17.5 * up + Math.sin(b) * 1.5 + Math.cos(a) * 1.5, z, [1.5, 1.0, 0.65, 0.45][i] * (1 + 0.2 * Math.sin(w + a * 2))]); } wood.push({ id: `R${i}`, group: 'R', ring: true, dead: 1, pts }); }
 }
-const day = kelvinLook(0.05, 1.25, (U) => { U.godray.value = 0.9; U.mist.value = 0.0001; U.halo.value = 0.35; U.backSky.value = 1; U.backPool.value.setRGB(0.26, 0.19, 0.095); U.backAt.value.set(-2.2, 6.7, 0); U.backReach.value.set(5.2, 3.3, 0); U.backWash.value.setRGB(0.11, 0.06, 0.12); });
+const day = kelvinLook(0.05, 1.25, (U) => { U.godray.value = 1.6; U.mist.value = 0.0001; U.halo.value = 0.35; U.backSky.value = 1; U.backPool.value.setRGB(0.27, 0.185, 0.1); U.backAt.value.set(-2.0, 6.1, 0); U.backReach.value.set(5.0, 3.5, 0); U.backWash.value.setRGB(0.075, 0.042, 0.092); });
 export default base({
   name: 'Far From Here', water: 5.9, hour: 14, pace: 0.62, washTop: 0,
   words: { hardscape: 'Rings are growing out of the sand.', aquatic: 'The plants are finding their way back down.', life: 'Something is waking up.', light: 'A red star is rising.' },
@@ -47,17 +47,17 @@ export default base({
     inside: { p: [64, 17, 37], t: [-16, 32, -8], mm: 24, f: 80 }, macro: { p: [2, 17, 112], t: [6, 12, 14], mm: 62, f: 100 }, left: { p: [-150, 52, 255], t: [-22, 44, 0], mm: 48, f: 285 },
   },
   bed: { x: BX, z: BZ, y: BY }, bedAt,
-  path: [[-119, 0, 70], [119, 0, 70]], rocks: [], wood, sand: true, rubble: 0, litter: 0, leaves: 0, floaters: 0, frogbit: 0, pearls: 0, sandTone: [0.22, 0.37, 0.36], paneTint: [0.5, 0.56, 0.64],
+  path: [[-119, 0, 70], [119, 0, 70]], rocks: [], wood, sand: true, rubble: 0, litter: 0, leaves: 0, floaters: 0, frogbit: 0, pearls: 0, sandTone: [0.3, 0.47, 0.46], paneTint: [1.5, 1.2, 1.5],
   glade: [[74, 45, 17], [40, 30, 16], [6, 16, 13], [-16, 2, 11], [-24, -14, 8], [-10, -30, 5], [6, -44, 4]], // open sand: from the front right through the great arch and out behind it: x, z, half width
   breathers: [[-53, 27, 5.4], [-39, 32, 3.6], [47, 6, 4.8], [20, -21, 4.0], [27, 37, 4.4]], // x, z, size
   noEpi: true, epi: { anub: 0, buce: 0, bolb: 0, wood: 0, stone: 0, tufts: 0, sprigs: 0 },
   chemistry: { absorb: [0.046, 0.08, 0.026], scatter: 0.0032, haze: [0.16, 0.105, 0.24] },
   look: (U, lights) => { day(U, lights); const set = lights.setHour; lights.setHour = function (h) { // night here is the light of the great planet it circles: dim, but never gone
-    set.call(this, h); const n = lights.night, k = U.keyColor.value, s = U.skyColor.value, l = (k.r + k.g + k.b) / 3, m = (s.r + s.g + s.b) / 3; k.lerp({ r: l * 3.6, g: l * 2.7, b: l * 3.6 }, n * 0.9); s.lerp({ r: m * 0.95, g: m * 0.72, b: m * 1.5 }, n * 0.9); U.backWash.value.lerp({ r: 0.0062, g: 0.0036, b: 0.0125 }, n); U.backPool.value.lerp({ r: 0.009, g: 0.006, b: 0.0042 }, n);
+    set.call(this, h); const n = lights.night, k = U.keyColor.value, s = U.skyColor.value, l = (k.r + k.g + k.b) / 3, m = (s.r + s.g + s.b) / 3; U.godray.value = 1.6 + 0.3 * n; k.lerp({ r: l * 3.2, g: l * 3.2, b: l * 4.8 }, n * 0.9); s.lerp({ r: m * 0.7, g: m * 0.6, b: m * 1.15 }, n * 0.9); U.halo.value = 0.35 - 0.27 * n; U.mist.value = 0.0001 - 0.00008 * n; U.backWash.value.lerp({ r: 0.0062, g: 0.0036, b: 0.0125 }, n); U.backPool.value.lerp({ r: 0.009, g: 0.006, b: 0.0042 }, n);
   }; lights.setHour(lights.hour); },
   rig: { lamps: [
-    { x: 9, z: -8, power: 4.0, aim: [-3.5, 5, 0], cone: [9, 26], tint: [1.1, 0.98, 0.84] }, // the star, low behind the right shoulder: edges light up, faces stay soft
-    { x: -9, z: -3, power: 1.2, aim: [-5, 3, 1], cone: [9, 25], tint: [1.0, 1.0, 0.92] },
+    { x: 9, z: -8, power: 4.6, aim: [-3.5, 5, 0], cone: [7, 25], tint: [1.1, 0.98, 0.84] }, // the star, low behind the right shoulder: edges light up, faces stay soft
+    { x: -9, z: -3, power: 2.6, aim: [0.8, 1.2, 2.2], cone: [5, 15], tint: [1.05, 0.98, 0.86] },
     { x: 0, z: 8, power: 0.45, aim: [-1, 3, 0], cone: [22, 42], tint: [0.9, 0.95, 1.08] }] },
   plant() {}, settle: 240,
   modules: {

@@ -79,15 +79,16 @@ function looper(K, r, A, B, H, n, size, { hang = false, w = 0.045, coins = [0.2,
 }
 
 /** All of them share one skin. pal: { dark, lit, glow, warm }. film: draw only the coins' films (clear) or only the rest. */
-function skin(name, { stand = 0, dark, lit, glow, glow2, rough = 0.42, film = null, dry = false, soft = 0.24, veins = 11, clear = 0.3 }) {
+function skin(name, { stand = 0, dark, lit, glow, glow2, rough = 0.42, film = null, dry = false, soft = 0.24, veins = 11, clear = 0.3, felt = false }) {
   const G = attribute('aG', 'vec4'), s = stand ? attribute('iSeed', 'vec4') : vec4(0.37, 0.61, 0.53, 1), v = varying(G), sv = varying(s), uvv = varying(uv());
   const off = Fn(([p, t, last]) => { // where it leans in the current; the crown answers later than the foot
     const loose = G.x.mul(stand ? s.w : 1).toVar(), late = t.sub(loose.mul(dry ? 0.5 : 0.35)).toVar(), f = float(5.2).div(loose.add(0.7)), ph = s.x.mul(17).add(G.z.mul(5)).add(p.x.mul(0.7)).toVar();
     const c = currentAt(p, late).mul(dry ? 0.35 : 1).toVar(), hum = vec3(sin(late.mul(f).add(ph)), 0, cos(late.mul(f.mul(0.83)).add(ph.mul(1.7)))).mul(0.16), d = c.add(hum).mul(soft).mul(loose).toVar();
     return vec3(d.x, dot(d.xz, d.xz).div(loose.add(0.3)).mul(-0.4), d.z).add(touchAt(p, last).mul(loose.mul(1.6).min(1)));
   });
+  const touched = () => varying(smoothstep(0.03, 0.22, touchAt(positionLocal).length()).mul(U.moon)); // at night whatever is touched lights up from within for as long as it swings
   const moved = off(positionLocal, U.time, false), prev = off(positionLocal, U.time.sub(U.dt), true);
-  const N = normalize(normalWorldGeometry), isFilm = v.w.greaterThan(0.5).and(v.w.lessThan(1.5)), nz = noiseIf(true, positionWorld.mul(3.1).add(sv.x.mul(9))), fine = noiseIf(true, vec3(uvv.x.mul(9), uvv.y.mul(40), v.z.mul(30))).toVar();
+  const N = normalize(normalWorldGeometry), isFilm = v.w.greaterThan(0.5).and(v.w.lessThan(1.5)), nz = noiseIf(true, positionWorld.mul(3.1).add(sv.x.mul(9))), fine = noiseIf(true, felt ? positionWorld.mul(38) : vec3(uvv.x.mul(9), uvv.y.mul(40), v.z.mul(30))).toVar();
   const tone = v.z.mul(0.7).add(sv.y.mul(0.5)).toVar();
   const vein = smoothstep(0.16, 0.0, abs(fract(uvv.y.mul(veins).add(nz.mul(0.5)).add(sin(uvv.x.mul(5).add(sv.x.mul(9))).mul(0.3))).sub(0.5))).mul(smoothstep(0.05, 0.4, uvv.x)).mul(0.75).add(smoothstep(0.1, 0, abs(nz.add(fine.mul(0.35)))).mul(0.45)).add(smoothstep(0.7, 1, uvv.x).mul(0.5)).toVar();
   const stalk = mix(color(dark), color(lit), smoothstep(-0.5, 0.8, fine.mul(0.8).add(tone.sub(0.6)).add(v.y.sub(0.5).abs().oneMinus().sub(0.6).mul(0.5))));
@@ -95,7 +96,7 @@ function skin(name, { stand = 0, dark, lit, glow, glow2, rough = 0.42, film = nu
   const base = mix(stalk, lamina, isFilm.select(1, 0)), g = mix(color(glow), color(glow2 ?? glow), smoothstep(0.35, 0.9, tone));
   const eye = normalize(cameraPosition.sub(positionWorld)), graze = float(1).sub(abs(dot(eye, N))).toVar();
   const m = tankMaterial({ name, color: base.mul(nz.mul(0.3).add(1)).max(0.002), roughness: isFilm.select(float(0.3).add(fine.mul(0.06)), float(rough)), specular: float(0.5), normal: N.add(vec3(fine, nz, fine.negate()).mul(0.12)),
-    emissive: U.moon.mul(isFilm.select(g.mul(0.07), g.mul(v.x.mul(0.05).min(0.05)).mul(smoothstep(0.55, 0.9, sv.x)))), translucency: isFilm.select(g.mul(vein.mul(-0.8).add(1.0).max(0.15)).mul(mix(1.15, 0.7, smoothstep(0.1, 0.8, uvv.x))), g.mul(v.x.mul(0.55).add(0.25).min(0.8))), position: positionLocal.add(moved), prevWorld: positionWorld.add(prev.sub(moved)),
+    emissive: touched().mul(isFilm.select(g.mul(1.4), mix(g, vec3(0.5, 0.3, 0.1), 0.5).mul(v.x.mul(1.6).min(1)))).add(U.moon.mul(isFilm.select(g.mul(0.07), g.mul(v.x.mul(0.05).min(0.05)).mul(smoothstep(0.55, 0.9, sv.x))))), translucency: isFilm.select(g.mul(vein.mul(-0.8).add(1.0).max(0.15)).mul(mix(1.15, 0.7, smoothstep(0.1, 0.8, uvv.x))), g.mul(v.x.mul(0.55).add(0.25).min(0.8))), position: positionLocal.add(moved), prevWorld: positionWorld.add(prev.sub(moved)),
     ...(film === 'clear' && { iridescence: float(0.45), iridescenceThickness: float(300).add(nz.mul(70)).add(uvv.x.mul(90)) }),
     mask: film === 'clear' ? isFilm.and(nz.add(fine.mul(0.3)).lessThan(uvv.x.mul(0.35).add(tone.oneMinus().mul(0.5)).add(0.28))) : film === 'rest' ? isFilm.not() : undefined });
   m.side = DoubleSide;
@@ -115,7 +116,7 @@ export function buildFlora(world) {
   // The meadow. Low and thin where it meets the open sand, deep and high away from it, with bald patches between the clumps.
   const pal = { dark: 0x0f0e13, lit: 0x5b545c, glow: 0x5c3f1c, glow2: 0x431c30 }, wet = skin('hoops', { stand: 1, ...pal });
   const tufts = [0, 1, 2, 3, 4].map((i) => tuft(100 + i, i < 3 ? 7 : 9, { spread: 0.42, h: i < 3 ? [0.4, 1.0] : [0.28, 0.6], w: i < 3 ? 0.03 : 0.02, seg: 11 })), low = [0, 1].map((i) => tuft(200 + i, 11, { spread: 0.3, h: [0.12, 0.3], w: 0.011, seg: 7 })), L = tufts.map(() => []), S = low.map(() => []);
-  const dens = world.tier?.density ?? 1, step = 0.31;
+  const step = 0.355;
   for (let gx = -11.75; gx < 11.75; gx += step) for (let gz = -4.3; gz < 4.3; gz += step) {
     const x = cl(gx + (r() - 0.5) * step * 1.2, -11.45, 11.45), z = cl(gz + (r() - 0.5) * step * 1.2, -4.05, 3.98), e = glade(x, z), clump = noise3(x * 0.55 + 3, z * 0.75, 2) * 0.7 + noise3(x * 1.7, z * 1.7, 7) * 0.3, room = world.solid(x, bed(x, z) + 0.1, z);
     if (e < 0.02 || room < 0.04) continue; const deep = ss(0.1, 2.0, e), c = clump - 0.445 + deep * 0.13; if (c < 0 && e > 0.25) { if (r() < 0.55) put(S[(r() * S.length) | 0], x, z, 0.7 + r() * 0.7, 0.8 + r() * 0.5, r() * TAU); continue; }
@@ -128,6 +129,14 @@ export function buildFlora(world) {
   const olds = [0, 1, 2].map((i) => tuft(150 + i, 3, { spread: 0.3, h: [1.2, 2.3], w: 0.05, seg: 20 })), O = olds.map(() => []);
   for (const [cx, cz, k] of [[-10.4, 1.6, 4], [-7.2, 2.6, 3], [-5.9, -1.6, 4], [3.2, -2.9, 4], [8.0, -1.9, 4], [10.4, 2.7, 3], [0.6, -3.7, 3], [4.7, -0.6, 2]]) for (let i = 0; i < k; i++) for (let t = 0; t < 20; t++) { const x = cx + (r() - 0.5) * 2.2, z = cz + (r() - 0.5) * 1.3; if (Math.abs(x) > 11 || Math.abs(z) > 3.7 || glade(x, z) < 0.2 || world.solid(x, bed(x, z) + 0.8, z) < 0.55) continue; put(O[(r() * 3) | 0], x, z, 0.75 + r() * 0.35, 0.85 + r() * 0.25, r() * TAU); break; }
   send(olds, wet, O, 'wet', { mirror: true });
+  // Straps: a kind of its own, broad and dark, folded along the middle, in a few heavy clumps.
+  const straps = [0, 1, 2].map((i) => { const k = rng(620 + i), K = new Kit(); for (let j = 0; j < 6; j++) { const H = 0.75 + 0.75 * k(), a = k() * TAU; hoop(K, k, Math.cos(a) * 0.2, Math.sin(a) * 0.16, k() * TAU, H * (0.8 + 0.5 * k()), H, (k() - 0.5) * 0.7, 0.05 + 0.04 * k(), 18, 2, k(), 0.32, 0.62); } return K.build(); }), ST = straps.map(() => []);
+  for (const [cx, cz, k, big] of [[-3.4, 3.1, 4, 0.8], [-7.6, 0.6, 5, 1.15], [3.2, -1.7, 3, 0.95], [7.9, 1.0, 5, 1.1], [10.3, 3.0, 3, 0.8], [-10.6, 3.0, 3, 0.85]]) for (let i = 0; i < k; i++) for (let t = 0; t < 30; t++) { const x = cx + (r() - 0.5) * 1.9, z = cz + (r() - 0.5) * 1.1; if (Math.abs(x) > 11 || Math.abs(z) > 3.55 || glade(x, z) < 0.12 || world.solid(x, bed(x, z) + 0.5, z) < 0.45) continue; put(ST[(r() * 3) | 0], x, z, big * (0.8 + r() * 0.4), 0.85 + r() * 0.35, r() * TAU); break; }
+  send(straps, skin('straps', { stand: 1, dark: 0x110d12, lit: 0x3f3440, glow: 0x3f2a1a, glow2: 0x2c1a2c, rough: 0.36, soft: 0.17 }), ST, 'wet', { mirror: true });
+  // Cushions: low rings of dense felt that creep out from the meadow over the sand.
+  const pads = [0, 1, 2].map((i) => { const K = new Kit(), k = rng(640 + i), pts = []; for (let j = 0; j <= 30; j++) { const w = (j / 30) * TAU, e = 0.24 * (1 + 0.16 * Math.sin(w * 2 + i) + 0.1 * Math.sin(w * 3 + i * 2)); pts.push([Math.cos(w) * e, 0.03, Math.sin(w) * e * 0.9, 0.15 * (1 + 0.22 * Math.sin(w * 3 + i) + 0.1 * Math.sin(w * 7)), 0.13 * (1 + 0.2 * Math.sin(w * 2 + 2 * i)), 0]); } K.strand(pts, 12, k(), () => Y, 0); return K.build(); }), PD = pads.map(() => []), padAt = [];
+  for (let i = 0; i < 900 && padAt.length < 26; i++) { const x = (r() * 2 - 1) * 11, z = (r() * 2 - 1) * 3.9, e = glade(x, z), s = 0.55 + r() ** 2 * 1.3; if (e < 0.0 || e > 0.3 || world.solid(x, bed(x, z) + 0.1, z) < 0.35 || layout.breathers.some((b) => hyp(b[0] / 10 - x, b[1] / 10 - z) < 1) || padAt.some((o) => hyp(o[0] - x, o[1] - z) < 0.5)) continue; padAt.push([x, z]); put(PD[(r() * 3) | 0], x, z, s, 0.8 + r() * 0.5, r() * TAU); }
+  send(pads, skin('pads', { stand: 1, dark: 0x0c100b, lit: 0x283020, glow: 0x20281a, rough: 0.9, soft: 0, felt: true }), PD, 'wet', { mirror: true });
   // Sails: hoops that have stretched a film between themselves and the ground. They stand edge to the current and burn when the star is behind them.
   const sails = [0, 1, 2, 3].map((i) => { const K = new Kit(), k = rng(500 + i), H = 1.25 + 0.3 * i, W = H * (0.5 + 0.2 * k()), pts = hoop(K, k, 0, 0, 0, W, H, (k() - 0.5) * 0.3, 0.032, 26, 5, k(), 0.7, 0.72), s0 = K.size, nn = 6; pts.forEach((p, a) => { for (let b = 0; b <= nn; b++) { const v = b / nn, w = 1 - (1 - v) * 0.97, o = 0.13 * H * Math.sin(Math.PI * v) * Math.sin((a / 26) * Math.PI) * (1 + 0.5 * Math.sin(a * 0.7 + i)) + 0.04 * H * v * v * Math.sin(a * 1.3 + i * 2); K.p.push(p[0] * w, -0.05 + (p[1] + 0.05) * w, p[2] * w + o); K.n.push(0, 0.1, 1); K.u.push(v, (a / 26) * 0.5 + 0.25); K.g.push(p[5] * w, v, 0.35 + 0.5 * k(), 1); if (a < 26 && b < nn) { const q0 = s0 + a * (nn + 1) + b; K.i.push(q0, q0 + nn + 1, q0 + 1, q0 + 1, q0 + nn + 1, q0 + nn + 2); } } }); return K.build(); }), SL = sails.map(() => []);
   for (const [cx, cz, k, big] of [[-10.6, -1.2, 3, 1.2], [-6.4, 1.5, 3, 0.85], [-8.4, -3.0, 2, 1.25], [4.9, -2.2, 3, 1.05], [9.4, -2.6, 3, 1.3], [10.5, 0.6, 2, 0.95], [6.9, 2.4, 1, 0.6], [1.5, -3.6, 2, 0.9]]) for (let i = 0; i < k; i++) for (let t = 0; t < 30; t++) { const x = cx + (r() - 0.5) * 2, z = cz + (r() - 0.5) * 1.2; if (Math.abs(x) > 10.9 || Math.abs(z) > 3.6 || glade(x, z) < 0.25 || world.solid(x, bed(x, z) + 0.9, z) < 0.6 * big || SL.some((l) => l.some((o) => hyp(o.x - x, o.z - z) < 0.75))) continue; const l = SL[(r() * 4) | 0]; put(l, x, z, big * (0.75 + r() * 0.4), 0.9 + r() * 0.3, (r() - 0.5) * 1.7); Object.assign(l[l.length - 1], { x, z }); break; }
