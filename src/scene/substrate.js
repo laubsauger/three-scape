@@ -18,14 +18,15 @@ import { vertexNormals, placeSplit, fb, sstep, toEye, march } from './meshkit.js
 const SOIL = 1.28, SAND = 1.2, GRAINS = 104, GRAVEL = 6.8; // tile sizes, world units. The drainage gravel is the sand tile, larger.
 const DEPTH = 0.044; // relief of the soil tile
 
+const TONE = vec3(...(layout0.sandTone ?? [1, 1, 1])); // a tank with ground of another mineral
 const soilColor = (id) => mix(mix(color(0x231a13), color(0x41352a), smoothstep(0.0, 0.5, id)), color(0x534535), smoothstep(0.6, 1.0, id).mul(0.8));
 /** One stone: mostly buff quartz of slightly different tones, some ochre and grey, few pale or dark ones. */
 const sandColor = (id) => {
   const c = mix(color(0xa98f6d), color(0xc6b595), smoothstep(0.24, 0.8, id));
   const d = mix(mix(c, color(0xd2c6af), smoothstep(0.9, 0.91, id)), color(0xa08059), smoothstep(0.24, 0.23, id));
-  return mix(mix(d, color(0x8f8a80), smoothstep(0.14, 0.13, id)), color(0x685d50), smoothstep(0.035, 0.03, id));
+  return mix(mix(d, color(0x8f8a80), smoothstep(0.14, 0.13, id)), color(0x685d50), smoothstep(0.035, 0.03, id)).mul(TONE);
 };
-const sandMean = vec3(0.47, 0.355, 0.225); // what the stones above come to, seen from too far to tell them apart
+const sandMean = vec3(0.47, 0.355, 0.225).mul(TONE); // what the stones above come to, seen from too far to tell them apart
 /** 0 close up, 1 where a grain is about as wide as a pixel px: there it would only sparkle. */
 const blurred = (px) => smoothstep(0.0028, 0.0105, px);
 
