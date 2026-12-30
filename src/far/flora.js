@@ -79,7 +79,7 @@ function looper(K, r, A, B, H, n, size, { hang = false, w = 0.045, coins = [0.2,
 }
 
 /** All of them share one skin. pal: { dark, lit, glow, warm }. film: draw only the coins' films (clear) or only the rest. */
-function skin(name, { stand = 0, dark, lit, glow, glow2, rough = 0.42, film = null, dry = false, soft = 0.24, solidFilm = false }) {
+function skin(name, { stand = 0, dark, lit, glow, glow2, rough = 0.42, film = null, dry = false, soft = 0.24, veins = 11, clear = 0.3 }) {
   const G = attribute('aG', 'vec4'), s = stand ? attribute('iSeed', 'vec4') : vec4(0.37, 0.61, 0.53, 1), v = varying(G), sv = varying(s), uvv = varying(uv());
   const off = Fn(([p, t, last]) => { // where it leans in the current; the crown answers later than the foot
     const loose = G.x.mul(stand ? s.w : 1).toVar(), late = t.sub(loose.mul(dry ? 0.5 : 0.35)).toVar(), f = float(5.2).div(loose.add(0.7)), ph = s.x.mul(17).add(G.z.mul(5)).add(p.x.mul(0.7)).toVar();
@@ -89,18 +89,18 @@ function skin(name, { stand = 0, dark, lit, glow, glow2, rough = 0.42, film = nu
   const moved = off(positionLocal, U.time, false), prev = off(positionLocal, U.time.sub(U.dt), true);
   const N = normalize(normalWorldGeometry), isFilm = v.w.greaterThan(0.5).and(v.w.lessThan(1.5)), nz = noiseIf(true, positionWorld.mul(3.1).add(sv.x.mul(9))), fine = noiseIf(true, vec3(uvv.x.mul(9), uvv.y.mul(40), v.z.mul(30))).toVar();
   const tone = v.z.mul(0.7).add(sv.y.mul(0.5)).toVar();
-  const vein = smoothstep(0.16, 0.0, abs(fract(uvv.y.mul(11).add(nz.mul(0.35)).add(uvv.x.mul(0.6))).sub(0.5))).mul(smoothstep(0.1, 0.5, uvv.x)).mul(0.6).add(smoothstep(0.7, 1, uvv.x).mul(0.5)).toVar();
+  const vein = smoothstep(0.16, 0.0, abs(fract(uvv.y.mul(veins).add(nz.mul(0.5)).add(sin(uvv.x.mul(5).add(sv.x.mul(9))).mul(0.3))).sub(0.5))).mul(smoothstep(0.05, 0.4, uvv.x)).mul(0.75).add(smoothstep(0.1, 0, abs(nz.add(fine.mul(0.35)))).mul(0.45)).add(smoothstep(0.7, 1, uvv.x).mul(0.5)).toVar();
   const stalk = mix(color(dark), color(lit), smoothstep(-0.5, 0.8, fine.mul(0.8).add(tone.sub(0.6)).add(v.y.sub(0.5).abs().oneMinus().sub(0.6).mul(0.5))));
   const lamina = mix(color(0x77795c), color(0x3c3a28), vein.mul(0.8)).mul(fine.mul(0.25).add(1)).mul(tone.mul(0.5).add(0.6));
   const base = mix(stalk, lamina, isFilm.select(1, 0)), g = mix(color(glow), color(glow2 ?? glow), smoothstep(0.35, 0.9, tone));
   const eye = normalize(cameraPosition.sub(positionWorld)), graze = float(1).sub(abs(dot(eye, N))).toVar();
   const m = tankMaterial({ name, color: base.mul(nz.mul(0.3).add(1)).max(0.002), roughness: isFilm.select(float(0.3).add(fine.mul(0.06)), float(rough)), specular: float(0.5), normal: N.add(vec3(fine, nz, fine.negate()).mul(0.12)),
-    translucency: isFilm.select(g.mul(vein.mul(-0.65).add(1.15)).mul(1.2), g.mul(v.x.mul(0.55).add(0.25).min(0.8))), position: positionLocal.add(moved), prevWorld: positionWorld.add(prev.sub(moved)),
+    emissive: U.moon.mul(isFilm.select(g.mul(0.07), g.mul(v.x.mul(0.05).min(0.05)).mul(smoothstep(0.55, 0.9, sv.x)))), translucency: isFilm.select(g.mul(vein.mul(-0.8).add(1.0).max(0.15)).mul(mix(1.15, 0.7, smoothstep(0.1, 0.8, uvv.x))), g.mul(v.x.mul(0.55).add(0.25).min(0.8))), position: positionLocal.add(moved), prevWorld: positionWorld.add(prev.sub(moved)),
     ...(film === 'clear' && { iridescence: float(0.45), iridescenceThickness: float(300).add(nz.mul(70)).add(uvv.x.mul(90)) }),
     mask: film === 'clear' ? isFilm.and(nz.add(fine.mul(0.3)).lessThan(uvv.x.mul(0.35).add(tone.oneMinus().mul(0.5)).add(0.28))) : film === 'rest' ? isFilm.not() : undefined });
   m.side = DoubleSide;
   if (film === 'clear') { // as the clear parts of the animals: blended, and what lies behind keeps its own depth
-    m.transparent = true; m.depthWrite = false; m.outputNode = vec4(m.outputNode.xyz, float(0.3).add(vein.mul(0.3)).add(graze.pow(2).mul(0.4)).min(0.92));
+    m.transparent = true; m.depthWrite = false; m.outputNode = vec4(m.outputNode.xyz, float(clear).add(vein.mul(0.38)).add(graze.pow(2).mul(0.4)).min(0.92));
     m.mrtNode = mrt({ ...m.mrtNode.outputNodes, normal: vec4(normalize(vec3(0, 0, 1).sub(cameraViewMatrix.transformDirection(vec3(0, 1, 0)).mul(0.5))).mul(0.5).add(0.5), 0.25) });
   }
   return m;
@@ -109,24 +109,29 @@ function skin(name, { stand = 0, dark, lit, glow, glow2, rough = 0.42, film = nu
 export function buildFlora(world) {
   const { layout, ground } = world, r = rng(41), glade = gladeOf(layout), bed = (x, z) => ground.bed(x, z), q = new Quaternion(), q2 = new Quaternion(), n = V(0, 1, 0);
   const slope = (x, z) => n.set(bed(x - 0.15, z) - bed(x + 0.15, z), 0.5, bed(x, z - 0.15) - bed(x, z + 0.15)).normalize();
-  const put = (list, x, z, s, sy, yaw, w) => { q.setFromUnitVectors(Y, slope(x, z).clone().lerp(Y, 0.4).normalize()).multiply(q2.setFromAxisAngle(Y, yaw)); list.push({ m: new Matrix4().compose(V(x, bed(x, z) - 0.03, z), q, V(s, s * sy, s)), s: [r(), r(), r(), w ?? s * sy] }); };
+  const put = (list, x, z, s, sy, yaw, w) => { q.setFromUnitVectors(Y, slope(x, z).clone().lerp(Y, 0.4).normalize()).multiply(q2.setFromAxisAngle(Y, yaw)); list.push({ m: new Matrix4().compose(V(x, bed(x, z) - 0.03, z), q, V(s, s * sy, s)), s: [r(), cl(noise3(x * 0.5 + 40, z * 0.8, 3) * 1.7 - 0.35 + (r() - 0.5) * 0.25), r(), w ?? s * sy] }); };
   const send = (geos, mat, lists, where, opt) => geos.forEach((g, i) => lists[i].length && world.place(world.instances(g, mat, lists[i].map((o) => o.m), lists[i].map((o) => o.s)), where, opt));
 
   // The meadow. Low and thin where it meets the open sand, deep and high away from it, with bald patches between the clumps.
-  const pal = { dark: 0x0d0d11, lit: 0x35353c, glow: 0x3c2a16, glow2: 0x34152a }, wet = skin('hoops', { stand: 1, ...pal });
+  const pal = { dark: 0x0f0e13, lit: 0x5b545c, glow: 0x5c3f1c, glow2: 0x431c30 }, wet = skin('hoops', { stand: 1, ...pal });
   const tufts = [0, 1, 2, 3, 4].map((i) => tuft(100 + i, i < 3 ? 7 : 9, { spread: 0.42, h: i < 3 ? [0.4, 1.0] : [0.28, 0.6], w: i < 3 ? 0.03 : 0.02, seg: 11 })), low = [0, 1].map((i) => tuft(200 + i, 11, { spread: 0.3, h: [0.12, 0.3], w: 0.011, seg: 7 })), L = tufts.map(() => []), S = low.map(() => []);
   const dens = world.tier?.density ?? 1, step = 0.31;
   for (let gx = -11.75; gx < 11.75; gx += step) for (let gz = -4.3; gz < 4.3; gz += step) {
     const x = cl(gx + (r() - 0.5) * step * 1.2, -11.45, 11.45), z = cl(gz + (r() - 0.5) * step * 1.2, -4.05, 3.98), e = glade(x, z), clump = noise3(x * 0.55 + 3, z * 0.75, 2) * 0.7 + noise3(x * 1.7, z * 1.7, 7) * 0.3, room = world.solid(x, bed(x, z) + 0.1, z);
-    if (e < 0.02 || room < 0.04) continue; const deep = ss(0.1, 2.0, e), c = clump - 0.36 + deep * 0.16; if (c < 0 && e > 0.25) { if (r() < 0.55) put(S[(r() * S.length) | 0], x, z, 0.7 + r() * 0.7, 0.8 + r() * 0.5, r() * TAU); continue; }
+    if (e < 0.02 || room < 0.04) continue; const deep = ss(0.1, 2.0, e), c = clump - 0.445 + deep * 0.13; if (c < 0 && e > 0.25) { if (r() < 0.55) put(S[(r() * S.length) | 0], x, z, 0.7 + r() * 0.7, 0.8 + r() * 0.5, r() * TAU); continue; }
     if (e < 0.32 || c < 0.05) { put(S[(r() * S.length) | 0], x, z, 0.8 + r() * 0.8, 0.8 + r() * 0.6, r() * TAU); continue; }
-    const front = ss(4.4, 2.6, z), s = lerp(0.6, 1.05, deep) * lerp(0.8, 1.15, front) * (0.8 + r() * 0.45), sy = lerp(0.75, 1.45, cl(c * 2.2)) * (0.85 + r() * 0.35); put(L[(r() * L.length) | 0], x, z, s, sy, r() * TAU);
+    if (z > 3.45 || Math.abs(x) > 11.2) { put(S[(r() * S.length) | 0], x, Math.min(z, 3.95), 0.9 + r() * 0.8, 0.8 + r() * 0.8, r() * TAU); continue; }
+    const front = ss(4.4, 2.6, z), s = lerp(0.6, 1.05, deep) * lerp(0.8, 1.15, front) * (0.8 + r() * 0.45), sy = lerp(0.5, 1.75, cl(c * 2.6)) * (0.85 + r() * 0.35); put(L[(r() * L.length) | 0], x, z, s, sy, r() * TAU);
     if (r() < 0.12) world.occ.splat(x, bed(x, z) + 0.2 * s * sy, z, 0.35, 0.25, [0.05, 0.045, 0.03]);
   }
   // Old ones, that went on growing: single great hoops that stand out of the meadow in loose groups.
   const olds = [0, 1, 2].map((i) => tuft(150 + i, 3, { spread: 0.3, h: [1.2, 2.3], w: 0.05, seg: 20 })), O = olds.map(() => []);
   for (const [cx, cz, k] of [[-10.4, 1.6, 4], [-7.2, 2.6, 3], [-5.9, -1.6, 4], [3.2, -2.9, 4], [8.0, -1.9, 4], [10.4, 2.7, 3], [0.6, -3.7, 3], [4.7, -0.6, 2]]) for (let i = 0; i < k; i++) for (let t = 0; t < 20; t++) { const x = cx + (r() - 0.5) * 2.2, z = cz + (r() - 0.5) * 1.3; if (Math.abs(x) > 11 || Math.abs(z) > 3.7 || glade(x, z) < 0.2 || world.solid(x, bed(x, z) + 0.8, z) < 0.55) continue; put(O[(r() * 3) | 0], x, z, 0.75 + r() * 0.35, 0.85 + r() * 0.25, r() * TAU); break; }
   send(olds, wet, O, 'wet', { mirror: true });
+  // Sails: hoops that have stretched a film between themselves and the ground. They stand edge to the current and burn when the star is behind them.
+  const sails = [0, 1, 2, 3].map((i) => { const K = new Kit(), k = rng(500 + i), H = 1.25 + 0.3 * i, W = H * (0.5 + 0.2 * k()), pts = hoop(K, k, 0, 0, 0, W, H, (k() - 0.5) * 0.3, 0.032, 26, 5, k(), 0.7, 0.72), s0 = K.size, nn = 6; pts.forEach((p, a) => { for (let b = 0; b <= nn; b++) { const v = b / nn, w = 1 - (1 - v) * 0.97, o = 0.13 * H * Math.sin(Math.PI * v) * Math.sin((a / 26) * Math.PI) * (1 + 0.5 * Math.sin(a * 0.7 + i)) + 0.04 * H * v * v * Math.sin(a * 1.3 + i * 2); K.p.push(p[0] * w, -0.05 + (p[1] + 0.05) * w, p[2] * w + o); K.n.push(0, 0.1, 1); K.u.push(v, (a / 26) * 0.5 + 0.25); K.g.push(p[5] * w, v, 0.35 + 0.5 * k(), 1); if (a < 26 && b < nn) { const q0 = s0 + a * (nn + 1) + b; K.i.push(q0, q0 + nn + 1, q0 + 1, q0 + 1, q0 + nn + 1, q0 + nn + 2); } } }); return K.build(); }), SL = sails.map(() => []);
+  for (const [cx, cz, k, big] of [[-10.6, -1.2, 3, 1.2], [-6.4, 1.5, 3, 0.85], [-8.4, -3.0, 2, 1.25], [4.9, -2.2, 3, 1.05], [9.4, -2.6, 3, 1.3], [10.5, 0.6, 2, 0.95], [6.9, 2.4, 1, 0.6], [1.5, -3.6, 2, 0.9]]) for (let i = 0; i < k; i++) for (let t = 0; t < 30; t++) { const x = cx + (r() - 0.5) * 2, z = cz + (r() - 0.5) * 1.2; if (Math.abs(x) > 10.9 || Math.abs(z) > 3.6 || glade(x, z) < 0.25 || world.solid(x, bed(x, z) + 0.9, z) < 0.6 * big || SL.some((l) => l.some((o) => hyp(o.x - x, o.z - z) < 0.75))) continue; const l = SL[(r() * 4) | 0]; put(l, x, z, big * (0.75 + r() * 0.4), 0.9 + r() * 0.3, (r() - 0.5) * 1.7); Object.assign(l[l.length - 1], { x, z }); break; }
+  for (const film of ['rest', 'clear']) { const m = skin(`sails ${film}`, { stand: 1, dark: 0x15130f, lit: 0x4d4632, glow: 0x74502c, glow2: 0x4a1f2c, film, soft: 0.13, veins: 26, clear: 0.27 }); sails.forEach((g, i) => { if (!SL[i].length) return; const o = world.instances(g, m, SL[i].map((e) => e.m), SL[i].map((e) => e.s)); o.renderOrder = film === 'clear' ? 1 : 0; world.place(o, 'wet', { shadow: film === 'rest', mirror: film === 'rest' }); }); }
   send(tufts, wet, L, 'wet', { mirror: true }); send(low, wet, S, 'wet', { mirror: false });
 
   // Harps, in families, tallest at the back of each.
@@ -142,7 +147,7 @@ export function buildFlora(world) {
   for (const [ax, az, bx, bz, top, c, size] of [[-10.9, -0.6, -9.4, -1.9, 7.3, 11, [0.16, 0.4]], [-11.2, -1.6, -9.9, -0.4, 6.7, 9, [0.14, 0.34]], [-10.6, 0.3, -8.9, -0.6, 5.3, 8, [0.12, 0.3]], [9.2, 2.3, 10.8, 1.2, 4.7, 9, [0.13, 0.32]], [9.9, 2.8, 11.2, 2.0, 3.9, 7, [0.1, 0.26]], [5.3, -3.4, 7.0, -3.9, 6.6, 9, [0.13, 0.3]], [-6.6, -3.5, -5.0, -3.9, 5.2, 8, [0.12, 0.3]]]) { const A = on(ax, az), B = on(bx, bz); looper(K1, r, A, B, top - (A.y + B.y) / 2, c, size); if (r() < 0.8) { const A2 = on(ax + 0.35, az + 0.2), B2 = on(bx - 0.25, bz + 0.25); looper(K1, r, A2, B2, (top - (A.y + B.y) / 2) * 0.72, Math.round(c * 0.6), size.map((v) => v * 0.85)); } }
   { // from strand to strand, arches turned upside down
     const crown = world.scatterOnHard(900, 71, (p, nn, id) => id[0] === 'A' && p.y > 7.7 && nn.y < -0.25), near = (x) => crown.reduce((b, o) => (Math.abs(o.p.x - x) < Math.abs(b.p.x - x) ? o : b), crown[0]).p.clone();
-    if (crown.length) for (const [a, b, h, c] of [[-5.9, -3.2, 2.0, 7], [-5.6, -3.7, 1.35, 5], [-5.2, -4.0, 0.8, 4], [-4.3, -1.2, 1.5, 6], [-2.6, -0.9, 0.75, 3], [-6.9, -6.0, 1.0, 4], [-0.4, 0.8, 0.9, 4]]) looper(K2, r, near(a), near(b), h, c, [0.09, 0.23], { hang: true, w: 0.02, coins: [0.14, 0.88], bow: 0.12 });
+    if (crown.length) for (const [a, b, h, c] of [[-6.5, -3.4, 3.1, 1], [-6.1, -4.5, 1.9, 2], [-5.4, -4.1, 0.9, 3], [-4.4, -1.9, 1.7, 1], [-2.7, 0.5, 2.3, 0], [-1.2, 0.1, 0.8, 2]]) looper(K2, r, near(a), near(b), h, c, [0.1, 0.27], { hang: true, w: 0.024, coins: [0.36, 0.66], bow: 0.3 });
   }
   const stem = { dark: 0x12120d, lit: 0x454430, glow: 0x9c8750, glow2: 0x6b4a30 };
   for (const [K, name, where, dry] of [[K1, 'coins', 'both', false], [K2, 'hanging coins', 'both', true]]) if (K.size) { const g = K.build(), I = [new Matrix4()], sd = [[0.4, 0.5, 0.5, 1]]; void I; void sd; for (const film of ['rest', 'clear']) { const m = world.instances(g, skin(`${name} ${film}`, { stand: 1, ...stem, dry, film, soft: dry ? 0.12 : 0.17 }), I, sd); m.renderOrder = film === 'clear' ? 3 : 0; m.userData.whole = true; world.place(m, where, { shadow: film === 'rest', mirror: film === 'rest' }); } }
@@ -153,8 +158,8 @@ export function buildFlora(world) {
   if (fl.length) world.place(world.instances(fur, skin('fur', { stand: 1, dark: 0x11140f, lit: 0x3f4634, glow: 0x4a4a2c, glow2: 0x54452a, dry: true, soft: 0.1 }), fl.map((o) => o.m), fl.map((o) => o.s)), 'dry', { mirror: false });
   const cup = (seed) => { const K = new Kit(), k = rng(seed); for (let i = 0; i < 3; i++) { const R = 0.1 * (1 - i * 0.24), pts = []; for (let j = 0; j <= 16; j++) { const w = (j / 16) * TAU, e = R * (1 + 0.14 * Math.sin(w * 2 + seed + i) + 0.08 * Math.sin(w * 5 + seed)); pts.push([Math.cos(w) * e, 0.012 + i * 0.02 + 0.012 * Math.sin(w * 3 + seed), Math.sin(w) * e, 0.02 + k() * 0.006, 0.011, 0]); } K.strand(pts, 5, 0.3 + i * 0.25, () => Y, 0); } return K.build(); };
   const cups = [1, 2, 3].map(cup), cl2 = cups.map(() => []);
-  for (const { p, n: nn } of world.scatterOnHard(520, 73, (p, nn) => p.y > WATER_Y + 0.35 && noise3(p.x * 1.4 + 9, p.y * 1.6, p.z * 2) > 0.54)) { q.setFromUnitVectors(Y, nn).multiply(q2.setFromAxisAngle(Y, r() * TAU)); const s = 0.45 + r() ** 2 * 1.5; cl2[(r() * 3) | 0].push({ m: new Matrix4().compose(p, q, V(s, s, s)), s: [r(), r(), r(), s] }); }
-  send(cups, skin('crust', { stand: 1, dark: 0x3c463a, lit: 0x93a188, glow: 0x55604a, rough: 0.75, soft: 0 }), cl2, 'dry', { mirror: false });
+  for (const { p, n: nn } of world.scatterOnHard(300, 73, (p, nn) => p.y > WATER_Y + 0.35 && nn.y < 0.55 && noise3(p.x * 1.4 + 9, p.y * 1.6, p.z * 2) > 0.55)) { q.setFromUnitVectors(Y, nn).multiply(q2.setFromAxisAngle(Y, r() * TAU)); const s = 0.45 + r() ** 2 * 1.5; cl2[(r() * 3) | 0].push({ m: new Matrix4().compose(p, q, V(s, s, s)), s: [r(), r(), r(), s] }); }
+  send(cups, skin('crust', { stand: 1, dark: 0x30382e, lit: 0x76836b, glow: 0x55604a, rough: 0.75, soft: 0 }), cl2, 'dry', { mirror: false });
 
   // On the sand lie the rings of what has died.
   const bones = [1, 2, 3, 4].map((s) => { const K = new Kit(), k = rng(s * 7), whole = s < 3, pts = [], a0 = k() * TAU, a1 = whole ? TAU : TAU * (0.35 + 0.4 * k()); for (let j = 0; j <= 14; j++) { const w = a0 + (a1 * j) / 14, e = 0.1 * (1 + 0.07 * Math.sin(w * 2 + s)), f = 0.017 * (1 + 0.35 * Math.sin(w * 3 + s * 2)); pts.push([Math.cos(w) * e, 0.012 * Math.sin(w * 2 + s), Math.sin(w) * e * 0.92, f, f * 0.75, 0]); } K.strand(pts, 5, k(), () => Y, 0); return K.build(); }), B = bones.map(() => []);

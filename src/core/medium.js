@@ -16,7 +16,7 @@ export const sampleVolume = (p) => texture3D(volumeTex, toVol(p)).level(0);
 /** rgb: lamp light after bouncing off sand, leaves and stone, per unit of key light. */
 export const sampleLampBounce = (p) => texture3D(lampVolumeTex, toVol(p)).level(0).rgb;
 
-const WASH_TOP = SCAPE.washTop ?? 0.7; // how far above the surface the glow behind the water still shows
+const WASH_TOP = SCAPE.washTop ?? 0.7; // how far above the surface the glow behind the water still shows, seen through air alone
 export const depthBelow = (p) => max(float(WATER_Y).sub(p.y), 0);
 export const extinction = U.absorb.add(U.scatter);
 export const transmit = (len) => exp(extinction.mul(len).negate());
@@ -116,8 +116,8 @@ export const voidAt = Fn(([C, ray]) => {
   const halo = exp(off.mul(-1.15)).mul(away).add(float(1).sub(away).mul(0.35)).mul(U.halo);
   const tint = U.keyColor.mul(0.35).add(U.skyColor.mul(1.5)).add(U.winColor.mul(0.2)).toVar();
   const tB = float(-HALF.z - 0.3).sub(C.z).div(ray.z.min(-1e-4)), hB = C.add(ray.mul(tB)).toVar(), dB = hB.sub(U.backAt).div(U.backReach.add(vec3(0, 0, 1))).xy.toVar();
-  const back = U.backPool.mul(exp(dB.dot(dB).negate())).mul(smoothstep(HALF.x + 0.2, HALF.x - 4, hB.x.abs())).add(U.backWash.mul(transmit(float(WATER_Y).sub(hB.y).max(0))).mul(smoothstep(-0.5, WATER_Y, hB.y).pow(1.6).mul(0.93).add(0.07)).mul(smoothstep(HALF.x + 0.3, HALF.x - 3, hB.x.abs()).mul(0.4).add(0.6)).mul(step(hB.y, WATER_Y + WASH_TOP)).mul(step(hB.x.abs(), HALF.x)));
-  const w = waterEntry(C, ray).toVar(), wet = step(0, w.w.sub(max(w.x, max(w.y, w.z)).max(0))).max(U.backSky); // it is the water that glows, not the air over it
+  const w = waterEntry(C, ray).toVar(), through = step(0, w.w.sub(max(w.x, max(w.y, w.z)).max(0))).toVar(), wet = through.max(U.backSky); // it is the water that glows, not the air over it
+  const back = U.backPool.mul(exp(dB.dot(dB).negate())).mul(smoothstep(HALF.x + 0.2, HALF.x - 4, hB.x.abs())).add(U.backWash.mul(transmit(float(WATER_Y).sub(hB.y).max(0))).mul(smoothstep(-0.5, WATER_Y, hB.y).pow(1.6).mul(0.93).add(0.07)).mul(smoothstep(HALF.x + 0.3, HALF.x - 3, hB.x.abs()).mul(0.4).add(0.6)).mul(step(hB.y, mix(float(WASH_TOP), 0.7, through).add(WATER_Y))).mul(step(hB.x.abs(), HALF.x)));
   return mix(vec3(luminance(tint)), tint, 0.6).mul(vec3(0.0030, 0.0028, 0.0026)).mul(halo.mul(0.55).add(exp(off.mul(-4.2)).mul(away).mul(1.3))).add(back.mul(step(ray.z, 0)).mul(wet));
 });
 
