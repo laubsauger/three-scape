@@ -21,6 +21,7 @@ import { createGrains } from './grains.js';
 import { makeLoaches, thinkLoach, moveLoach, writeLoach } from './loach.js';
 import { collide, dodge, offWalls } from './collide.js';
 import { createLeaves } from './leaves.js';
+import { createDen, createBrood, EGGS, FRY } from './den.js';
 
 const KINDS = Object.entries(new URLSearchParams(location.search).has('loach') ? { ...FISH, ...kinds.WAITING } : FISH); // ?loach lets those out who still wait for their looks
 const BODY = { cardinal: [0.2, 0.09], rummynose: [0.22, 0.1], ram: [0.26, 0.25], cory: [0.14, 0.08], oto: [0.1, 0.1], hatchet: [0.12, 0.03], kuhli: [0.1, 0.1] }; // margin, distance kept from the surface
@@ -50,7 +51,7 @@ export function buildLife(world) {
   M.hot = Object.values(L.spots).map(cm).filter((p) => p[1] < WATER_Y - 1);
   const settle = (p, room) => { const o = [...p]; for (let i = 0; i < 400; i++) { const x = p[0] + Math.cos(i * 2.4) * i * 0.008, z = p[2] + Math.sin(i * 2.4) * i * 0.008; if (Math.abs(x) < HALF.x - 0.6 && Math.abs(z) < HALF.z - 0.6 && nav.hard(x, nav.bedAt(x, z) + room * 0.7, z) > room) { o[0] = x; o[2] = z; break; } } o[1] = nav.bedAt(o[0], o[2]); return o; };
   M.shadeSpots = nav.shaded(rand, 6); M.ramHome = settle(cm(L.spots.archFloor), 0.55); M.coryPile = nav.floorSpot(6.4, 2.2); M.cave = settle(cm(L.spots.cave), 0.35); M.cave[1] += 0.45;
-  if (world.cave) { const { mouth: m, inside, stone, dir } = world.cave; M.ramHome = [stone[0], Math.max(stone[1], nav.bedAt(stone[0], stone[2])), stone[2]]; M.cave = inside; M.den = { mouth: m, dir, yaw: Math.atan2(dir[1], dir[0]) }; } // the brooding cave of the cichlids
+  if (world.cave) { const { inside, stone } = world.cave; M.ramHome = [stone[0], Math.max(stone[1], nav.bedAt(stone[0], stone[2])), stone[2]]; M.cave = inside; M.den = createDen(M, world.cave); } // the brooding cave of the cichlids
   const hatch = [5.2, 1.4]; M.hatchHome = hatch; M.leaves = createLeaves({ leaves: world.leaves, leafUp: world.leafUp, nav });
 
   // ---- populate ----
@@ -88,6 +89,7 @@ export function buildLife(world) {
   M.butterfly = land.makeButterfly(M, rig.alloc(1)); const bitBase = rig.alloc(200), walkers = loachShade, shadeBase = rig.alloc(walkers.length); M.bits = createBits(M, bitBase, 200); land.initTails(M);
   M.puff = (x, z, n) => { if (!sim.mute) M.bits.puff(x, z, n); }; M.bubbles = (x, y, z) => { if (!sim.mute) M.bits.bubbles(x, y, z); }; M.scent = M.bits.scent; M.crumble = M.bits.crumble;
   const GRAINS = 320, grainBase = rig.alloc(GRAINS); M.grains = createGrains(M, grainBase, GRAINS); M.gang = bottom.makeGang(M); if (by.kuhli.length) makeLoaches(M, by.kuhli);
+  const broodBase = M.den && by.ram.length === 2 ? rig.alloc(EGGS + FRY) : -1; if (broodBase >= 0) M.brood = createBrood(M, broodBase);
 
   // ---- draw ----
   for (const [name, sp] of KINDS) {
@@ -103,6 +105,11 @@ export function buildLife(world) {
   rig.draw({ name: 'bits', geometry: small.bitGeo(), base: bitBase, count: 200 + walkers.length, where: 'both', pose: small.bitPose, surface: small.bitSurface(rig, bitBase), mirror: false, shadow: false, order: 1 });
 
   rig.draw({ name: 'grains', geometry: small.grainGeo(), base: grainBase, count: GRAINS, pose: small.grainPose, surface: small.grainSurface(rig, grainBase), mirror: false, shadow: false });
+
+  if (M.brood) {
+    rig.draw({ name: 'cichlid eggs', geometry: small.eggGeo(), base: broodBase, count: EGGS, pose: small.eggPose, surface: small.eggSurface(rig, broodBase), mirror: false, shadow: false });
+    rig.draw({ name: 'young cichlids', geometry: small.fryGeo(), base: broodBase + EGGS, count: FRY, pose: small.fryPose, surface: small.frySurface(rig, broodBase + EGGS), mirror: false, shadow: false, order: 1 });
+  }
 
   // ---- the director of rare events ----
   const day = () => M.day > 0.25, dusk = () => Math.abs(M.hour - 19.5) < 1.5 || Math.abs(M.hour - 7) < 1;
@@ -122,7 +129,7 @@ export function buildLife(world) {
   const STEER = { cardinal: school.steerSchool, rummynose: school.steerSchool, hatchet: school.steerHatchet, ram: bottom.steerRam, cory: bottom.steerCory };
   const MOVE = { oto: walk.moveOto, amano: walk.moveShrimp, cherry: walk.moveShrimp, snail: walk.moveSnail, frog: land.moveFrog, kuhli: moveLoach };
   const out = [0, 0, 0];
-  const unstick = (a) => { // wants to go somewhere, gets nowhere: take the known way out for a few seconds
+  const unstick = (a) => { if (a.tight) { a.mark = null; return; } // wants to go somewhere, gets nowhere: take the known way out for a few seconds
     if (!a.mark || M.t - a.mark[3] > 9) { if (a.mark && a.trying > 5 && Math.hypot(a.x - a.mark[0], a.y - a.mark[1], a.z - a.mark[2]) < 0.35) { a.free = M.t + 5 + a.rand() * 4; a.until = 0; if (a.species === 'cory') a.goal = null; } a.mark = [a.x, a.y, a.z, M.t]; a.trying = 0; }
     if (a.ws > (a.species === 'cory' ? 1 : 0.3) && !(a.pausing > 0) && !(a.species === 'hatchet' && a.state !== 'regroup')) a.trying++;
   };
@@ -145,14 +152,14 @@ export function buildLife(world) {
     for (const a of agents) { if (a.species === 'snail' || a.species === 'frog') continue; cells[clamp(Math.floor(a.x + 14), 0, 27) * 12 + clamp(Math.floor(a.z + 6), 0, 11)].push(a); }
     if ((slowT += dt) > 0.5) { school.thinkShoals(M); bottom.thinkGang(M); slowT = 0; }
     if ((eventT += dt) > 1) { direct(eventT); eventT = 0; for (let i = 0; i < 40; i++) { const n = nav.nodes[(rand() * nav.nodes.length) | 0]; n.algae = Math.min(1, n.algae + 0.1); } }
-    M.bits.update(dt); M.grains.update(dt); land.moveTails(M, dt); land.moveButterfly(M, dt);
+    M.bits.update(dt); M.grains.update(dt); M.brood?.update(dt); land.moveTails(M, dt); land.moveButterfly(M, dt);
     if (shell.life > 0) { shell.life -= dt; const c = M.flowAt(shell.x, shell.y, shell.z), f = nav.bedAt(shell.x, shell.z) + 0.05; if (shell.y > f && nav.hard(shell.x, shell.y, shell.z) > 0.03) { shell.y -= dt * 0.06; shell.x = clamp(shell.x + c[0] * 0.05 * dt, -11.8, 11.8); shell.z = clamp(shell.z + c[2] * 0.05 * dt, -4.4, 4.4); } if (shell.life <= 0) shell.gone = true; }
     for (const a of agents) {
       a.stateT += dt;
       if (M.t > a.nextThink) { needs(M, a, 1); THINK[a.species](M, a); if (STEER[a.species]) unstick(a); a.nextThink = M.t + 0.85 + a.rand() * 0.3; }
       const mv = MOVE[a.species]; if (mv) { mv(M, a, dt); continue; }
       if (a.air && a.species === 'hatchet') { school.flyHatchet(M, a, dt); }
-      else if (M.t > a.nextSteer) { STEER[a.species](M, a); dodge(M, a); if (M.leaves && !a.air) M.leaves.steer(a);
+      else if (M.t > a.nextSteer) { STEER[a.species](M, a); if (!a.tight) dodge(M, a); if (a.shoal && M.den) bottom.respect(M, a); if (M.leaves && !a.air && !a.tight) M.leaves.steer(a);
         if (a.species === 'cardinal' || a.species === 'rummynose') { a.lost = nav.reachable(a.x, a.y, a.z) ? 0 : (a.lost || 0) + 1; if (a.lost > 30) { a.free = M.t + 4; a.lost = 0; a.deep = (a.deep || 0) + 1; } else if (!a.lost) a.deep = 0; } // drifted into a dead end behind the rocks
         if (a.free > M.t && nav.wayOut(a.x, a.y, a.z, out)) { a.hover = false; a.face = null; a.wx = out[0]; a.wy = out[1]; a.wz = out[2]; a.ws = 1.1; } a.nextSteer = M.t + 0.075 + a.rand() * 0.02; }
       if (a.air && a.species === 'hatchet') { const x = a.x, y = a.y, z = a.z; swim(M, a, dt); a.x = x; a.y = y; a.z = z; a.spread = 0; a.pecOpen = 0; } else swim(M, a, dt);
@@ -163,7 +170,8 @@ export function buildLife(world) {
     }
     collide(M, dt);
     for (const a of agents) if (a.swims && !a.air && !a.attached && !a.fly) offWalls(M, a, dt);
-    if (M.leaves) for (const a of agents) if (a.swims && !a.air && !a.attached && !a.fly) M.leaves.push(a, dt);
+    if (M.den) for (const a of by.ram) if (a.tight) M.den.hold(a, a.len * 0.06, a.len * 0.15, 1 - Math.exp(-dt * 20));
+    if (M.leaves) for (const a of agents) if (a.swims && !a.air && !a.attached && !a.fly && !a.tight) M.leaves.push(a, dt);
     for (const a of agents) if (a.swims && !a.air && !a.attached) { a.y = Math.min(a.y, WATER_Y - 0.02); if (a.low) a.y = Math.max(a.y, nav.live(a.x, a.z) + 0.03); }
   }
   const HEAVY = { cherry: 0.25, amano: 0.5, oto: 0.45, snail: 0.7 }; // weight on a leaf
@@ -178,7 +186,7 @@ export function buildLife(world) {
     const d = rig.data;
     for (const [n] of KINDS) for (const a of by[n]) if (n === 'oto') walk.writeCling(a, d, writeFish); else if (n === 'kuhli') writeLoach(a, d); else writeFish(a, d);
     for (const a of by.amano) walk.writeShrimp(a, d); for (const a of by.cherry) walk.writeShrimp(a, d); walk.writeShrimp(shell, d);
-    for (const a of by.snail) walk.writeSnail(a, d); for (const a of by.frog) land.writeFrog(a, d); land.writeButterfly(M.butterfly, d); M.bits.write(d); M.bits.shades(d, shadeBase, walkers); M.grains.write(d, d.length / 2); fly.hidden = M.butterfly.state === 'away';
+    for (const a of by.snail) walk.writeSnail(a, d); for (const a of by.frog) land.writeFrog(a, d); land.writeButterfly(M.butterfly, d); M.bits.write(d); M.brood?.write(d); M.bits.shades(d, shadeBase, walkers); M.grains.write(d, d.length / 2); fly.hidden = M.butterfly.state === 'away';
   }
   const viewer = { x: 0, y: 0, z: 0, calm: 0 }; let cpu = 0, paused = false;
   world.onUpdate((dt0, camera) => {

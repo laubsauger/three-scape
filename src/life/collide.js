@@ -88,7 +88,7 @@ export function overlaps(M) { const out = []; pairs(M, (a, b, mixed) => { const 
 
 /** Keeps the whole length of a fish off wood and stone, not only its middle: it slides past and turns along the wall. */
 export function offWalls(M, a, dt) {
-  const w = (a.wall ||= [0, 0, 0]), skin = 0.02 + a.len * 0.035, L = a.len; if (a.state === 'tend' || (a.steep && a.pk) || a.free > M.t || (!w[0] && !w[2] && M.nav.hard(a.x, a.y, a.z) > L * 0.75)) return; pose(a); const B = a.balls; let top = 0, at = -1;
+  const w = (a.wall ||= [0, 0, 0]), skin = 0.02 + a.len * 0.035, L = a.len; if (a.tight || (a.steep && a.pk) || a.free > M.t || (!w[0] && !w[2] && M.nav.hard(a.x, a.y, a.z) > L * 0.75)) return; pose(a); const B = a.balls; let top = 0, at = -1;
   for (const i of [0, 2, 4, 5]) { const d = SHAPE[a.species][i].h * L * 0.75 + skin - M.nav.hard(B[i * 3], B[i * 3 + 1], B[i * 3 + 2]); if (d > top) { top = d; at = i; } }
   if (at >= 0) M.nav.grad(B[at * 3], B[at * 3 + 1], B[at * 3 + 2], tmp, M.nav.hard); const v = at < 0 ? 0 : Math.min(top * 14, 1.8), k = 1 - Math.exp(-dt * 14);
   for (let i = 0; i < 3; i++) w[i] += (v ? (a.low && i === 1 ? Math.max(0, tmp[i] * v) : tmp[i] * v) - w[i] : -w[i]) * k; if (!v && Math.abs(w[0]) + Math.abs(w[1]) + Math.abs(w[2]) < 1e-3) w[0] = w[1] = w[2] = 0; a.x += w[0] * dt; a.y += w[1] * dt; a.z += w[2] * dt;
