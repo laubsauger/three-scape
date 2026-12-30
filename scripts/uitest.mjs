@@ -1,5 +1,5 @@
 // Exercises the real page the way a visitor would and reports what broke.
-// scripts/gpu.sh node scripts/uitest.mjs [query] [desk|names|hints|moods|phone|bare]   exit code 1 when something failed. Each part is one visit and takes about a minute.
+// scripts/gpu.sh node scripts/uitest.mjs [query] [desk|names|hints|moods|share|phone|bare]   exit code 1 when something failed. Each part is one visit and takes about a minute.
 import { chromium } from 'playwright-core';
 import { mkdirSync } from 'node:fs';
 mkdirSync('shots/ui', { recursive: true });
@@ -162,6 +162,18 @@ await p.locator('#afresh').click(); ok('the second lays it afresh', await until(
 await p.locator('[data-link=clock]').click(); ok('the clock ends the mood', (await stored(p)).mood === null);
 await p.goto('http://localhost:5199/?tanks&tier=low'); await p.waitForFunction(() => window.__dio?.ready, null, { timeout: 240000 }); await cleared(p); await nudge(p); await p.locator('#tank').click(); await p.waitForTimeout(1000); await p.locator('#tanks button').nth(1).click(); await p.waitForURL(/tank=\w+/, { timeout: 8000, waitUntil: 'commit' }).catch(() => {});
 ok('an unfinished tank is only in the address', /tank=\w+/.test(p.url()) && await p.evaluate(() => !localStorage.dioTank), p.url()); await desk.close();
+}
+
+// A link to a view: what one visitor sees, another one sees as well, and keeps the own settings all the same.
+if (part === 'share') {
+const state = () => p.evaluate(() => { const c = __dio.camera, l = __dio.lights, r = (v) => +v.toFixed(1); return JSON.stringify([c.position.toArray().map(r), c.quaternion.toArray().map(r), r(c.fov), __dio.rig.mode, l.hour.toFixed(1), l.warmth, l.level, document.querySelector('#table').getAttribute('aria-pressed')]); });
+const one = await b.newContext({ viewport: { width: 1600, height: 900 }, permissions: ['clipboard-read', 'clipboard-write'] });
+p = await visit(one); await cleared(p); await p.keyboard.press('3'); await p.waitForTimeout(3000); await p.evaluate(() => __dio.ui.setHour(18.3));
+await nudge(p); await p.locator('#more').click(); await p.waitForTimeout(1200); await p.locator('#table').click(); await p.locator('#warmth').focus(); for (let i = 0; i < 6; i++) await p.keyboard.press('ArrowRight'); await p.waitForTimeout(1500);
+await p.locator('#share').click(); ok('the icon says that the link is copied', await until(p, () => document.querySelector('#share').dataset.label === 'Link copied', 3)); const link = await p.evaluate(() => navigator.clipboard.readText()), sent = await state(); ok('the link is short', link.length < 200, link); await one.close();
+const own = JSON.stringify({ warmth: -0.8, level: 0.6, mood: 'moon' }), two = await b.newContext({ viewport: { width: 1600, height: 900 } });
+await two.addInitScript((s) => { localStorage.dioLook ??= s; localStorage.dioTank ??= 'blue'; }, own); p = await two.newPage(); p.on('pageerror', (e) => bad.push(e.message)); await p.goto(link); await p.waitForFunction(() => window.__dio?.ready, null, { timeout: 240000 }); await cleared(p); await p.waitForTimeout(1500);
+ok('it opens to the same camera, light and table', await state() === sent, `${sent} > ${await state()}`); ok('and leaves the own settings alone', await p.evaluate((s) => localStorage.dioLook === s && localStorage.dioTank === 'blue', own)); await p.screenshot({ path: 'shots/ui/shared.png' }); await two.close();
 }
 
 // A phone, upright and on its side.

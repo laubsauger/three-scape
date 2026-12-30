@@ -100,6 +100,7 @@ Drag to look around, scroll or pinch to come closer, and double tap to go back. 
 | `G` | Window: your screen becomes the front glass |
 | `N` | Show names. Click one to follow that animal |
 | `M` | Music |
+| `L` | Copy a link to exactly this view: the tank, the camera and the light |
 | `Enter` | Full screen |
 | `H` | Hide everything but the tank. `Esc` brings it back |
 | `O` | Time, light, sound and picture quality |
