@@ -316,6 +316,10 @@ export function createRig({ camera, canvas, world, layout, frame, veil }) {
     /** The opening shot again, as on a first visit. */
     restart() { if (mode !== 'drift') api.setMode('drift'); cancel(); begun = false; shot = null; curtain(700, nextShot); },
     lens(x) { wantMm = x; },
+    /** Where the camera stands, to stand there again: see share.js. A drift or a chase is caught as it is at this moment. */
+    where: () => (mode === 'window' ? 'window' : { p: pos.toArray(), t: tgt.toArray(), mm }),
+    /** Stands there at once and stays. A later drift goes on from here. */
+    place({ p, t, mm }) { if (mode !== 'still') api.setMode('still'); cancel(); chase = null; begun = true; jump({ p: new Vector3(...p), t: new Vector3(...t), mm }); wantFocus = focus = pickFocus(); },
     /** For stills: focus without moving. */
     settle(dt) { autofocus(dt); focus = wantFocus; frame.ui.focus.value = focus; aperture(); },
     update(dt) {

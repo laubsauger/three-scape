@@ -5,7 +5,8 @@ import { Vector3, Raycaster, Vector2 } from 'three/webgpu';
 import { icon } from './icons.js';
 import { createGauge, LEVEL } from './gauge.js';
 import { createNames, apparent } from './names.js';
-import { DEFAULTS, MOODS, look, keep, store, recall, TOUCHES, deliberate } from './look.js';
+import { DEFAULTS, MOODS, look, keep, shared, adopt, store, recall, TOUCHES, deliberate } from './look.js';
+import { writeView, withoutView } from './share.js';
 import { createHints } from './hints.js';
 import { createHistory } from './history.js';
 import { SOUND, MUSIC, WATER, maker } from './credits.js';
@@ -17,7 +18,7 @@ export function createUI({ rig, world, lights, camera, canvas, sound, tierName, 
   const set = look;
   const eye = () => frame ?? window.__dio?.frame, coarse = matchMedia('(pointer: coarse)');
   if (!Object.hasOwn(MOODS, set.mood ?? '')) set.mood = null;
-  let link = set.mood ? 'mood' : recall('localStorage', 'dioLink') === 'lapse' ? 'lapse' : 'clock', hour = MOODS[set.mood] ?? nowHour(), plant = 0, hideAt = performance.now() + 5000, feeding = 0, saidAt = 0, applied = false, byKey = false, tracked = false, wentFull = false, hidden = !!recall('sessionStorage', 'dioHidden');
+  let link = set.mood ? 'mood' : shared.hour !== null ? 'hand' : recall('localStorage', 'dioLink') === 'lapse' ? 'lapse' : 'clock', hour = MOODS[set.mood] ?? shared.hour ?? nowHour(), plant = 0, hideAt = performance.now() + 5000, feeding = 0, saidAt = 0, applied = false, byKey = false, tracked = false, wentFull = false, hidden = !!recall('sessionStorage', 'dioHidden');
   function nowHour() { const d = new Date(); return d.getHours() + d.getMinutes() / 60 + d.getSeconds() / 3600; }
 
   for (const b of all('.i')) {
@@ -42,7 +43,7 @@ export function createUI({ rig, world, lights, camera, canvas, sound, tierName, 
   });
   // An hour set by hand lasts until the clock is touched or the page comes back: the clock is where the piece lives.
   // A mood is chosen like a lamp: it stays, also for the next visit, until the clock, the strip or its own sign ends it.
-  function setLink(l, mood = null) { link = l; if (set.mood !== mood) { set.mood = mood; keep(); } store('localStorage', 'dioLink', l === 'lapse' ? 'lapse' : 'clock'); paint(); }
+  function setLink(l, mood = null) { link = l; adopt('mood'); if (set.mood !== mood || shared.set.mood !== undefined) { set.mood = mood; keep(); } store('localStorage', 'dioLink', l === 'lapse' ? 'lapse' : 'clock'); paint(); }
 
   // ---- light, setting, sound: [is it there yet, how to set it] ----
   const SLIDERS = {
@@ -78,6 +79,7 @@ export function createUI({ rig, world, lights, camera, canvas, sound, tierName, 
   const apply = () => { for (const [k, [has, put]] of Object.entries({ ...SLIDERS, ...SWITCHES })) if (has()) put(set[k]); };
   // Everything back to how a first visitor finds it: light, setting, clock, quality, drifting camera.
   $('#reset').addEventListener('click', () => {
+    adopt(); window.history.replaceState(null, '', withoutView(location.href)); // a shared view ends here as well
     for (const k in DEFAULTS) if (k !== 'sound' && k !== 'heard') set[k] = DEFAULTS[k];
     for (const k in SLIDERS) { const el = $(`#${k}`); el.value = set[k]; el.dispatchEvent(new Event('input')); }
     keep(); apply(); setLink('clock');
@@ -101,6 +103,16 @@ export function createUI({ rig, world, lights, camera, canvas, sound, tierName, 
     b.addEventListener('click', () => { if (mine) return; store('localStorage', 'dioTier', b.dataset.tier); // 'auto' is no level, so it is found out again
       $('#veil').classList.add('on'); setTimeout(() => location.reload(), 900); }); // needs a fresh start: dim first
   });
+
+  // ---- this view for somebody else ----
+  // A phone offers its own ways to send something, everything else gets a copy. The icon itself says that it worked.
+  let done = 0; const answer = (name, label) => { const b = $('#share'); face(b, name, label); b.classList.add('named'); clearTimeout(done); done = setTimeout(() => { b.classList.remove('named'); face(b, 'link', 'Copy a link to this view'); }, 2600); hideAt = Math.max(hideAt, performance.now() + 3000); };
+  async function share() {
+    const url = writeView({ cam: rig.where(), hour, set, defaults: DEFAULTS });
+    if (coarse.matches && navigator.share) { try { await navigator.share({ title: document.title, url }); return; } catch (e) { if (e.name === 'AbortError') return; } }
+    try { await navigator.clipboard.writeText(url); answer('check', 'Link copied'); } catch { window.history.replaceState(null, '', url); answer('link', 'The link is in the address bar'); }
+  }
+  $('#share').addEventListener('click', share);
 
   // What the chosen level means, in one plain line.
   const MEANS = { low: 'fewer plants and softer shadows, the easiest on phone and battery', medium: 'more plants, finer shadows', high: 'nearly everything, for most laptops', ultra: 'every plant and the finest light, for strong computers' };
@@ -223,6 +235,7 @@ export function createUI({ rig, world, lights, camera, canvas, sound, tierName, 
     else if (k === 'm' && SOUND) toSound(!sound.on);
     else if (k === 'i') $('#stats').click();
     else if (k === 'n') $('#names').click();
+    else if (k === 'l') $('#share').click();
     else if (k === 'c') setLink('clock');
     else if (k === 'g') toWindow();
     else if (k === 'o' && !hidden) open(!cls.contains('open'));

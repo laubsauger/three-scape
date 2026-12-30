@@ -1,5 +1,6 @@
 // Changing the tank: one icon, and a row of small pictures under the tank. The choice is kept, and the page opens with it next time.
 import { TANKS, TANK } from '../scapes/index.js';
+import { withoutView } from './share.js';
 import './tanks.css';
 
 export function createTanks(sound) {
@@ -16,7 +17,7 @@ export function createTanks(sound) {
   const choose = (id) => {
     if (id === TANK) return show(false);
     let kept = false; if (TANKS[id].ready) try { localStorage.dioTank = id; kept = true; } catch { /* private window: carry it in the address */ }
-    const to = new URL(location.href); to.searchParams.delete('tank'); if (!kept) to.searchParams.set('tank', id);
+    const to = withoutView(location.href); to.searchParams.delete('tank'); if (!kept) to.searchParams.set('tank', id);
     show(false); sound.carry(); document.querySelector('#veil').classList.add('on'); setTimeout(() => (to.href === location.href ? location.reload() : location.assign(to)), 900); // needs a fresh start: dim first
   };
   for (const [id, t] of list) {
