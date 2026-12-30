@@ -38,6 +38,7 @@ export default base({
   },
   // Tanganyika: sardine cichlids stream past in open water, shell dwellers each keep to their snail shell, a pair of Julidochromis has the cleft in the rocks.
   shoals: 2, amano: 0, cherry: 0, snails: 0,
+  den: { p: [-6, -10], yaw: -11 }, // the cleft of the pair, a gap the pile left open by itself
   shoalAt: [[-2, 5.6, 1.6], [0.5, 6.8, 0.4], [4.4, 0, 2.2], [0, 0, 3]],
   bands: { cardinal: [4.2, 8], rummynose: [0, 2.6] },
   fish(F, MOTION, BODY, NAMES) {
