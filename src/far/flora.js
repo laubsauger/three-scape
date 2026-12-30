@@ -1,7 +1,7 @@
 // The plants of the far sea. None of them has a tip: each leaves the ground and comes back to it, or hangs from one place to another.
 // hoops: the meadow. harps: arches within arches from one pair of holdfasts. coins: films stretched in a rim, on looping stems and hanging lines.
-import { DoubleSide } from 'three/webgpu';
-import { Fn, vec3, vec4, float, attribute, positionLocal, positionWorld, normalWorldGeometry, cameraPosition, uv, varying, mix, smoothstep, color, sin, cos, normalize, dot, fract, abs, mrt, cameraViewMatrix } from 'three/tsl';
+import { DoubleSide, BlendMode, CustomBlending, ZeroFactor, OneFactor } from 'three/webgpu';
+import { Fn, vec3, vec4, float, attribute, positionLocal, positionWorld, normalWorldGeometry, cameraPosition, uv, varying, mix, smoothstep, color, sin, cos, normalize, dot, fract, abs, mrt } from 'three/tsl';
 import { tankMaterial, rng, noise3, cl, ss, lerp, merge, Matrix4, Vector3, Quaternion } from '../scapes/parts.js';
 import { BufferGeometry, BufferAttribute } from 'three/webgpu';
 import { currentAt } from '../core/medium.js';
@@ -102,7 +102,9 @@ function skin(name, { stand = 0, dark, lit, glow, glow2, rough = 0.42, film = nu
   m.side = DoubleSide;
   if (film === 'clear') { // as the clear parts of the animals: blended, and what lies behind keeps its own depth
     m.transparent = true; m.depthWrite = false; m.outputNode = vec4(m.outputNode.xyz, float(clear).add(vein.mul(0.38)).add(graze.pow(2).mul(0.4)).min(0.92));
-    m.mrtNode = mrt({ ...m.mrtNode.outputNodes, normal: vec4(normalize(vec3(0, 0, 1).sub(cameraViewMatrix.transformDirection(vec3(0, 1, 0)).mul(0.5))).mul(0.5).add(0.5), 0.25) });
+    // Only the picture gets it: whoever swims past behind a film keeps their own normal and their own movement, or they would leave trails in it.
+    const keep = new BlendMode(CustomBlending); keep.blendSrc = keep.blendSrcAlpha = ZeroFactor; keep.blendDst = keep.blendDstAlpha = OneFactor;
+    m.mrtNode = mrt({ normal: vec4(0), velocity: vec4(0) }); m.mrtNode.setBlendMode('normal', keep); m.mrtNode.setBlendMode('velocity', keep);
   }
   return m;
 }
