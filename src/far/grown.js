@@ -22,13 +22,15 @@ function smooth(pts, step, ring) {
 
 function material(renderer, feet) {
   // Cords of fibre that run along the strand, part and close again; a season shows as a low step across them; long pores where it was fed.
-  const T = bakeSurface(renderer, 1024, Fn(() => {
+  const T = bakeSurface(renderer, [2048, 1024], Fn(() => {
     const p = uv(), bend = fb(p.mul(vec2(3, 4)), vec2(3, 4), 4).sub(0.5).toVar(), v = p.y.add(bend.mul(0.075)).toVar();
     const cord = (n, o, sharp) => { const k = v.mul(n).add(o).toVar(), i = floor(k).toVar(), f = fract(k).toVar(), h = hash1(vec2(i.add(n).mod(n), o * 9 + 2)); return vec2(h, smoothstep(0, sharp, min(f, f.oneMinus()))); };
     const a = cord(4, 0.2, 0.36).toVar(), b = cord(13, 0.55, 0.5).toVar(), fib = fb(vec2(p.x, v).mul(vec2(5, 80)), vec2(5, 80), 4).toVar(), broad = fb(p.mul(vec2(3, 3)), vec2(3), 5, 0.6).toVar();
     const w = p.x.add(fb(p.mul(vec2(4, 6)), vec2(4, 6), 4).sub(0.5).mul(0.09)).mul(9).toVar(), grow = smoothstep(0, 0.9, fract(w)).mul(smoothstep(1, 0.94, fract(w))).toVar();
     const pt = cellular(vec2(p.x.mul(12), v.mul(34)), vec2(12, 34)).toVar(), pore = smoothstep(0.3, 0.12, pt.x).mul(step(0.86, pt.z)).toVar();
-    const h = float(0.12).add(a.y.mul(0.2)).add(a.x.mul(0.1)).add(b.y.mul(0.11)).add(b.x.mul(0.07)).add(fib.sub(0.5).mul(0.3)).add(grow.mul(0.025)).add(broad.sub(0.5).mul(0.25)).sub(pore.mul(0.3));
+    // Fine cracks run with the fibre and jump across it; between them the horn has grown in little plates.
+    const kc = cellular(vec2(p.x.mul(10).add(bend.mul(1.5)), v.mul(52)), vec2(10, 52)).toVar(), crack = smoothstep(0.1, 0.02, kc.y.sub(kc.x)).mul(smoothstep(0.35, 0.6, broad)).toVar(), knob = smoothstep(0.5, 0.1, cellular(vec2(p.x.mul(44), v.mul(66)), vec2(44, 66)).x).mul(smoothstep(0.62, 0.45, broad));
+    const h = float(0.12).add(a.y.mul(0.2)).add(a.x.mul(0.1)).add(b.y.mul(0.11)).add(b.x.mul(0.07)).add(fib.sub(0.5).mul(0.3)).add(grow.mul(0.025)).add(broad.sub(0.5).mul(0.25)).sub(pore.mul(0.34)).sub(crack.mul(0.3)).add(knob.mul(0.12));
     return vec4(h.clamp(0, 1), broad, fib, pore);
   })(), { w: 2, h: 1.2, relief: 0.05, name: 'grown' });
   const A = attribute('aA', 'vec4'), B = attribute('aB', 'vec4'), Q = attribute('aT', 'vec4'); // A: along, around 0..1, cavity, tone. B: repeats round, melted, dead, thickness
@@ -47,7 +49,7 @@ function material(renderer, feet) {
   c = mix(c, color(0x7f8c78).mul(h.add(0.45)), smoothstep(0.56, 0.7, slow.y.mul(0.6).add(slow.x.mul(0.5)).add(N.y.mul(0.08))).mul(smoothstep(0.3, 1.2, y.sub(WATER_Y))).mul(0.7)); // a thin green crust, only up in the air
   c = mix(c, color(0x4c4d48).mul(0.7), smoothstep(0.35, 0.95, N.y).mul(smoothstep(0.7, 0.35, h)).mul(wet).mul(0.7));
   c = feet(c, positionWorld, st.mul(vec2(2, 1.2)), h, n, slow.x, N.y, float(1)).xyz;
-  const nn = normalize(N.add(t.mul(g.x.sub(0.5).mul(2.2))).add(s.mul(g.y.sub(0.5).mul(2.2)))), film = damp.mul(wet.oneMinus());
+  const nn = normalize(N.add(t.mul(g.x.sub(0.5).mul(2.8))).add(s.mul(g.y.sub(0.5).mul(2.8)))), film = damp.mul(wet.oneMinus());
   return tankMaterial({ name: 'grown', solid: true, color: c.max(0.003), normal: nn, ao: f.z.mul(0.65).add(0.35).mul(smoothstep(-1.4, 0.4, cav).mul(0.65).add(0.35)), roughness: mix(float(0.68), 0.4, smoothstep(0.5, 0.85, wear)), specular: mix(0.35, 0.6, smoothstep(0.45, 0.8, h)), clearcoat: film.mul(0.6), clearcoatRoughness: float(0.16) });
 }
 

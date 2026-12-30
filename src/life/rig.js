@@ -27,7 +27,7 @@ export function createRig(world) {
   const half = MAX * STRIDE * 4;
   let used = 0; const lods = [];
   const rig = {
-    data, tris: () => lods.reduce((n, l) => n + l.near.instanceCount * l.full + l.mid.instanceCount * l.half + l.far.instanceCount * l.short + l.tiny.instanceCount * l.least, 0),
+    renderer: world.renderer, data, tris: () => lods.reduce((n, l) => n + l.near.instanceCount * l.full + l.mid.instanceCount * l.half + l.far.instanceCount * l.short + l.tiny.instanceCount * l.least, 0),
     table: () => lods.map((l) => [l.nearMesh.name, l.near.instanceCount, l.full, l.mid.instanceCount, l.half, l.far.instanceCount, l.short, l.tiny.instanceCount, l.least].join(' ')),
     fullTris: () => lods.reduce((n, l) => n + l.count * l.full, 0),
     alloc(n) { const b = used; used += n; if (used > MAX) throw new Error('life rig is full'); return b; },
@@ -50,12 +50,12 @@ export function createRig(world) {
       }
     },
     settle() { data.copyWithin(half, 0, half); attr.needsUpdate = true;  },
-    state: (base, prev = false) => (k) => buf.element(uint(attribute('who', 'float').add(0.5)).add(uint(base)).mul(STRIDE).add(k + (prev ? MAX * STRIDE : 0))),
+    state: (base, prev = false) => Object.assign((k) => buf.element(uint(attribute('who', 'float').add(0.5)).add(uint(base)).mul(STRIDE).add(k + (prev ? MAX * STRIDE : 0))), { prev }), // prev: a pose that also reads from elsewhere has to ask there for the same moment
     /**
      * One instanced draw. pose(state) returns { p, n, t } in world space (nodes); surface() returns tankMaterial options,
      * plus `alpha` (float node) for real blending, and `airy` (with `mask`) for things that are partly as clear as glass.
      */
-    draw({ name, geometry, base, count, pose, surface, where = 'wet', mirror = true, shadow = true, order = 0, organs = false }) {
+    draw({ name, geometry, base, count, pose, surface, where = 'wet', mirror = true, shadow = true, order = 0, organs = false, slow = false }) {
       if (!count) return {}; // not every tank has everybody
       const rich = geometry.index.count > 900, half = rich ? shortIndex(geometry, geometry.userData.mid || 0.3, 0.006) : geometry.index; // up to about 500 pixels long: the outline moves by less than half a pixel
       const short = geometry.index.count > 900 ? shortIndex(geometry, 0.3 * (geometry.userData.coarse || 1)) : geometry.index;
@@ -86,6 +86,8 @@ export function createRig(world) {
           const keep = new BlendMode(CustomBlending); keep.blendSrcAlpha = ZeroFactor; keep.blendDstAlpha = OneMinusSrcAlphaFactor; // colour by alpha, and the mark for moving things (alpha 0) likewise
           m.mrtNode = mrt({ ...m.mrtNode.outputNodes, normal: vec4(m.mrtNode.outputNodes.normal.xyz, select(o.tints, 0, 1)) }); m.mrtNode.setBlendMode('normal', keep);
         }
+        // slow: fine fringes that never hurry are smoothed over time like plants. Marked as an animal, a hair thinner than a pixel would start afresh in every frame, and flicker.
+        if (slow) m.mrtNode = mrt({ ...m.mrtNode.outputNodes, normal: vec4(m.mrtNode.outputNodes.normal.xyz, 0.15) });
         m.airy = !!o.airy; return m;
       };
       // The light in the water is added later, as far as the depth goes. Something clear must leave the depth alone, or it cuts

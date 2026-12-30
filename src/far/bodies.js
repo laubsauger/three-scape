@@ -1,9 +1,11 @@
 // The bodies of the far sea. Each is a closed line: a mesh that only knows how far round it a point lies, and a pose that puts it into the world.
 // aP: x round the ring in radians, y round the tube or a second count, z which part, w how far out along that part.
-import { vec3, vec4, float, attribute, positionWorld, normalWorldGeometry, cameraPosition, sin, cos, mix, smoothstep, select, normalize, cross, dot, abs, pow, exp, color, max, min, fract, floor, sign, atan, fwidth } from 'three/tsl';
+import { vec2, vec3, vec4, float, attribute, positionWorld, normalWorldGeometry, cameraPosition, sin, cos, mix, smoothstep, select, If, normalize, cross, dot, abs, pow, exp, color, max, min, fract, floor, sign, atan, varying } from 'three/tsl';
 import { Geo, rot } from '../life/rig.js';
 import { rng } from '../core/noise.js';
-import { noiseIf } from '../plants/leaf.js';
+import { noiseIf, bumpNormal } from '../plants/leaf.js';
+import { tissue, thread } from './tissue.js';
+import { FRILL, VEIL, ROPE } from './cloth.js';
 import { U } from '../core/env.js';
 
 const TAU = Math.PI * 2, SPEC = { position: 3, normal: 3, aP: 4 }, aP = () => attribute('aP', 'vec4'), is = (p, k) => p.z.sub(k).abs().lessThan(0.5);
@@ -14,6 +16,8 @@ const surfaceOf = (f, x, k, ex = 0.03, ek = 0.02) => { const p = f(x, k).toVar()
 /** The green line that runs once round a body when it speaks. phase below 0: silent. */
 const speech = (u, phase, wide = 0.55) => { const d = fract(u.div(TAU).sub(phase).add(0.5)).sub(0.5).mul(TAU).div(wide); return exp(d.mul(d).negate()).mul(smoothstep(0, 0.08, phase)).mul(smoothstep(1, 0.92, phase)); };
 const JADE = vec3(0.2, 0.42, 0.27);
+/** The baked grain, laid on so many times along and round. */
+const grain = (rig, x, y) => tissue(rig.renderer).a.sample(vec2(x, y)).toVar();
 
 // ---- threader ----
 export function threaderGeo() {
@@ -21,65 +25,70 @@ export function threaderGeo() {
   ring(84, 14, 0, 0.17); ring(72, 6, 1, 0.045, (a) => 0.04 * Math.sin(a * 5));
   g.grid(14, 9, (u, v) => { const w = u * TAU, b = v * Math.PI, n = [Math.sin(b) * Math.cos(w), Math.sin(b) * Math.sin(w), Math.cos(b)], R = 0.07; return { position: [1.03 + n[0] * R, n[1] * R * 1.25, 0.09 + n[2] * R], normal: n, aP: [0, 0, 4, R] }; }); // the one dark organ, at the thick side, that looks where it is going
   let a = 0.5; while (a < TAU - 0.45) { const R = 0.028 + 0.036 * r() ** 1.5, an = a, off = r() - 0.5; g.grid(8, 5, (u, v) => { const w = u * TAU, b = v * Math.PI, n = [Math.cos(w) * Math.sin(b), Math.cos(b), Math.sin(w) * Math.sin(b)], p = n.map((k) => k * R); return { position: [Math.cos(an) * 0.87 + p[0], Math.sin(an) * 0.87 + p[1], p[2] + off * 0.1], normal: n, aP: [an, off, 2, R] }; }); a += 0.16 + 0.42 * r(); }
-  g.grid(120, 6, (u, v) => { const w = u * TAU, R = 1.12 + 0.12 * v; return { position: [Math.cos(w) * R, Math.sin(w) * R, -0.05 - 0.42 * v], normal: [Math.cos(w), Math.sin(w), 0], aP: [w, 0, 3, v] }; });
+  g.grid(144, 8, (u, v) => { const w = u * TAU, R = 1.12 + 0.12 * v; return { position: [Math.cos(w) * R, Math.sin(w) * R, -0.05 - 0.42 * v], normal: [Math.cos(w), Math.sin(w), 0], aP: [w, 0, 3, v] }; });
   const o = g.build(); o.userData.nearAt = 0.5; o.userData.midAt = 0.15; o.userData.mid = 0.45; return o;
 }
 /** 0 place, size. 1 way it faces. 2: width, how far it has rolled through itself, wobble, its beat. 3: speech, gloss, age, seed. */
-export const threaderPose = (st) => {
+export const threaderPose = (cloth) => (st) => {
   const A = aP(), P = attribute('position', 'vec3'), N0 = attribute('normal', 'vec3'), s2 = st(2).toVar(), s3 = st(3).toVar(), u = A.x, v = A.y, w = A.w, seed = s3.w.mul(40);
   const R = s2.x.mul(sin(u.mul(2).add(s2.w)).mul(s2.z).add(1).add(sin(u.mul(3).add(seed)).mul(0.028)).add(sin(u.add(seed.mul(1.7))).mul(0.035))).toVar();
   const chip = sin(u.mul(2).add(s2.w).add(1.3)).mul(s2.z.mul(0.8).add(0.035)).add(sin(u.mul(3).sub(s2.w.mul(0.6))).mul(0.02)).toVar();
   const r = float(0.17).mul(s2.x.max(0.3).pow(-0.5)).mul(sin(u.mul(11).add(seed)).mul(0.07).add(1)).mul(sin(u.mul(2).add(seed.mul(0.6))).mul(0.13).add(1)).mul(pow(cos(u).mul(0.5).add(0.5), 3).mul(0.95).add(0.86)).toVar(); // one side is the thick one
   const e = vec3(cos(u), sin(u), 0).toVar(), z = vec3(0, 0, 1), round = e.mul(cos(v)).add(z.mul(sin(v)));
   const body = e.mul(R).add(z.mul(chip)).add(round.mul(r));
-  const gc = e.mul(R.add(r.mul(sin(u.mul(5).add(seed)).mul(0.38)))).add(z.mul(chip.add(r.mul(cos(u.mul(4).add(s2.y.mul(0.3))).mul(0.34))))), gut = gc.add(round.mul(r.mul(0.27).mul(sin(u.mul(9).sub(s2.y)).mul(0.3).add(1))));
+  const gc = e.mul(R.add(r.mul(sin(u.mul(5).add(seed)).mul(0.38)))).add(z.mul(chip.add(r.mul(cos(u.mul(4).add(s2.y.mul(0.3))).mul(0.34))))), meal = st(4).toVar(), lump = exp(pow(sin(u.sub(meal.x).mul(0.5)).div(0.13), 2).negate()).mul(meal.y).mul(0.75), gut = gc.add(round.mul(r.mul(lump.add(0.27)).mul(sin(u.mul(9).sub(s2.y)).mul(0.3).add(1))));
   const c0 = vec3(cos(u).mul(0.87), sin(u).mul(0.87), v.mul(0.1)), bead = e.mul(R.sub(r.mul(0.62))).add(z.mul(chip.add(v.mul(r)))).add(P.sub(c0));
-  const frill = (x, k) => { const E = vec3(cos(x), sin(x), 0), wave = sin(x.mul(22).add(seed)).mul(k.mul(0.025)).add(sin(x.mul(37).add(sin(x.mul(3)).mul(2))).mul(k.mul(0.02))).add(sin(x.mul(5).add(s2.y.mul(0.8)).sub(k.mul(2.6))).mul(k.mul(0.075))); return E.mul(R.add(r.mul(0.86)).add(k.mul(0.2).mul(s2.x)).sub(k.mul(k).mul(0.13)).add(wave)).add(z.mul(chip.sub(r.mul(0.5)).sub(k.mul(float(0.5).div(s2.x.max(0.4))).mul(sin(x.mul(3).add(seed)).mul(0.2).add(sin(x.mul(8).add(seed.mul(2))).mul(0.12)).add(sin(x.mul(19).add(seed)).mul(0.08)).add(cos(x).mul(0.2)).add(1))))); };
-  const F = surfaceOf(frill, u, w), p = select(is(A, 0), body, select(is(A, 1), gut, select(is(A, 2), bead, select(is(A, 4), vec3(R, 0, chip.add(r.mul(0.44))).add(P.sub(vec3(1, 0, 0.17))), F.p)))), n = select(is(A, 2).or(is(A, 4)), N0, select(is(A, 3), F.n, round));
-  return put(st, p, n);
+  // The fringe is cloth, worked out knot by knot in cloth.js. Here it is only sewn on where the skin ends.
+  const at = float(attribute('who', 'float')).add(0.5).floor().mul(FRILL.nu * FRILL.nk).add(cloth.frillAt), seam = e.mul(R.add(r.mul(0.86))).add(z.mul(chip.sub(r.mul(0.5))));
+  const p = select(is(A, 0), body, select(is(A, 1), gut, select(is(A, 2), bead, select(is(A, 4), vec3(R, 0, chip.add(r.mul(0.44))).add(P.sub(vec3(1, 0, 0.17))), seam)))), n = select(is(A, 2).or(is(A, 4)), N0, round), o = put(st, p, n), W = o.p.toVar(), M = o.n.toVar();
+  If(is(A, 3), () => { const x = u.div(TAU), a = cloth.skin(at, FRILL, x, w, st.prev), b = cloth.skin(at, FRILL, x, float(0), st.prev); W.addAssign(a.p.sub(b.p)); M.assign(normalize(cross(a.du, a.dk))); });
+  return { p: W, n: M };
 };
 export const threaderSurface = (rig, base) => () => {
   const st = rig.state(base), s3 = st(3), s2 = st(2), A = aP(), u = A.x, N = normalize(normalWorldGeometry), f = facing(N).toVar(), rim = f.oneMinus().toVar(), seed = s3.w, frill = is(A, 3), gut = is(A, 1), bead = is(A, 2), orb = is(A, 4), N0 = attribute('normal', 'vec3');
-  const milk = noiseIf(true, vec3(cos(u).mul(2.2), sin(u).mul(2.2), A.y.mul(0.5).add(s2.y.mul(0.4)).add(seed.mul(30)))).toVar(), hair = noiseIf(true, vec3(cos(u).mul(9), sin(u).mul(9), seed.mul(20))).toVar(), at = u.mul(74 / TAU).add(hair.mul(0.5)).add(A.w.pow(1.6).mul(sin(u.mul(3).add(s2.w.mul(0.5))).mul(1.5).add(hair.mul(1.2)))), rib = mix(smoothstep(mix(0.34, 0.05, A.w), 0, abs(fract(at).sub(0.5))), mix(0.34, 0.05, A.w), smoothstep(0.25, 0.7, fwidth(at))).mul(smoothstep(1.02, 0.8, A.w.add(hair.abs().mul(0.7)))).toVar(), tissue = smoothstep(0.02, 0.4, noiseIf(true, vec3(cos(u).mul(7), sin(u).mul(7), A.y.mul(1.6).add(seed.mul(13))))).toVar(), comb = smoothstep(0.55, 0.95, sin(A.y.mul(9).sub(s2.y.mul(3)))).mul(smoothstep(0.8, 1, sin(u.mul(11)))).toVar();
-  const thick = cos(u).mul(0.5).add(0.5), young = mix(color(0x6f5f3a), color(0xa99a5e), milk.mul(0.5).add(0.5)), old = mix(color(0x4a3540), color(0x8d7a72), milk.mul(0.5).add(0.5)), skin = mix(young, old, s3.z.mul(0.75).add(thick.oneMinus().mul(0.5)).add(tissue.mul(0.35)).clamp(0, 1)), c = select(gut, color(0x2b1512), select(bead, mix(color(0xa58a45), color(0x2a1d10), smoothstep(0.62, 0.95, f)), select(frill, mix(color(0x6d5c50), color(0xb3a877), rib), select(orb, mix(color(0x120706), color(0x33140c), smoothstep(0.9, 0.2, N0.z)), skin))));
-  const a = select(gut, smoothstep(0.25, 0.85, f).mul(0.6).add(0.04), select(bead.or(orb), 1, select(frill, rib.mul(0.42).add(smoothstep(0.45, 0, A.w).mul(0.1)), rim.pow(1.7).mul(0.6).add(0.12).add(thick.pow(2).mul(0.14)).add(tissue.mul(0.2)).add(milk.mul(0.08)).add(comb.mul(0.2)).add(s3.z.mul(0.12)).mul(exp(cos(u).oneMinus().mul(-22)).mul(-0.75).add(1)).clamp(0.05, 0.64)))).toVar();
+  const milk = noiseIf(true, vec3(cos(u).mul(2.2), sin(u).mul(2.2), A.y.mul(0.5).add(s2.y.mul(0.4)).add(seed.mul(30)))).toVar(), roll = A.y.add(s2.y.mul(0.35)), T = grain(rig, u.mul(9 / TAU).add(seed), roll.mul(2 / TAU).add(seed)), hair = T.x.sub(0.5);
+  // Hairs of the fringe: they fork half way out, and end one by one, each at its own length.
+  const lane = u.mul(74 / TAU).add(sin(u.mul(3).add(seed.mul(20))).mul(A.w).mul(0.6)).toVar(), ends = fract(sin(floor(lane.add(0.5)).mul(12.9898).add(seed.mul(7))).mul(43758.5)).toVar(), long = mix(0.62, 1.0, ends).toVar(), taper = smoothstep(long, long.sub(0.35), A.w).toVar(), rib = thread(lane, mix(0.2, 0.075, A.w).mul(taper.mul(0.8).add(0.2))).mul(taper).add(thread(lane.mul(2).add(0.5), mix(0.1, 0.05, A.w)).mul(smoothstep(0.62, 0.1, A.w)).mul(0.5)).min(1).toVar();
+  const tissue1 = smoothstep(0.35, 0.8, T.w).toVar(), comb = smoothstep(0.55, 0.95, sin(A.y.mul(9).sub(s2.y.mul(3)))).mul(smoothstep(0.8, 1, sin(u.mul(11)))).toVar();
+  // Thin muscles run round the tube, and a pair of cords along it. They are what draws the body narrow.
+  const hoopy = thread(u.mul(64 / TAU).add(milk.mul(0.5)), 0.07).mul(0.8).toVar(), cord = max(thread(A.y.div(TAU).add(0.14).add(milk.mul(0.02)), 0.012), thread(A.y.div(TAU).add(0.62).add(milk.mul(0.03)), 0.009)).toVar(), meal = st(4), eaten = exp(pow(sin(u.sub(meal.x).mul(0.5)).div(0.15), 2).negate()).mul(meal.y).toVar();
+  const thick = cos(u).mul(0.5).add(0.5), young = mix(color(0x6f5f3a), color(0xa99a5e), milk.mul(0.5).add(0.5)), old = mix(color(0x4a3540), color(0x8d7a72), milk.mul(0.5).add(0.5)), skin = mix(young, old, s3.z.mul(0.75).add(thick.oneMinus().mul(0.5)).add(tissue1.mul(0.35)).clamp(0, 1)).mul(T.x.mul(0.5).add(0.75)).mul(hoopy.max(cord).mul(-0.45).add(1)), c = select(gut, mix(color(0x2b1512), color(0xd07a1e), eaten), select(bead, mix(color(0xa58a45), color(0x2a1d10), smoothstep(0.62, 0.95, f)), select(frill, mix(color(0x6d5c50), color(0xc4bd86), rib), select(orb, mix(color(0x120706), color(0x33140c), smoothstep(0.9, 0.2, N0.z)), skin))));
+  const a = select(gut, smoothstep(0.25, 0.85, f).mul(0.6).add(0.04).max(eaten.mul(0.9)), select(bead.or(orb), 1, select(frill, rib.mul(0.62).add(smoothstep(0.5, 0, A.w).mul(0.07)).clamp(0, 0.64), rim.pow(2.4).mul(0.66).add(0.09).add(hoopy.mul(0.1)).add(cord.mul(0.22)).add(thick.pow(2).mul(0.14)).add(tissue1.mul(0.14)).add(milk.mul(0.08)).add(comb.mul(0.2)).add(s3.z.mul(0.12)).mul(exp(cos(u).oneMinus().mul(-22)).mul(-0.75).add(1)).clamp(0.05, 0.64)))).toVar();
   const say = speech(u, s3.x).add(speech(u.add(A.w.mul(0.5)), s3.x).mul(0.3)), sleep = U.moon.mul(select(bead, vec3(2.4, 1.15, 0.3), select(gut, vec3(0.34, 0.12, 0.045), select(orb, 0, vec3(0.022, 0.011, 0.006)))));
-  return { color: c, alpha: a, airy: true, depthWrite: true, mask: a.greaterThan(0.02), roughness: select(orb, float(0.3), select(gut, float(0.5), mix(0.42, 0.2, s3.y))), specular: float(0.7), clearcoat: select(orb.or(gut), 0, s3.y.mul(0.5)), clearcoatRoughness: float(0.08), translucency: select(gut.or(orb), vec3(0.05, 0.012, 0.01), c.mul(vec3(1.0, 0.92, 0.74))), iridescence: select(frill, float(0.35), comb.mul(0.6).add(0.08)), iridescenceThickness: float(330).add(milk.mul(60)), emissive: JADE.mul(say.mul(0.5)).add(sleep) };
+  return { color: c, alpha: a, airy: true, depthWrite: true, mask: a.greaterThan(0.004), normal: select(is(A, 0), bumpNormal(T.w.mul(0.008).add(hoopy.mul(0.004))), N), roughness: select(orb, float(0.3), select(gut, float(0.5), mix(0.42, 0.2, s3.y))), specular: float(0.7), clearcoat: select(orb.or(gut), 0, s3.y.mul(0.5)), clearcoatRoughness: float(0.08), translucency: select(gut.or(orb), vec3(0.05, 0.012, 0.01), c.mul(vec3(1.0, 0.92, 0.74))), iridescence: select(frill, float(0.35), comb.mul(0.6).add(0.08)), iridescenceThickness: float(330).add(milk.mul(60)), emissive: JADE.mul(say.mul(0.5)).add(sleep).add(select(gut, vec3(0.09, 0.034, 0.004).mul(eaten), vec3(0))) };
 };
 
 // ---- the gate ----
 export function gateGeo() {
   const g = new Geo(SPEC);
   g.grid(96, 14, (u, v) => { const a = u * TAU, b = v * TAU, r = 0.09; return { position: [Math.cos(a) * (1 + r * Math.cos(b)), Math.sin(a) * (1 + r * Math.cos(b)), r * Math.sin(b)], normal: [Math.cos(a) * Math.cos(b), Math.sin(a) * Math.cos(b), Math.sin(b)], aP: [a, b, 0, 0] }; });
-  g.grid(132, 34, (u, k) => { const a = u * TAU, R = 1 - 0.22 * k; return { position: [Math.cos(a) * R, Math.sin(a) * R, -2.8 * k], normal: [Math.cos(a), Math.sin(a), 0], aP: [a, 0, 1, k] }; });
+  g.grid(168, 44, (u, k) => { const a = u * TAU, R = 1 - 0.22 * k; return { position: [Math.cos(a) * R, Math.sin(a) * R, -2.8 * k], normal: [Math.cos(a), Math.sin(a), 0], aP: [a, 0, 1, k] }; });
   g.grid(96, 5, (u, k) => { const a = u * TAU, R = 0.92 - 0.1 * k; return { position: [Math.cos(a) * R, Math.sin(a) * R, 0.04 - 0.08 * k], normal: [0, 0, 1], aP: [a, 0, 2, k] }; }); // the comb: a fringe that leans in and strokes whoever swims through
   const o = g.build(); o.userData.nearAt = 0.35; o.userData.midAt = 0.12; o.userData.mid = 0.5; return o;
 }
 /** 0, 1 as ever. 2: how wide it stands, its clock, where the ripple is on the veil, how strong. 3, 4, 5: three places the veil trails through, w: seed, speech, gathered. */
-export const gatePose = (st) => {
-  const A = aP(), s0 = st(0).toVar(), q = st(1).toVar(), s2 = st(2).toVar(), a = st(3).toVar(), b = st(4).toVar(), c = st(5).toVar(), t = s2.y, wide = s2.x, S = s0.w, u = A.x, v = A.y;
+export const gatePose = (cloth) => (st) => {
+  const A = aP(), s0 = st(0).toVar(), q = st(1).toVar(), s2 = st(2).toVar(), t = s2.y, wide = s2.x, S = s0.w, u = A.x, v = A.y;
   const X = rot(q, vec3(1, 0, 0)).toVar(), Yy = rot(q, vec3(0, 1, 0)).toVar(), Z = rot(q, vec3(0, 0, 1)).toVar();
   const out = (x) => X.mul(cos(x)).add(Yy.mul(sin(x))), uneven = (x) => sin(x.mul(2).add(1.1).add(t.mul(0.21))).mul(0.055).add(sin(x.mul(3).sub(t.mul(0.17))).mul(0.035)).add(1);
   const E = out(u).toVar(), swell = smoothstep(-0.2, 1, cos(u.mul(11).add(sin(u.mul(2)).mul(0.8)))).mul(sin(u.mul(3).add(0.7)).mul(0.22).add(0.3)).add(0.74).mul(sin(u.add(0.8)).mul(0.14).add(1)), round = E.mul(cos(v)).add(Z.mul(sin(v)));
   const rim = s0.xyz.add(E.mul(S.mul(wide).mul(uneven(u)))).add(round.mul(S.mul(0.095).mul(swell)));
-  const mid = (k) => { const m = k.oneMinus(); return s0.xyz.mul(m.mul(m).mul(m)).add(a.xyz.mul(k.mul(m).mul(m).mul(3))).add(b.xyz.mul(k.mul(k).mul(m).mul(3))).add(c.xyz.mul(k.mul(k).mul(k))); };
-  const veil = (x, k0) => {
-    const curl = smoothstep(0.86, 1, k0).toVar(), k = min(k0, 0.93).sub(curl.mul(0.05)).toVar(), tight = mix(float(1).sub(k.mul(0.26)), float(0.55).sub(k.mul(0.2)), c.w.mul(smoothstep(0.1, 0.5, k)));
-    const pleat = sin(x.mul(22).add(sin(k.mul(5).add(x.mul(2))).mul(0.8))).mul(k.mul(0.028).add(0.02)), wave = sin(x.mul(3).add(k.mul(7)).sub(t.mul(1.15))).mul(k.mul(0.085).add(0.012)).add(sin(x.mul(2).sub(k.mul(4.3)).add(t.mul(0.7))).mul(k.mul(0.07))), d = k.sub(s2.z).div(0.085), hit = exp(d.mul(d).negate()).mul(s2.w).mul(0.13);
-    const hem = sin(x.mul(11).add(1.7)).mul(0.03).mul(smoothstep(0.6, 1, k0));
-    return mid(k.add(hem)).add(out(x).mul(S.mul(wide.mul(mix(1, 0.94, smoothstep(0, 0.2, k))).mul(uneven(x)).mul(tight).add(pleat).add(wave).add(hit).sub(curl.mul(0.1)))));
-  };
-  const F = surfaceOf(veil, u, A.w, 0.02, 0.012), comb = (x, k) => s0.xyz.add(out(x).mul(S.mul(wide.mul(uneven(x)).sub(0.06).sub(k.mul(0.13).mul(sin(x.mul(66)).mul(0.25).add(1)))))).add(Z.mul(S.mul(k.mul(-0.1).add(sin(x.mul(7).sub(t.mul(3.4))).mul(k).mul(0.05)))));
+  // The veil is cloth, worked out knot by knot in cloth.js, and sewn on along the rim. The hem is cut in long scallops.
+  const x0 = u.div(TAU), down = A.w.mul(sin(u.mul(11).add(1.7)).mul(0.045).mul(A.w).add(0.95)), G = is(A, 1), Vp = E.mul(S.mul(wide).mul(uneven(u))).add(s0.xyz).toVar(), Vn = vec3(0, 1, 0).toVar();
+  If(G, () => { const p = cloth.skin(cloth.veilAt, VEIL, x0, down, st.prev), o = cloth.skin(cloth.veilAt, VEIL, x0, float(0), st.prev); Vp.addAssign(p.p.sub(o.p)); Vn.assign(normalize(cross(p.du, p.dk))); });
+  const comb = (x, k) => s0.xyz.add(out(x).mul(S.mul(wide.mul(uneven(x)).sub(0.06).sub(k.mul(0.13).mul(sin(x.mul(66)).mul(0.25).add(1)))))).add(Z.mul(S.mul(k.mul(-0.1).add(sin(x.mul(7).sub(t.mul(3.4))).mul(k).mul(0.05)))));
   const K = surfaceOf(comb, u, A.w, 0.01, 0.05);
-  return { p: select(is(A, 0), rim, select(is(A, 1), F.p, K.p)), n: select(is(A, 0), round, select(is(A, 1), F.n, K.n)) };
+  return { p: select(is(A, 0), rim, select(is(A, 1), Vp, K.p)), n: select(is(A, 0), round, select(is(A, 1), Vn, K.n)) };
 };
 export const gateSurface = (rig, base) => () => {
   const st = rig.state(base), say = st(4).w, A = aP(), u = A.x, k = A.w, N = normalize(normalWorldGeometry), rim = facing(N).oneMinus().toVar(), veil = is(A, 1), comb = is(A, 2);
   const nz = noiseIf(true, vec3(cos(u).mul(3), sin(u).mul(3), k.mul(6).add(A.y.mul(0.6)))).toVar(), fine = noiseIf(true, vec3(cos(u).mul(14), sin(u).mul(14), k.mul(22).add(A.y.mul(2)))).toVar();
-  const at = u.mul(11 / Math.PI).add(nz.mul(0.35).mul(k.add(0.2))), fork = smoothstep(0.35, 0.6, k), line = (x, w) => smoothstep(w, 0, abs(fract(x).sub(0.5))), vein = max(line(at, 0.12), line(at.add(mix(0, 0.27, fork)), 0.07).mul(fork)).mul(k.mul(-0.35).add(1)).toVar(), spot = smoothstep(0.35, 0.6, nz.add(fine.mul(0.4))).mul(smoothstep(0.2, 0.8, k)).toVar(), hem = smoothstep(0.9, 1, k).toVar();
-  const c = select(veil, mix(mix(color(0x8f8768), color(0x5f4a36), vein.mul(0.7)), color(0x46272c), spot.mul(0.65)), select(comb, color(0xb7ac7e), mix(mix(color(0x3f3228), color(0x86775a), smoothstep(-0.3, 0.5, nz.add(fine.mul(0.5)))), color(0x4a2a2a), smoothstep(0.2, -0.8, cos(u.mul(11).add(sin(u.mul(2)).mul(0.8)))).mul(0.5))));
-  const a = select(veil, float(0.09).add(vein.mul(0.32)).add(spot.mul(0.28)).add(rim.pow(2.2).mul(0.5)).add(hem.mul(0.22)).add(smoothstep(0.12, 0, k).mul(0.35)).mul(smoothstep(0.4, 3.2, cameraPosition.sub(positionWorld).length()).mul(0.8).add(0.2)).clamp(0, 0.64), select(comb, smoothstep(0.5, 0.9, fract(u.mul(33 / Math.PI))).mul(k.oneMinus().mul(0.5).add(0.15)).clamp(0, 0.6), 1));
-  return { color: c, alpha: a, airy: true, depthWrite: true, mask: a.greaterThan(0.02), roughness: select(veil, float(0.3), float(0.42).add(fine.mul(0.12))), specular: float(0.6), clearcoat: select(veil, 0, 0.35), clearcoatRoughness: float(0.2), translucency: c.mul(select(veil, float(0.8), float(0.55))).mul(vec3(1.35, 1.1, 0.85)), iridescence: select(veil, float(0.4), float(0.12)), iridescenceThickness: float(300).add(nz.mul(90)).add(k.mul(120)), emissive: JADE.mul(speech(u, say, 0.4).mul(select(veil, k.oneMinus().mul(0.35), 0.55))).add(vec3(0.07, 0.03, 0.027).mul(U.moon).mul(select(veil, vein.mul(k.oneMinus()).add(0.06), 0.35))), normal: N.add(vec3(fine, nz, fine.negate()).mul(select(veil, 0.04, 0.16))) };
+  const at = u.mul(11 / Math.PI).add(nz.mul(0.3).mul(k.add(0.2))).toVar(), T = grain(rig, k.mul(5), u.mul(6 / TAU)), T2 = grain(rig, u.mul(14 / TAU), A.y.mul(2 / TAU));
+  // Veins fork twice on the way down, and thin ones cross from one to the next.
+  const vein = max(thread(at, k.mul(-0.05).add(0.075)), max(thread(at.add(mix(0, 0.27, smoothstep(0.22, 0.5, k))), 0.04).mul(smoothstep(0.2, 0.3, k)), thread(at.sub(mix(0, 0.24, smoothstep(0.5, 0.8, k))), 0.03).mul(smoothstep(0.48, 0.58, k)))).toVar(), cross1 = thread(k.mul(26).add(sin(at.mul(TAU)).mul(0.35)).add(floor(at).mul(0.37)).add(nz), 0.05).mul(0.55).toVar(), spot = smoothstep(0.38, 0.5, nz.add(fine.mul(0.5))).mul(smoothstep(0.15, 0.7, k)).toVar(), hem = smoothstep(0.965, 0.985, k).toVar();
+  const c = select(veil, mix(mix(color(0x8f8768), color(0x5f4a36), vein.max(cross1).mul(0.75)), color(0x46272c), spot.mul(0.6)).mul(T.x.mul(0.5).add(0.75)), select(comb, color(0xb7ac7e), mix(mix(color(0x3f3228), color(0x86775a), smoothstep(-0.3, 0.5, nz.add(T2.w.sub(0.5).mul(1.3)))), color(0x4a2a2a), smoothstep(0.2, -0.8, cos(u.mul(11).add(sin(u.mul(2)).mul(0.8)))).mul(0.5))));
+  const a = select(veil, float(0.05).add(T.w.mul(0.05)).add(vein.mul(0.4)).add(cross1.mul(0.2)).add(spot.mul(0.24)).add(rim.pow(2.6).mul(0.5)).add(hem.mul(0.3)).add(smoothstep(0.12, 0, k).mul(0.35)).mul(smoothstep(0.4, 3.2, cameraPosition.sub(positionWorld).length()).mul(0.8).add(0.2)).clamp(0, 0.64), select(comb, thread(u.mul(33 / Math.PI), k.oneMinus().mul(0.16).add(0.05)).mul(k.oneMinus().mul(0.5).add(0.15)).clamp(0, 0.6), 1));
+  return { color: c, alpha: a, airy: true, depthWrite: true, mask: a.greaterThan(0.004), roughness: select(veil, float(0.3), float(0.42).add(fine.mul(0.12))), specular: float(0.6), clearcoat: select(veil, 0, 0.35), clearcoatRoughness: float(0.2), translucency: c.mul(select(veil, float(0.8), float(0.55))).mul(vec3(1.35, 1.1, 0.85)), iridescence: select(veil, float(0.4), float(0.12)), iridescenceThickness: float(300).add(nz.mul(90)).add(k.mul(120)), emissive: JADE.mul(speech(u, say, 0.4).mul(select(veil, k.oneMinus().mul(0.35), 0.55))).add(vec3(0.07, 0.03, 0.027).mul(U.moon).mul(select(veil, vein.mul(k.oneMinus()).add(0.06), 0.35))), normal: select(veil, N, bumpNormal(T2.w.mul(0.022))) };
 };
 
 // ---- stilt: one cord, folded into a crown; the five low bends are its feet ----
@@ -119,11 +128,12 @@ export const stiltPose = (st) => {
   return { p: select(is(A, 0), cord, select(is(A, 4), Mt.p, select(is(A, 5), orb, garden))), n: select(is(A, 0), n1.mul(cos(v)).add(n2.mul(sin(v))), select(is(A, 4), Mt.n.negate(), select(is(A, 5), N0, X.mul(N0.x).add(upw.mul(N0.y)).add(Z.mul(N0.z))))) };
 };
 export const stiltSurface = (rig, base) => () => {
-  const s1 = rig.state(base)(1), A = aP(), u = A.x, h = abs(fract(u.mul(5)).sub(0.5)).mul(2).oneMinus(), N = normalize(normalWorldGeometry), nz = noiseIf(true, vec3(u.mul(60), cos(A.y).mul(1.1), sin(A.y).mul(1.1).add(s1.w.mul(20)))).toVar(), fib = noiseIf(true, vec3(u.mul(1050), cos(A.y).mul(4), sin(A.y).mul(4))).toVar(), fleck = smoothstep(0.1, 0.42, noiseIf(true, vec3(u.mul(400), cos(A.y).mul(1.7), sin(A.y).mul(1.7).add(s1.w.mul(9))))).toVar(), joint = pow(abs(sin(u.mul(TAU * 17.5).add(sin(u.mul(TAU * 3)).mul(1.4)))), 26).toVar(), grown = A.z.greaterThan(0.5).and(A.z.lessThan(3.5)), mantle = is(A, 4), orb = is(A, 5), skin = noiseIf(true, vec3(cos(u).mul(5), sin(u).mul(5), A.y.mul(1.3))).toVar(), spots = smoothstep(0.12, 0.4, noiseIf(true, vec3(cos(u).mul(13), sin(u).mul(13), A.y.mul(3)))).toVar();
+  const s1 = rig.state(base)(1), A = aP(), u = A.x, h = abs(fract(u.mul(5)).sub(0.5)).mul(2).oneMinus(), N = normalize(normalWorldGeometry), nz = noiseIf(true, vec3(u.mul(60), cos(A.y).mul(1.1), sin(A.y).mul(1.1).add(s1.w.mul(20)))).toVar(), fib = noiseIf(true, vec3(u.mul(1050), cos(A.y).mul(4), sin(A.y).mul(4))).toVar(), fleck = smoothstep(0.1, 0.42, noiseIf(true, vec3(u.mul(400), cos(A.y).mul(1.7), sin(A.y).mul(1.7).add(s1.w.mul(9))))).toVar(), joint = pow(abs(sin(u.mul(TAU * 17.5).add(sin(u.mul(TAU * 3)).mul(1.4)))), 60).toVar(), T = grain(rig, u.mul(select(A.z.greaterThan(3.5), 5, 34)), A.y.mul(select(A.z.greaterThan(3.5), 3, 1) .div(TAU)).add(s1.w)), grown = A.z.greaterThan(0.5).and(A.z.lessThan(3.5)), mantle = is(A, 4), orb = is(A, 5), skin = noiseIf(true, vec3(cos(u).mul(5), sin(u).mul(5), A.y.mul(1.3))).toVar(), spots = smoothstep(0.12, 0.4, noiseIf(true, vec3(cos(u).mul(13), sin(u).mul(13), A.y.mul(3)))).toVar();
   const socket = cos(u.sub(0.62).mul(5)).add(1).mul(5).add(cos(A.y.add(0.25)).oneMinus().mul(9)), creases = smoothstep(0.1, 0, abs(noiseIf(true, vec3(cos(u).mul(9), sin(u).mul(9), A.y.mul(2.2).add(s1.w.mul(5)))))).toVar();
-  let c = mix(color(0x23251d), color(0x5d604d), smoothstep(-0.45, 0.65, nz.mul(0.6).add(fib.mul(0.35)))); c = mix(c, color(0x82685a), smoothstep(0.3, 1, h).mul(0.8).mul(nz.mul(0.25).add(0.85))); c = mix(c, color(0x2a1a22), fleck.mul(smoothstep(0.1, 0.7, h)).mul(0.7)); c = mix(c, color(0x1a1815), joint.mul(0.45)); c = mix(c, color(0x4c4636), smoothstep(0.2, 0.02, h).mul(0.5)); c = select(grown, mix(color(0x33382c), color(0x68705a), nz.mul(0.5).add(0.5)), c);
+  let c = mix(color(0x23251d), color(0x5d604d), smoothstep(-0.45, 0.65, nz.mul(0.5).add(fib.mul(0.2)).add(T.w.sub(0.45).mul(1.1)))); c = mix(c, color(0x82685a), smoothstep(0.3, 1, h).mul(0.8).mul(nz.mul(0.25).add(0.85))); c = mix(c, color(0x2a1a22), fleck.mul(smoothstep(0.1, 0.7, h)).mul(0.7)); c = mix(c, color(0x1a1815), joint.mul(0.45)); c = mix(c, color(0x4c4636), smoothstep(0.2, 0.02, h).mul(0.5)); c = select(grown, mix(color(0x33382c), color(0x68705a), nz.mul(0.5).add(0.5)), c);
   c = select(mantle, mix(mix(color(0x4a3a3c), color(0x94806a), skin.mul(0.6).add(0.5).clamp(0, 1)), color(0x2a1a22), max(max(spots.mul(0.7), creases.mul(0.4)), exp(socket.mul(-1.6)).mul(0.75))), select(orb, color(0x1a0b07), c));
-  return { color: c, solid: true, roughness: select(orb, 0.16, select(mantle, float(0.5).add(creases.mul(0.15)), float(1))).mul(select(grown.or(mantle).or(orb), float(1), mix(float(0.34), 0.6, fib.mul(0.5).add(0.5)))).mul(select(grown, float(0.7), float(1))), specular: float(0.55), clearcoat: select(grown, 0, select(orb, 0.6, select(mantle, 0.16, 0.12))), clearcoatRoughness: float(0.25), translucency: select(mantle, c.mul(vec3(1.5, 1.0, 0.75)), vec3(0)).add(c.mul(select(grown, float(0.4), smoothstep(0.4, 1, h).mul(0.35).add(0.1)))), normal: N.add(vec3(nz, fib, nz.negate()).mul(0.18)), emissive: JADE.mul(select(mantle.or(orb), speech(u, s1.z, 0.5), speech(u.mul(TAU), s1.z, 0.5)).mul(select(grown, 0.1, 0.4))).add(vec3(0.022, 0.01, 0.007).mul(U.moon).mul(select(mantle, spots.oneMinus().mul(0.8), 0))) };
+  c = c.mul(select(orb, 1, T.x.mul(0.7).add(0.65).mul(T.z.mul(0.6).add(0.4))));
+  return { color: c, solid: true, roughness: select(orb, 0.16, select(mantle, float(0.5).add(creases.mul(0.15)), float(1))).mul(select(grown.or(mantle).or(orb), float(1), mix(float(0.34), 0.6, fib.mul(0.5).add(0.5)))).mul(select(grown, float(0.7), float(1))), specular: float(0.55), clearcoat: select(grown, 0, select(orb, 0.6, select(mantle, 0.16, 0.12))), clearcoatRoughness: float(0.25), translucency: select(mantle, c.mul(vec3(1.5, 1.0, 0.75)), vec3(0)).add(c.mul(select(grown, float(0.4), smoothstep(0.4, 1, h).mul(0.35).add(0.1)))), normal: select(grown.or(orb), N, bumpNormal(T.w.mul(0.03).sub(joint.mul(0.012)).add(nz.mul(0.01)))), emissive: JADE.mul(select(mantle.or(orb), speech(u, s1.z, 0.5), speech(u.mul(TAU), s1.z, 0.5)).mul(select(grown, 0.1, 0.4))).add(vec3(0.022, 0.01, 0.007).mul(U.moon).mul(select(mantle, spots.oneMinus().mul(0.8), 0))) };
 };
 
 // ---- penny: the bone wheel an old threader turns into ----
@@ -137,9 +147,9 @@ export function pennyGeo() {
 }
 export const pennyPose = (st) => put(st, attribute('position', 'vec3'), attribute('normal', 'vec3'));
 export const pennySurface = (rig, base) => () => {
-  const s2 = rig.state(base)(2), P = attribute('position', 'vec3'), N = normalize(normalWorldGeometry), nz = noiseIf(true, P.mul(5).add(s2.w.mul(30))).toVar(), fine = noiseIf(true, P.mul(vec3(19, 26, 19)).add(s2.w.mul(9))).toVar(), pore = smoothstep(0.42, 0.62, fine);
-  let c = mix(color(0x4a4540), color(0x8d8778), smoothstep(-0.4, 0.45, nz.add(fine.mul(0.4)))); c = mix(c, color(0x3a3326), pore.mul(0.8)); c = mix(c, color(0x4a5a48), smoothstep(0.15, 0.6, noiseIf(true, P.mul(2.3).add(s2.w.mul(77)))).mul(0.5));
-  return { color: c, solid: true, roughness: float(0.5).add(fine.mul(0.12)), specular: float(0.5), translucency: c.mul(0.28), normal: N.add(vec3(fine, nz, fine.negate()).mul(0.22)), emissive: JADE.mul(speech(attribute('aP', 'vec4').x, s2.x).mul(0.35)) };
+  const s2 = rig.state(base)(2), P = attribute('position', 'vec3'), N = normalize(normalWorldGeometry), nz = noiseIf(true, P.mul(5).add(s2.w.mul(30))).toVar(), fine = noiseIf(true, P.mul(vec3(19, 26, 19)).add(s2.w.mul(9))).toVar(), T = grain(rig, attribute('aP', 'vec4').x.mul(1.1), attribute('aP', 'vec4').y.mul(0.16).add(P.y.mul(2)).add(P.x.mul(0.8))), pore = max(smoothstep(0.5, 0.58, fine), T.z.oneMinus());
+  let c = mix(color(0x4a4540), color(0x8d8778), smoothstep(-0.4, 0.45, nz.add(T.w.sub(0.45).mul(1.2)))); c = mix(c, color(0x3a3326), pore.mul(0.8)); c = mix(c, color(0x4a5a48), smoothstep(0.15, 0.6, noiseIf(true, P.mul(2.3).add(s2.w.mul(77)))).mul(0.5));
+  return { color: c, solid: true, roughness: float(0.5).add(fine.mul(0.12)), specular: float(0.5), translucency: c.mul(0.28), normal: bumpNormal(T.w.mul(0.016).add(fine.mul(0.01))), emissive: JADE.mul(speech(attribute('aP', 'vec4').x, s2.x).mul(0.35)) };
 };
 
 // ---- mooring: a lantern of gas on a closed line ----
@@ -153,7 +163,7 @@ export function mooringGeo() {
 }
 /** 0, 1 as ever. 2: the bend of the line, w how full of gas. 3: its lowest point, w: its clock. 4: speech, swallow running up the line, -, seed. */
 const seams = (x, seed) => x.mul(4.5).add(sin(x.add(seed)).mul(0.9)).add(sin(x.mul(2).add(seed.mul(1.3))).mul(0.45)).add(1.5708 - 4.5 * 1.5708); // nine of them, unevenly spaced
-export const mooringPose = (st) => {
+export const mooringPose = (cloth) => (st) => {
   const A = aP(), N0 = attribute('normal', 'vec3'), s0 = st(0).toVar(), q = st(1).toVar(), s2 = st(2).toVar(), s3 = st(3).toVar(), s4 = st(4).toVar(), S = s0.w, seed = s4.w.mul(30), t = s3.w, u = A.x, v = A.y;
   const X = rot(q, vec3(1, 0, 0)).toVar(), Yy = rot(q, vec3(0, 1, 0)).toVar(), Z = rot(q, vec3(0, 0, 1)).toVar();
   const lop = (x) => sin(x.sub(1.2)).mul(0.13).add(sin(x.mul(2).add(seed.mul(1.7))).mul(0.09)).add(1);
@@ -162,8 +172,8 @@ export const mooringPose = (st) => {
     return s0.xyz.add(way.mul(S.mul(R))).add(E.mul(S.mul(cos(y).mul(r)))).add(Z.mul(S.mul(sin(y).mul(r).mul(1.25).add(sin(x.mul(2).add(t.mul(0.4))).mul(0.06)))));
   };
   const film = (x, k) => s0.xyz.add(X.mul(cos(x).mul(0.66)).add(Yy.mul(sin(x).mul(1.22))).mul(S.mul(k).mul(lop(x)).mul(0.86))).add(Z.mul(S.mul(k.mul(k).oneMinus().mul(sin(t.mul(0.9)).mul(0.1).add(0.07)).add(sin(x.mul(2).add(t.mul(0.4))).mul(0.06).mul(k)))));
-  const from = s0.xyz.sub(Yy.mul(S.mul(1.25))).toVar(), line = (w) => { const k = abs(w.mul(2).sub(1)).oneMinus().toVar(), side = sign(w.sub(0.5)), m = k.oneMinus(), c = from.mul(m.mul(m)).add(s2.xyz.mul(k.mul(m).mul(2))).add(s3.xyz.mul(k.mul(k))), open = k.mul(m).mul(0.55).add(m.mul(0.08)).add(smoothstep(1, 0.93, k).mul(0.05)).mul(sin(k.mul(9).add(t.mul(0.5))).mul(0.25).add(1)); return c.add(X.mul(side.mul(open).mul(0.42).mul(S.mul(0.4).add(0.35)))).add(vec3(sin(k.mul(8).sub(t.mul(0.9))), 0, cos(k.mul(7).sub(t.mul(0.7)))).mul(k.mul(0.03))); };
-  const c = line(u).toVar(), T = normalize(line(u.add(0.006)).sub(line(u.sub(0.006)))), n1 = normalize(cross(T, Z)), n2 = cross(T, n1), lump = exp(pow(A.w.sub(s4.y).div(0.04), 2).negate()).mul(0.02), r = float(0.02).add(lump).add(smoothstep(0.1, 0, A.w).pow(2).mul(0.05));
+  // The line is a string with weight, see cloth.js.
+  const L = cloth.string(float(attribute('who', 'float')).add(0.5).floor().mul(ROPE).add(cloth.ropeAt), u, st.prev), c = L.p, T = normalize(L.d.add(vec3(1e-5, 0, 0))), n1 = normalize(cross(T, Z)), n2 = cross(T, n1), lump = exp(pow(A.w.sub(s4.y).div(0.04), 2).negate()).mul(0.02), r = float(0.016).add(lump).add(smoothstep(0.1, 0, A.w).pow(2).mul(0.05)).mul(sin(u.mul(150)).mul(0.16).add(1));
   const B = surfaceOf(bag, u, v, 0.03, 0.06), D = { p: film(u, A.w), n: surfaceOf(film, u, A.w.clamp(0.12, 0.98), 0.12, 0.02).n }, rope = n1.mul(cos(v)).add(n2.mul(sin(v)));
   return { p: select(is(A, 0), B.p, select(is(A, 1), D.p, select(is(A, 2), c.add(rope.mul(r)), c.add(N0.mul(A.y.mul(0.62)))))), n: select(is(A, 0), B.n, select(is(A, 1), D.n, select(is(A, 2), rope, N0))) };
 };
@@ -172,7 +182,7 @@ export const mooringSurface = (rig, base) => () => {
   const seam = abs(cos(seams(u, seed))).toVar(), nz = noiseIf(true, vec3(cos(u).mul(from), sin(u).mul(from), cos(v).mul(select(film, 0, 1.6)).add(seed))).toVar(), fine = noiseIf(true, vec3(cos(u).mul(from).mul(3), sin(u).mul(from).mul(3), v.mul(select(film, 0, 7)).add(seed))).toVar(), dark = smoothstep(0.22, 0.02, seam).toVar(), net = smoothstep(0.12, 0, abs(nz.add(fine.mul(0.25)))).toVar();
   const c = select(bag, mix(mix(color(0x5f5a40), color(0x9a8f68), nz.mul(0.7).add(0.5).clamp(0, 1)), color(0x4a2c26), max(dark.mul(0.85), max(net.mul(0.7), smoothstep(0.1, 0, abs(fine)).mul(0.35)))), select(film, mix(color(0xb5b491), color(0x8a7a58), net.mul(0.6)), color(0x6b5a3c)));
   const a = select(bag, float(0.1).add(rim.pow(1.5).mul(0.52)).add(dark.mul(0.3)).add(net.mul(0.12)).clamp(0, 0.64), select(film, float(0.04).add(net.mul(0.12)).add(rim.pow(3).mul(0.25)).add(smoothstep(0.7, 1, A.w).mul(0.15)), 1));
-  return { color: c, alpha: a, airy: true, depthWrite: true, mask: a.greaterThan(0.02), roughness: select(bag, float(0.52).add(fine.mul(0.1)), float(0.45)), specular: float(0.6), clearcoat: float(0), normal: N.add(vec3(fine, nz, fine.negate()).mul(select(bag, 0.22, 0.05))), translucency: c.mul(vec3(1.15, 0.92, 0.66)), iridescence: select(film, float(0.7), select(bag, float(0.25), float(0))), iridescenceThickness: float(280).add(nz.mul(110)).add(A.w.mul(130)), emissive: JADE.mul(speech(u, select(bag.or(film), s4.x, -1), 0.5).mul(0.4)) };
+  return { color: c, alpha: a, airy: true, depthWrite: true, mask: a.greaterThan(0.004), roughness: select(bag, float(0.52).add(fine.mul(0.1)), float(0.45)), specular: float(0.6), clearcoat: float(0), normal: N.add(vec3(fine, nz, fine.negate()).mul(select(bag, 0.22, 0.05))), translucency: c.mul(vec3(1.15, 0.92, 0.66)), iridescence: select(film, float(0.7), select(bag, float(0.25), float(0))), iridescenceThickness: float(280).add(nz.mul(110)).add(A.w.mul(130)), emissive: JADE.mul(speech(u, select(bag.or(film), s4.x, -1), 0.5).mul(0.4)) };
 };
 
 // ---- breather: a pleated collar in the ground ----
@@ -195,8 +205,9 @@ export const breatherPose = (st) => {
 export const breatherSurface = (rig, base) => () => {
   const st = rig.state(base), s2 = st(2), A = aP(), u = A.x, k = A.w, N = normalize(normalWorldGeometry), seed = s2.w.mul(30), j = k.div(0.8), nz = noiseIf(true, vec3(cos(u).mul(4), k.mul(9), sin(u).mul(4).add(seed))).toVar(), fine = noiseIf(true, vec3(u.mul(24), k.mul(6), seed)).toVar();
   const fold = sin(pleats(u, j, seed)).mul(0.5).add(0.5), lip = smoothstep(0.12, 0.02, abs(j.sub(0.62).add(nz.mul(0.05)))).toVar(), inner = smoothstep(0.72, 0.95, j).toVar();
-  let c = mix(color(0x1f2119), color(0x56584a), fold.mul(0.6).add(nz.mul(0.4)).add(fine.mul(0.3)).clamp(0, 1)); c = mix(c, color(0x7d8a72), smoothstep(0.2, 0.6, nz.add(fine.mul(0.4))).mul(smoothstep(0.5, 0.2, j)).mul(0.6)); c = mix(c, color(0x9c9a78), lip.mul(0.6)); c = mix(c, color(0x9a946e).mul(fold.mul(0.4).add(0.6)), inner);
-  return { color: c, roughness: mix(0.62, 0.3, lip), specular: float(0.45), clearcoat: lip.mul(0.35), clearcoatRoughness: float(0.25), translucency: c.mul(vec3(1.4, 1.05, 0.8)).mul(lip.mul(0.9).add(inner.mul(0.8)).add(0.15)), ao: mix(1, 0.75, inner).mul(fold.mul(0.4).add(0.6)), normal: N.add(vec3(fine, nz, fine.negate()).mul(0.12)), emissive: JADE.mul(speech(u, st(3).x, 0.5).mul(lip.add(0.15)).mul(0.5)) };
+  const T = grain(rig, k.mul(3), u.mul(8 / TAU));
+  let c = mix(color(0x1f2119), color(0x56584a), fold.mul(0.6).add(nz.mul(0.4)).add(T.w.sub(0.4).mul(0.9)).clamp(0, 1)); c = mix(c, color(0x7d8a72), smoothstep(0.2, 0.6, nz.add(fine.mul(0.4))).mul(smoothstep(0.5, 0.2, j)).mul(0.6)); c = mix(c, color(0x9c9a78), lip.mul(0.6)); c = mix(c, color(0x9a946e).mul(fold.mul(0.4).add(0.6)), inner);
+  return { color: c, roughness: mix(0.62, 0.3, lip), specular: float(0.45), clearcoat: lip.mul(0.35), clearcoatRoughness: float(0.25), translucency: c.mul(vec3(1.4, 1.05, 0.8)).mul(lip.mul(0.9).add(inner.mul(0.8)).add(0.15)), ao: mix(1, 0.75, inner).mul(fold.mul(0.4).add(0.6)).mul(T.z), normal: bumpNormal(T.w.mul(0.018)), emissive: JADE.mul(speech(u, st(3).x, 0.5).mul(lip.add(0.15)).mul(0.5)) };
 };
 
 // ---- the breath itself: a ring of gas ----
@@ -208,5 +219,5 @@ export const gasSurface = (rig, base) => () => { const s2 = rig.state(base)(2), 
 // ---- food ----
 export function grainGeo() { const g = new Geo(SPEC); g.ball([0, 0, 0], 1, 8, 6, () => ({ aP: [0, 0, 0, 0] })); return g.build(); }
 export const grainPose = (st) => { const s = st(0), n = attribute('normal', 'vec3'); return { p: attribute('position', 'vec3').mul(s.w).add(s.xyz), n }; };
-export const grainSurface = () => { const f = facing(normalize(normalWorldGeometry)); return { color: mix(color(0xc09a4a), color(0x5a3c18), smoothstep(0.5, 1, f)), solid: true, roughness: float(0.35), specular: float(0.6), translucency: vec3(0.35, 0.24, 0.08) }; };
+export const grainSurface = (rig, base) => () => { const spore = varying(rig.state(base)(1).x), f = facing(normalize(normalWorldGeometry)); return { color: mix(mix(color(0xc09a4a), color(0x5a3c18), smoothstep(0.5, 1, f)), mix(color(0xe0b04a), color(0x7a2c10), smoothstep(0.5, 1, f)), spore), emissive: vec3(0.1, 0.05, 0.006).mul(spore), solid: true, roughness: float(0.35), specular: float(0.6), translucency: vec3(0.35, 0.24, 0.08) }; };
 void vec4;

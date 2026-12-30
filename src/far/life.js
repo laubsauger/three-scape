@@ -7,10 +7,12 @@ import { HALF, WATER_Y } from '../config.js';
 import { U } from '../core/env.js';
 import { gladeOf } from './where.js';
 import * as B from './bodies.js';
+import { createCloth, ROPE } from './cloth.js';
 
 const TAU = Math.PI * 2, cl = (v, a = 0, b = 1) => Math.min(b, Math.max(a, v)), ss = (a, b, v) => { const t = cl((v - a) / (b - a)); return t * t * (3 - 2 * t); }, mix = (a, b, t) => a + (b - a) * t, ease = (r, dt) => 1 - Math.exp(-r * dt), hyp = Math.hypot;
 const dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2], cross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]], len = (a) => hyp(a[0], a[1], a[2]), unit = (a) => { const l = len(a) || 1; return [a[0] / l, a[1] / l, a[2] / l]; }, gap = (a, b) => hyp(a[0] - b[0], a[1] - b[1], a[2] - b[2]);
 const qmul = (a, b) => [a[3] * b[0] + a[0] * b[3] + a[1] * b[2] - a[2] * b[1], a[3] * b[1] - a[0] * b[2] + a[1] * b[3] + a[2] * b[0], a[3] * b[2] + a[0] * b[1] - a[1] * b[0] + a[2] * b[3], a[3] * b[3] - a[0] * b[0] - a[1] * b[1] - a[2] * b[2]], qnorm = (q) => { const l = hyp(...q) || 1; return q.map((v) => v / l); };
+const turned = (q, [x, y, z]) => { const a = q[1] * z - q[2] * y + q[3] * x, b = q[2] * x - q[0] * z + q[3] * y, c = q[0] * y - q[1] * x + q[3] * z; return [x + 2 * (q[1] * c - q[2] * b), y + 2 * (q[2] * a - q[0] * c), z + 2 * (q[0] * b - q[1] * a)]; };
 const zOf = (q) => [2 * (q[0] * q[2] + q[1] * q[3]), 2 * (q[1] * q[2] - q[0] * q[3]), 1 - 2 * (q[0] * q[0] + q[1] * q[1])];
 /** The shortest turn that takes direction a to b. */
 const between = (a, b) => { const c = cross(a, b), d = dot(a, b); if (d < -0.9999) return [0, 1, 0, 0]; return qnorm([c[0], c[1], c[2], 1 + d]); };
@@ -36,6 +38,8 @@ export function buildLife(world) {
   const add = (species, kind, name, size, base, i, o) => { const a = { species, kind, name, len: size * 2, size, slot: base + i, x: 0, y: 0, z: 0, q: [0, 0, 0, 1], seed: rand(), say: -1, state: '', ...o }; agents.push(a); return a; };
   if (world.sand) for (const [x, z, s] of layout.breathers) for (let i = 0; i < 9; i++) { const w = (i / 9) * TAU + x; world.sand.fill(x / 10 + Math.cos(w) * s / 10 * 1.15, z / 10 + Math.sin(w) * s / 10 * 0.95, 0.12, 0.03 + 0.03 * rand()); } // sand has banked up against them
   const say = (a) => { if (a && a.say < 0) a.say = 0; };
+
+  const cloth = createCloth({ rings: 36, gates: 1, ropes: 4 });
 
   // ---------------------------------------------------------------- threaders
   const TRAINS = 6, PER = 6, thBase = rig.alloc(TRAINS * PER), trains = [], STEP = 0.05;
@@ -72,7 +76,7 @@ export function buildLife(world) {
     step(dt) {
       this.since += dt; const t = M.t; let goal = this.to, want = 0.46 * this.tempo, sharp = 1.0, room = 0.38 + this.size * 1.3, g = 0.47, avoid = 1;
       if (this.mode === 'coast') { want = 0.2; g = 0.52; } else if (this.mode === 'feed') { want = 0.2; g = 0.68; } else if (this.mode === 'dart') { want = 2.0 * ss(0, 0.5, this.until - t) + 0.5; g = 0.16; sharp = 2.4; }
-      if (this.food && this.mode !== 'dart' && this.mode !== 'gate') { goal = [this.food.x, this.food.y, this.food.z]; want = 0.85; sharp = 2.2; room = 0.35; }
+      if (this.food && this.mode !== 'dart' && this.mode !== 'gate') { goal = [this.food.x, this.food.y, this.food.z]; want = this.food.drift ? 0.36 : 0.85; sharp = this.food.drift ? 1.5 : 2.2; room = 0.35; if (this.food.drift) g = 0.6; }
       if (this.mode === 'gate') { const s = this.leg; goal = s.pts[s.i](); room = 0.3; avoid = s.i === 0 ? 1 : 0; sharp = 1.7; want = s.i === 0 ? 0.55 : 0.36; g = 0.42; if (s.i === 0 && gap(this.p, goal) > 2.5) want = 0.7; const near = gap(this.p, goal); if (near < (s.i === 0 ? 0.45 : 0.3) || (s.i && dot(this.dir, unit([goal[0] - this.p[0], goal[1] - this.p[1], goal[2] - this.p[2]])) < -0.2)) { if (++s.i >= s.pts.length) { this.set('wander', 15); this.aim(); gate.busy = null; for (const r of this.rings) r.gloss = 1; } } else if (this.since > 45 && s.i === 0) { this.set('wander', 10); this.aim(); gate.busy = null; } }
       if (this.mode === 'chase') { const b = this.gas; if (!b.live || b.y > WATER_Y - 0.4 || this.p[1] > WATER_Y - 0.5) { this.set('wander', 14); this.aim(); } else { const under = this.p[1] < b.y - 0.1 && hyp(this.p[0] - b.x, this.p[2] - b.z) < 0.5; goal = under || this.up ? [b.x, b.y + 0.7, b.z] : [b.x, b.y - 0.5, b.z]; this.up ||= under; want = 1.05; sharp = 2.6; room = 0.25; g = 0.3; if (this.p[1] > b.y + 0.4) { this.set('wander', 14); this.aim(); } } }
       if (this.mode === 'wheel') { const w = this.wh, r = [this.p[0] - w.c[0], this.p[1] - w.c[1], this.p[2] - w.c[2]], u = dot(r, w.a), v = dot(r, w.b), off = len(r), a = Math.atan2(v, u), lead = off > w.r * 2.2 ? 0 : 0.7, at = a + lead; goal = [0, 1, 2].map((i) => w.c[i] + (w.a[i] * Math.cos(at) + w.b[i] * Math.sin(at)) * w.r); sharp = 3.2; room = w.big ? 0.2 : 0.3; g = (TAU * w.r) / (w.big ? 12 : 6); const on = off < w.r * 1.35; want = on ? (TAU * w.r) / 50 : 0.4; w.on = mix(w.on ?? 0, on ? 1 : 0, ease(0.6, dt)); if (w.big && on) { const slip = ((t * (TAU / 50) + w.shift - a) % TAU + TAU + Math.PI) % TAU - Math.PI; want *= cl(1 + slip * 1.4, 0.25, 2.6); } if (this.rings[0].o === 0) avoid = w.on > 0.5 ? 0 : 1; }
@@ -94,7 +98,7 @@ export function buildLife(world) {
       if (!this.pass) { this.rest -= dt; for (const r of this.rings) if (r.rank !== undefined) r.o += (r.rank - r.o) * ease(2.5, dt); if (this.rest < 0 && order.every((r, i) => Math.abs(r.o - i) < 0.06) && this.mode !== 'dart' && !(this.mode === 'wheel' && this.wh.on > 0.3) && this.mode !== 'gate') { this.pass = { r: order[n - 1], t: 0, T: (this.mode === 'coast' || this.mode === 'feed' ? 4.6 : 3.4) / this.tempo }; order.forEach((r, i) => { r.o0 = i; r.o = i; r.rank = i; }); } }
       else { const P = this.pass; P.t += dt; const u = cl((P.t - 0.9) / P.T), e = u * u * (3 - 2 * u); for (const r of this.rings) r.o = r === P.r ? mix(n - 1, 0, e) : r.o0 + ss(0.0, 1, (e * (n - 1) - (n - 1 - r.o0 - 0.8)) / 1.6) ; if (P.t > 0.9 + P.T) { for (const r of this.rings) { r.rank = r === P.r ? 0 : r.o0 + 1; } this.pass = null; if (--this.burst > 0) this.rest = rnd(0.5, 1.6); else { this.burst = 1 + ((rand() * 3) | 0); this.rest = rnd(4, 15); } } }
       for (const r of this.rings) {
-        const passing = this.pass && r === this.pass.r; let W = this.mode === 'feed' ? 1.22 : this.mode === 'dart' ? 0.84 : this.mode === 'gate' ? 0.8 : 1;
+        const passing = this.pass && r === this.pass.r; let W = this.mode === 'feed' || this.food?.drift ? 1.22 : this.mode === 'dart' ? 0.84 : this.mode === 'gate' ? 0.8 : 1;
         if (passing) W *= mix(1, 0.6, ss(0, 0.9, this.pass.t) * ss(this.pass.T + 0.9, this.pass.T + 0.1, this.pass.t)); else if (this.pass) { const e = (r.o - this.pass.r.o) / 0.62; W *= 1 + 0.4 * Math.exp(-e * e) * ss(0.2, 1, this.pass.t); }
         const w0 = r.w; r.w += (W - r.w) * ease(passing ? 5 : 4, dt); if (this.pass && !passing && Math.abs(r.o - this.pass.r.o) < 0.12) r.wob = Math.max(r.wob, 0.055); r.wob += (0.012 - r.wob) * ease(0.55, dt); r.wobP += dt * (4.6 + r.seed); r.roll += dt * (1.1 + this.speed * 2.6 + Math.abs(r.w - w0) * 30);
         r.off = mix(r.off ?? 0, this.pass || this.mode === 'wheel' ? 0 : (noise3(t * 0.045, r.nx, 12) - 0.5) * 1.15 * this.gap, ease(0.8, dt)); const s = Math.max(0, r.o * this.gap + 0.02 + r.off), q = this.at(s), a = this.at(Math.max(0, s - 0.09)), b = this.at(s + 0.09), T = unit([a[0] - b[0], a[1] - b[1], a[2] - b[2]]), loose = (this.mode === 'feed' ? 0.17 : this.mode === 'gate' || this.mode === 'wheel' ? 0.01 : 0.13) * (this.pass ? 0.35 : 1); r.loose = mix(r.loose ?? 0, loose, ease(1.2, dt));
@@ -103,7 +107,8 @@ export function buildLife(world) {
         const f = ease(this.mode === 'dart' ? 14 : 7, dt), ox = r.x, oy = r.y, oz = r.z; r.x += (to[0] - r.x) * f; r.y += (to[1] - r.y) * f; r.z += (to[2] - r.z) * f; r.vx = (r.x - ox) / dt; r.vy = (r.y - oy) / dt; r.vz = (r.z - oz) / dt;
         const z = zOf(r.q), k = ease(5.5, dt), tilt = 0.24 * r.loose / 0.075, z1 = unit([mix(z[0], T[0] + side[0] * n2 * 2 * tilt, k), mix(z[1], T[1] + n1 * 2 * tilt, k), mix(z[2], T[2] + side[2] * n2 * 2 * tilt, k)]); r.q = qnorm(qmul(between(z, z1), r.q)); { const q = r.q, X = [1 - 2 * (q[1] * q[1] + q[2] * q[2]), 2 * (q[0] * q[1] + q[2] * q[3]), 2 * (q[0] * q[2] - q[1] * q[3])], Y = cross(z1, X), lean = (r.seed - 0.5) * 1.6 + 0.35 * Math.sin(t * 0.3 + r.seed * 40), a = Math.atan2(-Y[1], X[1]) * -1 - lean, k2 = Math.atan2(Math.sin(a), Math.cos(a)) * ease(0.5, dt) * (1 - Math.min(1, Math.abs(z1[1]) * 1.1)), h = k2 / 2; r.q = qnorm(qmul([z1[0] * Math.sin(h), z1[1] * Math.sin(h), z1[2] * Math.sin(h), Math.cos(h)], r.q)); } // the thick side with the dark organ rides on top, more or less
         r.gloss += (0.15 - r.gloss) * dt * 0.004; r.speed = this.speed;
-        for (const f2 of foods) if (f2.live && !f2.by && gap([f2.x, f2.y, f2.z], [r.x, r.y, r.z]) < r.size * r.w + 0.06) { f2.by = r; r.wob = 0.06; }
+        for (const f2 of foods) if (f2.live && !f2.by && gap([f2.x, f2.y, f2.z], [r.x, r.y, r.z]) < r.size * r.w + 0.1) { const c = turned([-r.q[0], -r.q[1], -r.q[2], r.q[3]], [f2.x - r.x, f2.y - r.y, f2.z - r.z]); f2.by = r; f2.ph = Math.atan2(c[1], c[0]); r.wob = 0.05; r.snap = 1; } // the fringe closes over it where it touched
+        r.snap = Math.max(0, (r.snap || 0) - dt / 2.6); r.grab = mix(r.grab || 0, ss(0, 0.75, r.snap), ease(7, dt)); r.fed = Math.max(0, (r.fed || 0) - dt / 26); r.fedP = (r.fedP || 0) + dt * 0.42;
       }
     }
   }
@@ -168,8 +173,9 @@ export function buildLife(world) {
       m.fill += (fill - m.fill) * ease(0.02, dt); m.tilt += (tilt - m.tilt) * ease(0.7, dt); m.yaw = 0.35 + 0.75 * Math.sin(t * 0.045 + m.seed * 9) + 0.3 * Math.sin(t * 0.11 + m.seed * 5);
       const roll = -m.vx * 0.9 + 0.05 * Math.sin(t * 0.5 + m.seed * 5), pit = m.vz * 0.9 + 0.05 * Math.sin(t * 0.43 + m.seed * 7) + m.tilt; m.q = qnorm(qmul([0, Math.sin(m.yaw / 2), 0, Math.cos(m.yaw / 2)], qmul([Math.sin(pit / 2), 0, 0, Math.cos(pit / 2)], [0, 0, Math.sin(roll / 2), Math.cos(roll / 2)])));
       // The line hangs after it, and dents the surface where it goes in.
-      const deep = 0.3 + 0.1 * Math.sin(t * 0.4 + m.seed * 4) + m.size * 0.3, ox = m.end[0], oz = m.end[2]; m.end[0] += (m.x + 0.1 * Math.sin(t * 0.37 + m.seed * 11) - m.end[0]) * ease(0.6, dt); m.end[2] += (m.z + 0.1 * Math.cos(t * 0.31 + m.seed * 13) - m.end[2]) * ease(0.6, dt); m.end[1] += (WATER_Y - deep - m.end[1]) * ease(1.2, dt);
-      const mm = [(m.x + m.end[0]) / 2 + 0.06 * Math.sin(t * 0.5 + m.seed * 3), (m.y + m.end[1]) / 2, (m.z + m.end[2]) / 2 + 0.06 * Math.cos(t * 0.45 + m.seed)]; for (let i = 0; i < 3; i++) m.mid[i] += (mm[i] - m.mid[i]) * ease(1.1, dt);
+      const n = m.slot - moBase, dir = (x, y) => turned(m.q, [x * m.size, y * m.size, 0]), a = dir(-0.3, -1.12), b = dir(0.3, -1.12), deep = 0.3 + m.size * 0.35, ox = m.end[0], oz = m.end[2], long = 2.08 * Math.max(0.5, m.y - m.size * 1.1 - WATER_Y + deep); m.long = m.long ? m.long + (long - m.long) * ease(0.25, dt) : long;
+      cloth.rope(n, dt, [m.x + a[0], m.y + a[1], m.z + a[2]], [m.x + b[0], m.y + b[1], m.z + b[2]], m.long, WATER_Y, t + m.seed * 40); m.end = cloth.knot(cloth.ropeAt + n * ROPE + (ROPE >> 1));
+      { const [x, y, z] = m.end, h = horn(x, y, z); if (h < 0.3) { const e = slope(horn, x, y, z); m.vx += e[0] * (0.3 - h) * dt; m.vz += e[2] * (0.3 - h) * dt; } }
       m.wake = (m.wake || 0) + hyp(m.end[0] - ox, m.end[2] - oz); if (m.wake > 0.09) { m.wake = 0; ripple(m.end[0], m.end[2], 0.12, 0.008); }
       if (m.gulp < 1.4) m.gulp = m.gulp > 1.3 ? 2 : m.gulp - dt / 7; if (m.gulp < -0.1) m.gulp = 2; if (m.gulp > 1.4 && rand() < dt / 45) m.gulp = 1;
     }
@@ -208,7 +214,7 @@ export function buildLife(world) {
     for (const a of stilts) {
       a.pt += dt; let v = 0, open = 0, high = 1.9 * a.size; const drop = [0, 0, 0, 0, 0], night = M.day < 0.12;
       if (a.mode === 'walk') { v = (0.1 + 0.03 * a.seed) * (night ? 0.4 : 1) * (0.75 + 0.25 * Math.sin(a.pt * 1.3)); if (a.pt > a.for) { const c = pennies.filter((p) => p.mode === 'graze' && hyp(p.x - a.x, p.z - a.z) < a.size * 2.6 && walkRoom(a, p.x, p.z) > -0.02)[0]; a.pt = 0; if (c && rand() < 0.6 && !night) { a.mode = 'over'; a.prey = c; c.for = Math.max(c.for, c.pt + 30); a.for = 26; } else { a.mode = rand() < 0.6 ? 'graze' : 'rest'; a.for = rnd(12, 24); a.which = (rand() * 5) | 0; } } }
-      else if (a.mode === 'graze') { const u = ss(0, 5, a.pt) * ss(a.for, a.for - 5, a.pt); drop[a.which] = u * (0.84 + 0.05 * Math.sin(M.t * 1.7)); high *= 1 - 0.1 * u; if (a.pt > a.for) { a.mode = 'walk'; a.pt = 0; a.for = rnd(12, 30); a.dir += rnd(-1.5, 1.5); } }
+      else if (a.mode === 'graze') { const u = ss(0, 5, a.pt) * ss(a.for, a.for - 5, a.pt); drop[a.which] = u * (0.84 + 0.05 * Math.sin(M.t * 1.7)); high *= 1 - 0.1 * u; a.crumb = (a.crumb ?? 6) - dt; if (u > 0.95 && a.crumb < 0) { a.crumb = rnd(3, 6); const p = a.feet[a.which], q = a.feet[(a.which + 1) % 5]; loose((p.x + q.x) / 2, bed(p.x, p.z) + 0.3, (p.z + q.z) / 2, 2, 0.12, [rnd(-0.5, 0.5), rnd(-0.4, 0.4)]); } if (a.pt > a.for) { a.mode = 'walk'; a.pt = 0; a.for = rnd(12, 30); a.dir += rnd(-1.5, 1.5); } }
       else if (a.mode === 'rest') { high *= 0.985 + 0.015 * Math.sin(M.t * 0.8); if (a.pt > a.for) { a.mode = 'walk'; a.pt = 0; a.for = rnd(12, 30); a.dir += rnd(-2, 2); } }
       else if (a.mode === 'over') { const e = hyp(a.prey.x - a.x, a.prey.z - a.z); a.dir = Math.atan2(a.prey.z - a.z, a.prey.x - a.x); v = e > 0.08 ? 0.15 : 0; if (e < 0.12) { a.mode = 'cage'; a.pt = 0; M.highlight(() => [a.x, a.y * 0.6, a.z], a.size * 1.6, 'A stilt lowers itself over a penny', 0.8, 14); } if (a.pt > a.for) { a.mode = 'walk'; a.pt = 0; } }
       else if (a.mode === 'cage') { const u = ss(0, 4, a.pt) * ss(12, 8, a.pt); high *= 1 - 0.5 * u; if (a.pt > 5 && !a.told) { a.told = true; wake(a.prey, rand() * TAU); say(a); } if (a.pt > 12) { a.told = false; a.mode = 'walk'; a.pt = 0; a.for = rnd(14, 30); } }
@@ -224,24 +230,37 @@ export function buildLife(world) {
       const mx = a.feet.reduce((s, f) => s + f.x, 0) / 5, mz = a.feet.reduce((s, f) => s + f.z, 0) / 5, gy = a.feet.reduce((s, f) => s + bed(f.x, f.z), 0) / 5; let tx = mix(a.x, mx, 0.55), tz = mix(a.z, mz, 0.55); if (up >= 0) { const f = a.feet[up], u = Math.sin(Math.PI * cl(f.t)); tx -= (f.x - mx) * 0.1 * u; tz -= (f.z - mz) * 0.1 * u; } a.sx += ((tx - a.cx) * 9 - a.sx * 4.2) * dt; a.sz += ((tz - a.cz) * 9 - a.sz * 4.2) * dt; a.cx += a.sx * dt; a.cz += a.sz * dt; a.high += (high - a.high) * ease(1.3, dt); const y = gy + a.high - (up >= 0 ? 0.035 * a.size * Math.sin(Math.PI * cl(a.feet[up].t)) : 0) + 0.012 * Math.sin(M.t * 1.1 + a.seed * 9); a.y = a.y === undefined ? y : a.y + (y - a.y) * ease(4, dt);
     }
   }
+  // Everything loose follows last: the fringes of the rings, and the gate's veil, which gives way to whoever is inside it.
+  const keep = (p) => { const f = bed(p[0], p[2]) + 1.55; if (p[1] < f) p[1] += (f - p[1]) * 0.12; const h = horn(p[0], p[1], p[2]); if (h < 0.12) { const n = slope(horn, p[0], p[1], p[2]); for (let i = 0; i < 3; i++) p[i] += n[i] * (0.12 - h); } p[2] = cl(p[2], -4.3, 4.3); if (p[1] > WATER_Y - 0.08) p[1] = WATER_Y - 0.08; };
+  function hang(dt) {
+    for (const t of trains) for (const r of t.rings) cloth.frill(r.slot - thBase, dt, r);
+    const g = gate, t = M.t, near = []; for (const c of trains) for (const r of c.rings) if (gap([r.x, r.y, r.z], [g.x, g.y, g.z]) < 4) near.push([r.x, r.y, r.z, r.size * r.w * 1.32 + 0.05]);
+    const mid = (k) => { const m = 1 - k; return [0, 1, 2].map((i) => m * m * m * [g.x, g.y, g.z][i] + 3 * k * m * m * g.tail[0][i] + 3 * k * k * m * g.tail[1][i] + k * k * k * g.tail[2][i]); };
+    cloth.veil(0, dt, { X: turned(g.q, [1, 0, 0]), Y: turned(g.q, [0, 1, 0]), S: g.size, wide: g.wide, uneven: (x) => Math.sin(x * 2 + 1.1 + t * 0.21) * 0.055 + Math.sin(x * 3 - t * 0.17) * 0.035 + 1, mid, gather: g.gather, t }, near, keep);
+  }
   const flatten = (a) => { if (a.mode !== 'flat') { a.mode = 'flat'; a.pt = 0; a.for = rnd(15, 22); if (!sim.mute && world.sand) for (const f of a.feet) if (glade(f.x, f.z) < 0.05) world.sand.dig(f.x, f.z, 0.12, 0.02); } else if (a.pt > a.for - 6) a.pt = 1.2; };
 
   // ---------------------------------------------------------------- food, talk, the day
-  const GR = 48, grBase = rig.alloc(GR), grains = [...Array(GR)].map((_, i) => ({ slot: grBase + i, live: false, x: 0, y: 0, z: 0, s: 0 })); let feeds = 0;
+  const GR = 96, grBase = rig.alloc(GR), grains = [...Array(GR)].map((_, i) => ({ slot: grBase + i, live: false, x: 0, y: 0, z: 0, s: 0 })); let feeds = 0;
   function moveGrains(dt) {
     for (let i = foods.length - 1; i >= 0; i--) if (!foods[i].live) foods.splice(i, 1);
     for (const g of grains) if (g.live) {
-      g.age += dt; if (g.by) { const r = g.by; g.x += (r.x - g.x) * ease(5, dt); g.y += (r.y - g.y) * ease(5, dt); g.z += (r.z - g.z) * ease(5, dt); g.s -= dt * 0.035; if (g.s < 0.004) g.live = false; continue; }
+      g.age += dt; if (g.by) { const r = g.by, e = g.ph === undefined ? [0, 0, 0] : turned(r.q, [Math.cos(g.ph) * r.w * r.size * 0.95, Math.sin(g.ph) * r.w * r.size * 0.95, 0]); g.in = (g.in || 0) + dt; const k = ease(3.2, dt); g.x += (r.x + e[0] - g.x) * k; g.y += (r.y + e[1] - g.y) * k; g.z += (r.z + e[2] - g.z) * k; if (g.in > 0.9) g.s -= dt * 0.03; if (g.s < 0.006) { g.live = false; if (g.ph !== undefined) { r.fed = 1; r.fedP = g.ph; } } continue; } // drawn in through the skin; then it can be seen going round
+      if (g.drift) { const t = M.t, up = g.y > WATER_Y - 0.5 ? -0.05 : 0.035 * Math.sin(t * 0.23 + g.seed * 5) + 0.012; const room = wetRoom(g.x, g.y, g.z); g.vx = mix(g.vx, 0.09 * g.way[0] + 0.05 * Math.sin(t * 0.4 + g.y * 1.3 + g.seed * 2), ease(0.8, dt)); g.vz = mix(g.vz, 0.09 * g.way[1] + 0.05 * Math.cos(t * 0.33 + g.x * 1.1 + g.seed * 2), ease(0.8, dt)); g.vy = mix(g.vy, up, ease(0.8, dt)); if (room < 0.25) { const n = slope(wetRoom, g.x, g.y, g.z), f = (0.25 - room) * 1.5; g.vx += n[0] * f; g.vy += n[1] * f; g.vz += n[2] * f; } g.x += g.vx * dt; g.y += g.vy * dt; g.z += g.vz * dt; if (g.age > g.life) { g.s -= dt * 0.006; if (g.s < 0.003) g.live = false; } else g.s = Math.min(g.full, g.s + dt * 0.02); continue; }
       if (g.y > WATER_Y) { g.vy -= 5 * dt; g.y += g.vy * dt; if (g.y <= WATER_Y) { g.vy = -0.16; ripple(g.x, g.z, 0.14, 0.03); } } else { g.vy += (-0.2 - g.vy) * ease(3, dt); const f = bed(g.x, g.z) + g.s; if (g.y > f) { g.y = Math.max(f, g.y + g.vy * dt); g.x += 0.05 * Math.sin(g.age * 1.7 + g.seed * 9) * dt; g.z += 0.05 * Math.cos(g.age * 1.4 + g.seed * 7) * dt; } else { for (const p of pennies) if (hyp(p.x - g.x, p.z - g.z) < p.size + 0.05) g.by = p; if (g.age > 70) g.s -= dt * 0.01; if (g.s <= 0.002) g.live = false; } }
     }
   }
+  /** Something loose that floats: spores the harps let go, crumbs from a stilt's meal. Threaders come and sieve them out. */
+  const loose = (x, y, z, n, wide, way) => { for (const g of grains) { if (n <= 0) return; if (g.live) continue; n--; Object.assign(g, { live: true, by: null, ph: undefined, in: 0, drift: true, way, x: cl(x + rnd(-wide, wide), -11.4, 11.4), y: y + rnd(-wide, wide), z: cl(z + rnd(-wide, wide) * 0.7, -4.1, 4.1), vx: 0, vy: 0.05, vz: 0, s: 0.004, full: rnd(0.013, 0.026), age: 0, life: rnd(45, 80), seed: rand() }); foods.push(g); } };
+  const ripe = [[-10.0, -2.4, 2.2], [-4.9, -2.7, 2.0], [6.0, -2.7, 2.2], [10.4, 1.5, 1.7], [-9.0, 1.2, 1.5], [2.9, -3.3, 1.8]]; let bloom = 118;
+  function moveBlooms() { if (M.t < bloom || M.day < 0.15) return; bloom = M.t + rnd(34, 62); const [x, z, h] = pick(ripe), y = bed(x, z) + h, l = hyp(x, z) || 1; loose(x, y, z, 11, 0.42, [-x / l, -z / l * 0.6]); M.log('A harp lets its spores go'); M.highlight(() => [x * 0.93, y + 0.3, z * 0.8], 1.6, 'A harp lets its spores go', 0.7, 16); }
   let talk = 12, slow = 0, lastDay = 1;
   const bodies = []; // whoever swims goes round these
   function gather() { bodies.length = 0; for (const a of stilts) for (const f of a.feet) bodies.push([f.x, f.y, f.z, mix(f.x, a.cx, 0.6), a.y, mix(f.z, a.cz, 0.6), 0.1, a]); let q = [gate.x, gate.y, gate.z]; for (const p of gate.tail) { bodies.push([...q, ...p, 0.95, gate]); q = p; } for (const t of trains) for (let i = 0; i < t.rings.length; i += 2) { const r = t.rings[i]; bodies.push([r.x, r.y, r.z, r.x + 0.001, r.y, r.z, r.size, t]); } }
   function step(dt) {
     M.t += dt; gather(); M.day = sim.day ?? world.lights.daylight; M.hour = sim.hour ?? world.lights.hour;
     if ((slow += dt) > 0.4) { slow = 0; for (const t of trains) t.think(); }
-    for (const t of trains) t.step(dt); moveGate(dt); moveBreathers(dt); moveMoorings(dt); movePennies(dt); moveStilts(dt); moveGrains(dt);
+    for (const t of trains) t.step(dt); moveGate(dt); moveBreathers(dt); moveMoorings(dt); movePennies(dt); moveStilts(dt); moveBlooms(); moveGrains(dt); hang(dt);
     // They speak when the light goes: a green line runs round one of them, and a little later round a neighbour.
     if (M.day < 0.45 && (talk -= dt) < 0) { talk = rnd(9, 24); const a = pick(agents), b = agents.filter((o) => o !== a && gap([o.x, o.y, o.z], [a.x, a.y, a.z]) < 3).sort((p, q) => gap([p.x, p.y, p.z], [a.x, a.y, a.z]) - gap([q.x, q.y, q.z], [a.x, a.y, a.z])); say(a); if (b.length) { const w = b[Math.min(b.length - 1, (rand() * 4) | 0)]; w.answer = 1.2 + rand() * 2.2; } }
     for (const a of agents) { if (a.answer > 0 && (a.answer -= dt) <= 0) say(a); if (a.say >= 0) { a.say += dt / 3; if (a.say > 1) a.say = -1; } if (!Number.isFinite(a.x + a.y + a.z + a.q[0])) { console.error('life: lost', a.name, a.state); a.x = a.good?.[0] ?? 0; a.y = a.good?.[1] ?? 3; a.z = a.good?.[2] ?? 0; a.q = [0, 0, 0, 1]; } else a.good = [a.x, a.y, a.z]; }
@@ -249,27 +268,28 @@ export function buildLife(world) {
   }
   function write() {
     const w = (slot, k, a, b, c, e) => { const i = (slot * 7 + k) * 4; d[i] = a; d[i + 1] = b; d[i + 2] = c; d[i + 3] = e; }, main = (a, size = a.size) => { w(a.slot, 0, a.x, a.y, a.z, size); w(a.slot, 1, ...a.q); };
-    for (const t of trains) for (const r of t.rings) { main(r); w(r.slot, 2, r.w, r.roll, r.wob, r.wobP); w(r.slot, 3, r.say, r.gloss, r.age, r.seed); }
+    for (const t of trains) for (const r of t.rings) { main(r); w(r.slot, 2, r.w, r.roll, r.wob, r.wobP); w(r.slot, 3, r.say, r.gloss, r.age, r.seed); w(r.slot, 4, r.fedP || 0, ss(0, 0.12, r.fed || 0), r.grab || 0, 0); }
     main(gate); w(gate.slot, 2, gate.wide, M.t, gate.rip, gate.ripA); w(gate.slot, 3, ...gate.tail[0], gate.seed); w(gate.slot, 4, ...gate.tail[1], gate.say); w(gate.slot, 5, ...gate.tail[2], gate.gather);
     for (const b of breathers) { main(b); w(b.slot, 2, b.open, b.swell, M.t, b.seed); w(b.slot, 3, b.say, 0, 0, 0); }
     for (const g of gas) { w(g.slot, 0, g.x, g.y, g.z, g.live ? g.R : 0); w(g.slot, 1, 0, 0, 0, 1); w(g.slot, 2, g.r, g.wob || 0, M.t + g.seed * 9, g.a); }
     for (const m of moorings) { main(m); w(m.slot, 2, ...m.mid, m.fill); w(m.slot, 3, ...m.end, M.t); w(m.slot, 4, m.say, m.gulp, 0, m.seed); }
     for (const p of pennies) { main(p); w(p.slot, 2, p.say, 0, 0, p.seed); }
     for (const a of stilts) { w(a.slot, 0, a.cx, a.y, a.cz, a.size); w(a.slot, 1, a.open, a.yaw, a.say, a.seed); a.feet.forEach((f, i) => w(a.slot, 2 + i, f.x, f.y, f.z, a.drop[i])); }
-    for (const g of grains) w(g.slot, 0, g.x, g.y, g.z, g.live ? g.s : 0);
+    for (const g of grains) { w(g.slot, 0, g.x, g.y, g.z, g.live ? g.s : 0); w(g.slot, 1, g.drift ? 1 : 0, g.seed || 0, 0, 0); }
+    cloth.end();
   }
   for (let i = 0; i < TRAINS; i++) trains.push(new Train(i));
 
   // ---------------------------------------------------------------- draw
   const air = { roughness: 0 }; void air;
-  rig.draw({ name: 'threaders', geometry: B.threaderGeo(), base: thBase, count: TRAINS * PER, pose: B.threaderPose, surface: B.threaderSurface(rig, thBase), order: 2, organs: true });
-  rig.draw({ name: 'gate', geometry: B.gateGeo(), base: gate.slot, count: 1, pose: B.gatePose, surface: B.gateSurface(rig, gate.slot), order: 3 });
+  rig.draw({ name: 'threaders', geometry: B.threaderGeo(), base: thBase, count: TRAINS * PER, pose: B.threaderPose(cloth), surface: B.threaderSurface(rig, thBase), order: 2, organs: true, slow: true });
+  rig.draw({ name: 'gate', geometry: B.gateGeo(), base: gate.slot, count: 1, pose: B.gatePose(cloth), surface: B.gateSurface(rig, gate.slot), order: 3, slow: true });
   rig.draw({ name: 'stilts', geometry: B.stiltGeo(), base: stBase, count: STI.length, pose: B.stiltPose, surface: B.stiltSurface(rig, stBase) });
   rig.draw({ name: 'pennies', geometry: B.pennyGeo(), base: peBase, count: PEN, pose: B.pennyPose, surface: B.pennySurface(rig, peBase) });
-  rig.draw({ name: 'moorings', geometry: B.mooringGeo(), base: moBase, count: MOOR.length, where: 'both', pose: B.mooringPose, surface: B.mooringSurface(rig, moBase), order: 3, shadow: false });
+  rig.draw({ name: 'moorings', geometry: B.mooringGeo(), base: moBase, count: MOOR.length, where: 'both', pose: B.mooringPose(cloth), surface: B.mooringSurface(rig, moBase), order: 3, shadow: false, slow: true });
   rig.draw({ name: 'breathers', geometry: B.breatherGeo(), base: brBase, count: nest.length, pose: B.breatherPose, surface: B.breatherSurface(rig, brBase) });
   rig.draw({ name: 'gas rings', geometry: B.gasGeo(), base: gasBase, count: GAS, pose: B.gasPose, surface: B.gasSurface(rig, gasBase), order: 4, shadow: false });
-  rig.draw({ name: 'grains', geometry: B.grainGeo(), base: grBase, count: GR, where: 'both', pose: B.grainPose, surface: B.grainSurface, mirror: false });
+  rig.draw({ name: 'grains', geometry: B.grainGeo(), base: grBase, count: GR, where: 'both', pose: B.grainPose, surface: B.grainSurface(rig, grBase), mirror: false });
 
   // ---------------------------------------------------------------- every frame
   const touching = [];
@@ -279,12 +299,12 @@ export function buildLife(world) {
     touching.sort((p, q) => p.d - q.d); if (touching.length > 48) touching.length = 48; world.touch.set(touching);
   }
   let cpu = 0, paused = false;
-  world.onUpdate((dt0, camera) => { const dt = cl(dt0 || 0, 0, 0.05); if (paused || dt <= 0) { rig.settle(); return; } const t0 = performance.now(); rig.begin(); step(dt); if (world.touch) touch(camera.position); write(); rig.end(camera); cpu += (performance.now() - t0 - cpu) * 0.03; });
+  world.onUpdate((dt0, camera) => { const dt = cl(dt0 || 0, 0, 0.05); if (paused || dt <= 0) { rig.settle(); cloth.begin(); cloth.end(); return; } const t0 = performance.now(); rig.begin(); cloth.begin(); step(dt); if (world.touch) touch(camera.position); write(); rig.end(camera); cpu += (performance.now() - t0 - cpu) * 0.03; });
 
   let shown = null, shownT = -99;
   const life = world.life = {
     agents, M, sim, step, rig, trains, gate, gas, stilts, pennies, moorings, breathers, grains,
-    feed(x, z) { if (++feeds) for (let i = 0, n = 0; i < GR && n < 9; i++) if (!grains[i].live) { const g = grains[i]; Object.assign(g, { live: true, by: null, x: cl(x + rnd(-0.5, 0.5), -11.6, 11.6), z: cl(z + rnd(-0.4, 0.4), -4.2, 4.2), y: WATER_Y + 1.2 + rand() * 1.4, vy: -0.5, s: rnd(0.022, 0.042), age: 0, seed: rand() }); foods.push(g); n++; } M.log('Seeds are sinking through the sea'); M.highlight(() => { const f = foods[0]; return f ? [f.x, Math.min(f.y, WATER_Y - 0.4), f.z] : [x, 4.5, z]; }, 1.6, 'Feeding time', 1.1, 20); },
+    feed(x, z) { if (++feeds) for (let i = 0, n = 0; i < GR && n < 9; i++) if (!grains[i].live) { const g = grains[i]; Object.assign(g, { live: true, drift: false, ph: undefined, in: 0, by: null, x: cl(x + rnd(-0.5, 0.5), -11.6, 11.6), z: cl(z + rnd(-0.4, 0.4), -4.2, 4.2), y: WATER_Y + 1.2 + rand() * 1.4, vy: -0.5, s: rnd(0.022, 0.042), age: 0, seed: rand() }); foods.push(g); n++; } M.log('Seeds are sinking through the sea'); M.highlight(() => { const f = foods[0]; return f ? [f.x, Math.min(f.y, WATER_Y - 0.4), f.z] : [x, 4.5, z]; }, 1.6, 'Feeding time', 1.1, 20); },
     startle(p, strength = 1) { const R = 1.4 + strength * 2.6, at = [p.x, p.y, p.z]; for (const t of trains) { const e = gap(t.p, at); if (e < R && t.mode !== 'gate') { const v = unit([t.p[0] - at[0], (t.p[1] - at[1]) * 0.5, t.p[2] - at[2]]); t.set('dart', 1.3); t.aim([0, 1, 2].map((i) => t.p[i] + v[i] * 4), 0.1); t.pass = null; t.rings.slice().sort((a, b) => a.o - b.o).forEach((r, i) => { r.rank = i; }); } } for (const a of stilts) if (gap([a.x, a.y, a.z], at) < R + a.size) flatten(a); for (const b of breathers) if (gap([b.x, b.y, b.z], at) < R) shut(b, rnd(8, 14)); for (const q of pennies) if (gap([q.x, q.y, q.z], at) < R * 0.8) wake(q, Math.atan2(q.z - p.z, q.x - p.x)); for (const m of moorings) if (gap([m.x, m.y, m.z], at) < R) { const v = unit([m.x - p.x, 0, m.z - p.z]); m.vx += v[0] * 0.25; m.vz += v[2] * 0.25; } M.log('Something startled them'); },
     get events() { return log; },
     interesting() {
@@ -295,6 +315,6 @@ export function buildLife(world) {
     list: () => agents.map((a) => ({ species: a.species, name: a.name, state: a.state, position: { x: a.x, y: a.y, z: a.z }, length: a.len })),
     stats: () => ({ cpu: +cpu.toFixed(3), triangles: rig.tris(), animals: agents.length }), pause(v = true) { paused = v; },
   };
-  for (let i = 0; i < (layout.settle ?? 240); i++) step(1 / 30); sim.mute = false; log.length = 0; hits.length = 0; write(); rig.settle(); void lastDay; void U; void HALF;
+  for (let i = 0; i < (layout.settle ?? 240); i++) step(1 / 30); sim.mute = false; log.length = 0; hits.length = 0; write(); rig.settle(); cloth.begin(); void lastDay; void U; void HALF;
   console.log('life', JSON.stringify(life.stats()));
 }

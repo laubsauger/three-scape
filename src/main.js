@@ -102,7 +102,8 @@ let manual = shotMode, scale = 1, ratio = 0;
 function setView(name) { rig.view(name, true); rig.update(0); }
 // The scene is drawn small and jittered, and the filter builds it up at the pixels of the display. What is drawn grows only up to 1.5 per point.
 // Small screens and low levels still get a picture worth looking at: one drawn pixel per point, or half a million in all.
-const share = () => Math.min(1, Math.max(tier.scale * Math.min(devicePixelRatio, 1.5) / Math.min(devicePixelRatio, 2), Math.sqrt(Math.min(5e5, innerWidth * innerHeight) / (innerWidth * innerHeight)) / (Math.min(devicePixelRatio, 2) * tier.pixelRatio)));
+// A tank that is light to draw may ask for more pixels: layout.detail.
+const share = () => Math.min(1, Math.max(tier.scale * (layout.detail ?? 1) * Math.min(devicePixelRatio, 1.5) / Math.min(devicePixelRatio, 2), Math.sqrt(Math.min(5e5, innerWidth * innerHeight) / (innerWidth * innerHeight)) / (Math.min(devicePixelRatio, 2) * tier.pixelRatio)));
 function resize() {
   ratio = devicePixelRatio;
   renderer.setPixelRatio(Math.min(devicePixelRatio, 2) * tier.pixelRatio);

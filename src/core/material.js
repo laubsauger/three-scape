@@ -81,7 +81,7 @@ export function tankMaterial(o = {}) {
   m.maskNode = o.mask ? o.mask.and(pathMask()) : pathMask();
   m.maskShadowNode = o.mask || bool(true);
   m.outputNode = vec4(throughWater(output.rgb), 1);
-  if (o.prevWorld) m.mrtNode = mrt({ velocity: vec4(velocityFrom(o.prevWorld), 0, 1), normal: vec4(normalView.mul(0.5).add(0.5), o.alive ? 0 : 0.25) }); // alpha: 0 an animal, 0.25 a swaying plant, 1 what stands still. See the temporal pass in frame.js
+  if (o.prevWorld) m.mrtNode = mrt({ velocity: vec4(velocityFrom(o.prevWorld), 0, 1), normal: vec4(normalView.mul(0.5).add(0.5), o.alive ? 0 : 0.25) }); // alpha: 0 an animal, 0.15 the fringe of a slow animal, 0.25 a swaying plant, 1 what stands still. See the temporal pass in frame.js
   return m;
 }
 /**
