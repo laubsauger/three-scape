@@ -68,7 +68,7 @@ export function stilt(id, x, z, r, { bed = 8, on = 24, top = 165, lean = [0, 0],
         const e = w * (1 - 0.13 * i); pts.push([px, floor(px, pz) + (i === 5 ? -2 : e * 0.7 + 0.7 + (q() < 0.42 ? 1.6 + 3 * q() : 0)), pz, e]);
         if (forks && i === (forks === 2 ? 2 : 3) && q() < 0.85) crawl(`${key}${i}`, pts.at(-1).slice(0, 3), b + (q() < 0.5 ? 1 : -1) * (0.5 + 0.5 * q()), l * (0.5 + 0.35 * q()), e * 0.75, forks - 1);
       }
-      out.push({ id: `${id}~${key}`, solo: true, gnarl: 0.6, wander: 0.3, pts });
+      out.push({ id: `${id}~${key}`, solo: true, thin: true, gnarl: 0.6, wander: 0.3, pts });
     };
     const m = 8 + Math.round(q() * 4);
     for (let i = 0; i < m; i++) { const a = (i / m) * 6.283 + q() * 0.5, d = r * (1.1 + 0.9 * q()), X = lim(x + Math.cos(a) * d, 115), Z = lim(z + Math.sin(a) * d, 42); crawl(i, [X, floor(X, Z) + 1 + r * 0.35 * q(), Z], a, 16 + 3 * r * (0.7 + 0.6 * q()), 0.95 + 0.75 * q(), 2); }
