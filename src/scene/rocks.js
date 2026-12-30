@@ -8,6 +8,7 @@ import { U } from '../core/env.js';
 import { SCAPE as layout0 } from '../scapes/index.js';
 import { hash, clamp01, sstep, vertexNormals, relief, levels, eyePoint, mergeParts, placeSplit, proxy, fb, bakeRelief, cellular, facets, bakeSurface, march, toEye, FILM, natural } from './meshkit.js';
 
+const BEDS = layout0.beds ?? 0; // 0 to 1: how far the bedding outweighs the breakage, for stone that is all one slanting grain
 const DIP = ((layout0.dip ?? -12) * Math.PI) / 180; // bedding of the whole stone family
 
 /** Welded grid on the surface of a box; coordinates in -1..1. */
@@ -135,23 +136,24 @@ export function makeRock({ h, seed, res, q, c, ground, fill = 0.72, cave = null,
     const [bed, fr, th] = strata(bw), sw = Math.min(0.6, Math.max(0.08, (1.7 * res * k) / th)); // a step never narrower than the mesh can carry, or it breaks into teeth
     const over = (b) => (hash(b, 3) - 0.5) * 0.9 + (noise3(b * 7.31, x * 0.4, z * 0.4) - 0.5) * 1.5;
     const st = sstep(1 - sw, 1, fr), gr = Math.max(0, 1 - Math.abs(fr - 1 + sw * 0.6) / sw);
-    let d = side * ((0.1 + 0.3 * Math.min(1, th)) * (over(bed) * (1 - st) + over(bed + 1) * st) + 0.07 * (fr * (1 - st) - 0.5) - 0.08 * gr);
+    const lay = big && BEDS ? BEDS * sstep(0.32, 0.58, noise3(x * 0.55 + 4, y * 0.55, z * 0.55)) : 0, calm = 1 - 0.6 * lay; // here the grain lies open, there a face has broken across it
+    let d = side * (1 + 0.3 * lay) * ((0.1 + 0.3 * Math.min(1, th)) * (over(bed) * (1 - st) + over(bed + 1) * st) + 0.07 * (fr * (1 - st) - 0.5) - (0.08 + 0.13 * lay) * gr);
     // Fracture blocks: tilted facets with a step at each joint.
     let w = cells(x * 0.8, y * 1.15, z * 0.95);
     const sk = sstep(0.42, 0.62, noise3(x * 0.9, y * 0.9, z * 0.9) * 0.7 + 0.3 * noise3(x * 2.1, y * 2.1, z * 2.1));
     const h2 = hash((w[2] * 4096) | 0, 5), h3 = hash((w[2] * 4096) | 0, 6), h4 = hash((w[2] * 4096) | 0, 7);
-    d += 0.17 * (w[2] - 0.5) + 0.4 * (w[3] * (h2 - 0.5) + w[4] * (h3 - 0.5) + w[5] * (h4 - 0.5));
+    d += calm * (0.17 * (w[2] - 0.5) + 0.4 * (w[3] * (h2 - 0.5) + w[4] * (h3 - 0.5) + w[5] * (h4 - 0.5)));
     if (big) { // whole flanks broken away along a few large joints
       w = cells(x * 0.33 + 3, y * 0.36, z * 0.36);
-      d += 0.42 * (w[2] - 0.6) + 0.2 * (w[3] * (hash((w[2] * 4096) | 0, 1) - 0.5) + w[4] * (hash((w[2] * 4096) | 0, 2) - 0.5));
+      d += (0.4 + 0.6 * calm) * 0.42 * (w[2] - 0.6) + 0.2 * (w[3] * (hash((w[2] * 4096) | 0, 1) - 0.5) + w[4] * (hash((w[2] * 4096) | 0, 2) - 0.5));
       const J = clamp01(1 - (w[1] - w[0]) / 0.07); d -= J * J * 0.16;
       w = cells(x * 0.8, y * 1.15, z * 0.95);
     }
     let joint = w[2] > 0.35 ? clamp01(1 - (w[1] - w[0]) / 0.09) : 0;
-    d -= joint * 0.12;
+    d -= joint * 0.12 * calm;
     if (big) {
       w = cells(x * 2.6 + 7, y * 4.2, z * 2.8);
-      d += 0.06 * (w[2] - 0.5) + 0.17 * (w[3] * (h3 - 0.5) + w[4] * (hash((w[2] * 4096) | 0, 8) - 0.5));
+      d += calm * (0.06 * (w[2] - 0.5) + 0.17 * (w[3] * (h3 - 0.5) + w[4] * (hash((w[2] * 4096) | 0, 8) - 0.5)));
       const j2 = clamp01(1 - (w[1] - w[0]) / 0.14); d -= j2 * j2 * 0.03 * (0.3 + sk);
       // Solution pits and karren flutes live on exposed skin; fracture faces stay calm.
       const q1 = noise3(x * 2.4 + 0.5 * wob(x, y, z), y * 5.2, z * 2.4), r1 = crease(q1);

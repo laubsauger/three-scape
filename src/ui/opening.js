@@ -2,11 +2,12 @@
 // First paint is in index.html. The motion is CSS on the compositor, because this thread is busy for seconds at a time.
 // The stills come from scripts/stills.mjs.
 import { SOUND, maker } from './credits.js';
-import { look, keep, TOUCHES, deliberate } from './look.js';
+import { look, keep, shared, TOUCHES, deliberate } from './look.js';
 
 export function createOpening(sound) {
   const load = document.querySelector('#load'), line = load.querySelector('p'), picture = load.querySelector('i'), track = load.querySelector('s'), bar = track.querySelector('s'), count = load.querySelector('small');
   const born = performance.now(), READ = 2600; // a line stays long enough to be read
+  const haze = shared.cam ? 1.1 : 0; // the picture shows the opening view. A shared one is elsewhere, so it stays a little out of focus and gives way to the tank
   let over = null, next = null, since = born, timer = 0, shown = 0;
   const swap = () => {
     timer = 0; if (over || next === null || next === line.textContent) return;
@@ -45,7 +46,7 @@ export function createOpening(sound) {
       if (over) return;
       const t = `${(seconds * 2).toFixed(2)}s`;
       bar.style.transitionDuration = picture.style.transitionDuration = t;
-      bar.style.transform = `scaleX(${p})`; picture.style.filter = `blur(${(2.7 * (1 - p) ** 1.4 + 0.15).toFixed(2)}vmax) brightness(${(1.2 - 0.2 * p).toFixed(2)}) saturate(${(1.1 - 0.1 * p).toFixed(2)})`;
+      bar.style.transform = `scaleX(${p})`; picture.style.filter = `blur(${Math.max(haze, 2.7 * (1 - p) ** 1.4 + 0.15).toFixed(2)}vmax) brightness(${(1.2 - 0.2 * p).toFixed(2)}) saturate(${(1.1 - 0.1 * p).toFixed(2)})`;
     },
     /** The live tank is on screen, in the same view: the picture dissolves into it. */
     done(now = false) {
@@ -57,7 +58,7 @@ export function createOpening(sound) {
         rest(); deaf(); if (first) try { localStorage.dioSeen = 1; } catch { /* private mode */ }
         const end = () => { load.remove(); document.body.classList.remove('opening'); resolve(); };
         if (now) return end();
-        count.textContent = '100 %'; picture.style.transitionDuration = ''; picture.style.filter = 'blur(0) brightness(1) saturate(1)';
+        count.textContent = '100 %'; picture.style.transitionDuration = ''; picture.style.filter = `blur(${haze}vmax) brightness(1) saturate(1)`;
         load.classList.add('clear');
         setTimeout(end, 2600); // a timer, not an animation event: it also comes when the page is hidden
       }));

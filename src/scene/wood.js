@@ -313,7 +313,7 @@ export function buildWood(world) {
       { at: new Vector3(2.6, 4.2, 1.2), r: 0.15, hole: 0.7 }, { at: new Vector3(4.5, 2.6, 1.7), r: 0.17, hole: -0.5 }, { at: new Vector3(4.2, 2.9, 0.6), r: 0.13, hole: 0.8 }, { at: new Vector3(0.2, 5.2, 0.8), r: 0.18, hole: 0.4 },
     ] : [{ at: V(w.pts[Math.min(1, w.pts.length - 1)]).add(new Vector3(0.1, 0.1, 0.5)), r: Math.max(0.12, R * 0.4), hole: 0.3 }];
     const part = makeLimb({ buried: world.buried,
-      pts: w.pts, seed: layout.seed + w.i * 3 + 1, rings: Math.round(w.coarse ? L / 0.4 : trunk ? L / 0.046 : L / 0.06), segs: w.coarse ? 16 : trunk ? 164 : Math.round(24 + R * 84),
+      pts: w.pts, seed: layout.seed + w.i * 3 + 1, rings: Math.round(w.coarse ? L / 0.4 : w.thin ? L / 0.09 : trunk ? L / 0.046 : L / 0.06), segs: w.coarse || w.thin ? 16 : trunk ? 164 : Math.round(24 + R * 84),
       tip: w.tip === 'splintered' ? 'splintered' : w.tip === 'open' ? 'open' : 'taper', cap: trunk || w.id === 'W5', gnarl: w.gnarl ?? (trunk ? 1 : 1.15), wander: w.wander ?? (trunk ? 0.5 : 0.8), flare: trunk || w.coarse || w.id === 'W5' ? 0 : 0.45,
       twist: trunk ? 0.13 : 0.32, knots, others, damp, blend: trunk ? 0.5 : 0.42,
     });

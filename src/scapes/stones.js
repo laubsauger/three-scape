@@ -19,7 +19,7 @@ export default base({
     { id: 'K11', p: [2, 6, 32], s: [6, 4, 5], r: [80, 0, -16], fill: 0.66, tone: 0.55 },
     { id: 'K12', p: [27, 6, 14], s: [6, 4, 5], r: [-40, 0, -16], fill: 0.66, tone: 0.45 },
   ],
-  dip: -64, crisp: 0.9, rubble: 300, litter: 0, leaves: 0.5, floaters: 0, pearls: 60, stoneTint: [0.92, 1.0, 1.1],
+  dip: 62, beds: 0.75, crisp: 0.9, rubble: 300, litter: 0, leaves: 0.5, floaters: 0, pearls: 60, stoneTint: [0.92, 1.0, 1.1],
   epi: { anub: 0, buce: 0, bolb: 0, wood: 0, stone: 0, sprigs: 0 }, noEpi: true,
   chemistry: { absorb: [0.017, 0.006, 0.006], haze: [0.24, 0.35, 0.34] },
   look: kelvinLook(-0.75, 1.12, (U) => { U.godray.value = 0.8; U.mist.value = 0.00006; U.halo.value = 0.6; U.backPool.value.setRGB(0.022, 0.031, 0.035); U.backAt.value.set(5, 4.2, 0); U.backReach.value.set(9, 3, 0); }),

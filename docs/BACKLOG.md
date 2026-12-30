@@ -64,6 +64,7 @@ What the owner asked for, in their order of weight. Tick only after it is on the
 - [ ] Gentle introduction to warmth, brightness, camera height and full screen
 - [ ] Quality levels that say what they do; phones; a friendly page without WebGPU
 - [x] The tank keeps its history between visits, with a reset that asks once
+- [x] A link to one view: tank, camera, light, table, lamps and lens blur (`src/ui/share.js`). It never touches the visitor's own settings
 - [ ] Several tanks to choose from, the last one opens next time
 - [ ] Rings where a hand touches the water
 - [ ] A plain page for each tank: idea, animals, plants, light, and pictures that can be made again

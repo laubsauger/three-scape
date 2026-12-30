@@ -1,22 +1,23 @@
-import { base, kelvinLook, rng, stilt } from './common.js';
+import { base, kelvinLook, rng, stilt, level } from './common.js';
+const bed = { x: [-120, -80, -45, 0, 40, 80, 120], z: [45, 20, 0, -22, -45], y: [[6, 6, 6, 3.5, 3, 5, 6], [11, 11, 10, 5, 4, 8, 10], [18, 17, 14, 7, 5, 12, 16], [27, 25, 20, 12, 9, 17, 23], [34, 32, 27, 18, 15, 23, 29]] }, floor = level(bed);
 export default base({
   name: 'The Standing Wood', water: 8.0, hour: 12, seed: 7,
   views: { near: { p: [10, 34, 200], t: [22, 38, 0], mm: 56, f: 195 } },
-  bed: { x: [-120, -80, -45, 0, 40, 80, 120], z: [45, 20, 0, -22, -45], y: [[6, 6, 6, 3.5, 3, 5, 6], [11, 11, 10, 5, 4, 8, 10], [18, 17, 14, 7, 5, 12, 16], [27, 25, 20, 12, 9, 17, 23], [34, 32, 27, 18, 15, 23, 29]] },
+  bed,
   path: [[6, 45, 22], [17, 28, 19], [30, 12, 15], [31, -4, 11.5], [21, -18, 8.5], [15, -30, 5.5], [19, -43, 3]],
   // Heavy at both edges, open right of the middle, where the light falls in. Old and young, leaning, one dead pole across.
   wood: [
-    ...stilt('T1', -54, 4, 8.2, { bed: 11, on: 33, lean: [0.1, -0.03], n: 11, seed: 1 }),
-    ...stilt('T2', 73, 0, 7.2, { bed: 9, on: 29, lean: [-0.11, 0], n: 10, seed: 2 }),
-    ...stilt('T3', -90, 13, 4.8, { bed: 14, on: 30, lean: [-0.04, 0], n: 8, seed: 3 }),
-    ...stilt('T4', -24, -20, 3.9, { bed: 14, on: 28, lean: [0.13, 0], n: 7, seed: 4 }),
+    ...stilt('T1', -54, 4, 8.2, { bed: 11, on: 33, lean: [0.1, -0.03], n: 11, seed: 1, floor }),
+    ...stilt('T2', 73, 0, 7.2, { bed: 9, on: 29, lean: [-0.11, 0], n: 10, seed: 2, floor }),
+    ...stilt('T3', -90, 13, 4.8, { bed: 14, on: 30, lean: [-0.04, 0], n: 8, seed: 3, floor }),
+    ...stilt('T4', -24, -20, 3.9, { bed: 14, on: 28, lean: [0.13, 0], n: 7, seed: 4, floor }),
     ...stilt('T5', 52, -27, 3.1, { bed: 13, on: 25, lean: [-0.1, 0], n: 6, seed: 5 }),
     ...stilt('T6', 104, -16, 4.6, { bed: 18, on: 34, lean: [0.03, 0], n: 8, seed: 6 }),
     ...stilt('T8', 88, -38, 2.4, { bed: 22, on: 34, lean: [0.02, 0], n: 5, seed: 8 }),
     ...stilt('T9', -72, -34, 3, { bed: 26, on: 40, lean: [0.06, 0], n: 6, seed: 9 }),
     ...stilt('T11', -39, -40, 1.9, { bed: 23, on: 33, lean: [-0.05, 0], n: 5, seed: 11 }),
     ...stilt('T12', -8, -38, 1.7, { bed: 19, on: 29, lean: [0.05, 0], n: 5, seed: 12 }),
-    ...stilt('T13', 94, 22, 3.4, { bed: 11, on: 25, lean: [0.05, 0], n: 7, seed: 13 }),
+    ...stilt('T13', 94, 22, 3.4, { bed: 11, on: 25, lean: [0.05, 0], n: 7, seed: 13, floor }),
     ...stilt('T14', -108, -14, 4.4, { bed: 21, on: 37, lean: [-0.02, 0], n: 7, seed: 14 }),
     { id: 'Y1', pts: [[-50, 58, 3, 4.6], [-41, 76, 8, 4.2], [-34, 100, 11, 3.7], [-27, 165, 13, 3]] }, // the big one forks
     { id: 'Y2', pts: [[66, 64, 0, 3.8], [76, 84, -5, 3.3], [84, 110, -8, 2.9], [88, 165, -9, 2.4]] },
@@ -35,24 +36,25 @@ export default base({
     { x: 10, z: 4, power: 0.6, aim: [6.5, 2, 0], cone: [14, 34], tint: [0.95, 1.02, 1] }] },
   plant(k) {
     const { sow, plant, stems, inner, many, seeds, drift, step, clamp, ground, world, S, placeMatrix, rng, free, box } = k, r = rng(4), pe = ground.pathEdge, soil = (x, z) => step(0.0, 0.4, pe(x, z) + drift(x, z, 2.5) * 0.25);
-    const gap = (x) => step(1.2, 4.6, Math.abs(x - 2.4)), mc = (x, z) => (step(0.9, 0.2, pe(x, z)) * 0.6 + step(1.4, 3.4, z)) * step(-0.02, 0.2, drift(x * 1.5 + 30, z * 1.4, 1.7));
-    plant('hairgrass', [0.32, 0.46, 0.62, 0.8].flatMap((h, i) => [S.makeHairgrass(200 + i, h, 17, 0.09), S.makeHairgrass(210 + i, h, 15, 0.13)]), S.MAT.hairgrass(), sow(box, 0.17, 2, (x, z) => soil(x, z) * 0.7 * step(1, -2.4, z) * (0.12 + 0.88 * gap(x)) * step(-0.25, 0.1, drift(x + 50, z, 1.3))).map((p) => ({ m: placeMatrix([p.x, p.y, p.z], [(r() - 0.5) * 0.3, 1, (r() - 0.5) * 0.3], r() * 6.28, 0.9 + r() * 0.3), v: Math.floor(r() * 8), s: seeds(r, 0.5) })), { shadow: false, mirror: () => false });
+    const isle = (x, z) => step(-0.04, 0.12, drift(x * 0.8 + 70, z * 0.9 + 20, 0.9)); // the green stands in separate clumps; between them lies nothing but leaves
+    const gap = (x) => step(1.2, 4.6, Math.abs(x - 2.4)), mc = (x, z) => isle(x, z) * (step(0.9, 0.2, pe(x, z)) * 0.6 + step(1.4, 3.4, z)) * step(-0.02, 0.2, drift(x * 1.5 + 30, z * 1.4, 1.7));
+    plant('hairgrass', [0.32, 0.46, 0.62, 0.8].flatMap((h, i) => [S.makeHairgrass(200 + i, h, 17, 0.09), S.makeHairgrass(210 + i, h, 15, 0.13)]), S.MAT.hairgrass(), sow(box, 0.17, 2, (x, z) => isle(x, z) * soil(x, z) * 0.7 * step(1, -2.4, z) * (0.12 + 0.88 * gap(x)) * step(-0.25, 0.1, drift(x + 50, z, 1.3))).map((p) => ({ m: placeMatrix([p.x, p.y, p.z], [(r() - 0.5) * 0.3, 1, (r() - 0.5) * 0.3], r() * 6.28, 0.9 + r() * 0.3), v: Math.floor(r() * 8), s: seeds(r, 0.5) })), { shadow: false, mirror: () => false });
 // Cryptocoryne minima in front, hand high at most; Barclaya motleyi with its round leaves at the feet of the trunks.
     const low = many(4, (i) => S.makeCrypt(430 + i, { n: 7, L: 0.24, W: 0.095, lift: 0.6, ny: 8 })), round = many(3, (i) => S.makeCrypt(440 + i, { n: 8 + i, L: 0.5, W: 0.34, lift: 0.62, ny: 14, shape: k.SHAPE.lance(0.4, 0.5) }));
     const at = (p, k) => ({ foot: [p.x, p.y, p.z], m: placeMatrix([p.x, p.y, p.z], [(r() - 0.5) * 0.3, 1, 0.1], r() * 6.28, k), s: seeds(r) });
     const mat = sow(box, 0.2, 1, (x, z) => soil(x, z) * clamp(mc(x, z))).map((p) => ({ ...at(p, 0.75 + r() * 0.5), v: Math.floor(r() * 4), dark: drift(p.x * 1.2 + 9, p.z, 1.6) + (r() - 0.5) * 0.3 > 0.16 })); // green and deep purple side by side, as in the swamp
     plant('cryptLow', low, S.MAT.cryptGreen(), mat.filter((q) => !q.dark), { shadow: false, mirror: () => false }); plant('cryptLowDark', low, S.MAT.cryptDark(), mat.filter((q) => q.dark), { shadow: false, mirror: () => false });
-    plant('barclaya', round, S.MAT.cryptDark([0.4, 0.5]), sow(box, 0.62, 21, (x, z) => step(0.3, 0.9, pe(x, z)) * step(0.0, 0.2, drift(x + 12, z, 1.7)) * (z < 3 ? 0.8 : 0.3)).filter((p) => free(p.x, p.y + 0.25, p.z, 0.2)).map((p) => ({ ...at(p, 0.8 + r() * 0.5), v: Math.floor(r() * 3) })), {});
+    plant('barclaya', round, S.MAT.cryptDark([0.4, 0.5]), sow(box, 0.62, 21, (x, z) => isle(x, z) * step(0.3, 0.9, pe(x, z)) * step(0.0, 0.2, drift(x + 12, z, 1.7)) * (z < 3 ? 0.8 : 0.3)).filter((p) => free(p.x, p.y + 0.25, p.z, 0.2)).map((p) => ({ ...at(p, 0.8 + r() * 0.5), v: Math.floor(r() * 3) })), {});
     const items = [], big = many(4, (i) => S.makeCrypt(400 + i, { n: 12 + i, L: 0.95, W: 0.21 })), small = many(3, (i) => S.makeCrypt(410 + i, { n: 11, L: 0.55, W: 0.13, lift: 0.75, ny: 12 }));
-    for (const p of sow(box, 0.34, 13, (x, z) => step(0.2, 0.7, pe(x, z)) * step(0.06, 0.24, drift(x - 7, z, 1.5)) * (z < 3.4 ? 0.85 : 0.2) * (0.25 + 0.75 * gap(x)) * step(1.0, 2.0, Math.hypot(x + 5.4, (z - 0.4) * 0.8)) * step(0.9, 1.6, Math.hypot(x - 7.3, z)))) { if (!free(p.x, p.y + 0.25, p.z, 0.16)) continue; const s = 0.75 + r() * 0.5, tiny = r() < step(1.4, 3.2, p.z); items.push({ foot: [p.x, p.y, p.z], g: drift(p.x * 1.3 + 60, p.z) > -0.12, m: placeMatrix([p.x, p.y, p.z], [(r() - 0.5) * 0.25, 1, 0.12], r() * 6.28, s), v: tiny ? 4 + Math.floor(r() * 3) : Math.floor(r() * 4), s: seeds(r) }); world.occ.splat(p.x, p.y + 0.3 * s, p.z, 0.4 * s, 0.15, [0.08, 0.14, 0.03]); }
+    for (const p of sow(box, 0.34, 13, (x, z) => isle(x, z) * step(0.2, 0.7, pe(x, z)) * step(0.02, 0.2, drift(x - 7, z, 1.5)) * (z < 3.4 ? 0.85 : 0.2) * (0.25 + 0.75 * gap(x)) * step(1.0, 2.0, Math.hypot(x + 5.4, (z - 0.4) * 0.8)) * step(0.9, 1.6, Math.hypot(x - 7.3, z)))) { if (!free(p.x, p.y + 0.25, p.z, 0.16)) continue; const s = 0.75 + r() * 0.5, tiny = r() < step(1.4, 3.2, p.z); items.push({ foot: [p.x, p.y, p.z], g: drift(p.x * 1.3 + 60, p.z) > -0.12, m: placeMatrix([p.x, p.y, p.z], [(r() - 0.5) * 0.25, 1, 0.12], r() * 6.28, s), v: tiny ? 4 + Math.floor(r() * 3) : Math.floor(r() * 4), s: seeds(r) }); world.occ.splat(p.x, p.y + 0.3 * s, p.z, 0.4 * s, 0.15, [0.08, 0.14, 0.03]); }
     plant('cryptGreen', [...big, ...small], S.MAT.cryptGreen(), items.filter((q) => q.g), {}); plant('cryptBrown', [...big, ...small], S.MAT.cryptBrown(), items.filter((q) => !q.g), {});
-    stems('mist', S.makeMist, [0.5, 0.9, 1.4, 1.9], S.MAT.mist(), sow([-4, 12, -4.5, -3.3], 0.2, 11, (x, z) => step(0.1, 0.6, pe(x, z)) * step(0.05, 0.25, drift(x + 5, z, 1)) * gap(x)), (x, z) => ground.bed(x, z) + 1.4, 0.6, { rough: 0.5, mound: 0.8, occ: 0.05, col: [0.16, 0.24, 0.12] });
+    stems('mist', S.makeMist, [0.5, 0.9, 1.4, 1.9], S.MAT.mist(), sow([-4, 12, -4.5, -3.3], 0.2, 11, (x, z) => isle(x, z) * step(0.1, 0.6, pe(x, z)) * step(0.05, 0.25, drift(x + 5, z, 1)) * gap(x)), (x, z) => ground.bed(x, z) + 1.4, 0.6, { rough: 0.5, mound: 0.8, occ: 0.05, col: [0.16, 0.24, 0.12] });
   },
   async dry(world) {
     const P = await import('./parts.js'), E = await import('../plants/em_plants.js'), { plantMaterial } = await import('../plants/em_mat.js'), r = P.rng(33), g = world.ground, pe = g.pathEdge;
     // Near black where they have lain long, a few big brown ones in front, single yellow ones that fell today
     const vs = ['ovate', 'lance', 'ovate', 'broad', 'lance', 'ovate'].map((s) => P.deadLeaf(s, r)), old = P.litterMaterial([0x15110d, 0x2a2019, 0x43331f, 0x5e4126]), big = P.litterMaterial([0x4a321d, 0x6a4826, 0x7a5630, 0x8a6a3a], 'fallen big'), fresh = P.litterMaterial([0x9a7a24, 0xa88a2c, 0x8a8a34, 0xa05a24], 'fallen fresh');
-    P.fall(world, { count: 1500, variants: vs, material: old, seed: 8, tilt: 0.45, size: (r) => 0.3 + 0.65 * r() ** 1.6, density: (x, z) => { const d = world.solid(x, g.bed(x, z) + 0.2, z), heap = P.ss(1.2, 0.1, d); return P.cl(P.ss(-0.1, 0.5, pe(x, z)) * 0.65 + 0.7 * heap + 0.4 * P.ss(0.56, 0.7, P.noise3(x * 0.6, z * 0.8, 4)) + 0.02); } });
+    P.fall(world, { count: 1800, variants: vs, material: old, seed: 8, tilt: 0.45, size: (r) => 0.3 + 0.65 * r() ** 1.6, density: (x, z) => { const d = world.solid(x, g.bed(x, z) + 0.2, z), heap = P.ss(1.2, 0.1, d); return P.cl(P.ss(-0.1, 0.5, pe(x, z)) * 0.65 + 0.7 * heap * P.ss(-0.5, 0.3, pe(x, z)) + 0.4 * P.ss(0.56, 0.7, P.noise3(x * 0.6, z * 0.8, 4)) + 0.02); } });
     P.fall(world, { count: 34, variants: vs, material: big, seed: 18, tilt: 0.5, size: (r) => 0.9 + 0.6 * r(), density: (x, z) => P.ss(0.5, 3.8, z) });
     P.fall(world, { count: 22, variants: vs, material: fresh, seed: 28, tilt: 0.3, size: (r) => 0.35 + 0.35 * r(), density: () => 1 });
     // Bird's nest ferns on the trunks above the water, as in every wet forest there

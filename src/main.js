@@ -14,7 +14,7 @@ import { createRig } from './ui/camera.js';
 import { createOpening } from './ui/opening.js';
 import { createUI } from './ui/ui.js';
 import { createSound } from './ui/sound.js';
-import { store, recall } from './ui/look.js';
+import { store, recall, shared } from './ui/look.js';
 import { honourBlendModes } from './core/material.js';
 import { createTanks } from './ui/tanks.js';
 import { SCAPE as layout } from './scapes/index.js';
@@ -68,7 +68,7 @@ const scene = new Scene();
 const camera = new PerspectiveCamera(27, 1, 0.12, 260);
 const lights = createLights(renderer, tier);
 scene.add(lights.group);
-setWater(layout.chemistry); layout.look?.(U, lights); lights.setHour(Number(q.get('hour') ?? layout.hour ?? 13));
+setWater(layout.chemistry); layout.look?.(U, lights); lights.setHour(shared.hour ?? layout.hour ?? 13);
 const env = (dir, rough) => pmremTexture(lights.env, dir, rough);
 scene.environment = lights.env; scene.environmentNode = pmremTexture(lights.env).mul(skyDown(positionWorld)); // mirrored light has come down through the water as well
 scene.environmentIntensity = 0.35;
@@ -109,7 +109,7 @@ function resize() {
   renderer.setSize(innerWidth, innerHeight, false); frame.ui.scale = share() * scale;
   camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix(); frame.reset();
 }
-addEventListener('resize', resize); resize(); setView(q.get('view') || (shotMode ? 'hero' : 'home'));
+addEventListener('resize', resize); resize(); setView(q.get('view') || (shotMode ? 'hero' : 'home')); if (shared.cam?.p) { rig.place(shared.cam); rig.update(0); }
 
 // A sharp picture at 30 frames is calmer than a blurred one at 60: resolution is given up late, never far, and comes back soon
 // after a busy spell. Smaller tiers run on weaker machines and may go lower.
@@ -136,7 +136,7 @@ renderer.setAnimationLoop((now) => {
   // The first frames ask for every pipeline. Then wait for them, and only then show the tank.
   if (still === 0 && n >= 8) { if (!asked) { asked = pipelines.waiting || 1; stage('shaders'); }
     if (pipelines.waiting) { const x = 1 - pipelines.waiting / asked; if (x > told + 0.08) { told = x; stage('shaders', x); } return; }
-    opening.progress(1, 0.3); if (!shotMode && !q.has('still')) rig.setMode('drift'); still = n; frame.reset(); }
+    opening.progress(1, 0.3); if (shared.cam === 'window') rig.setMode('window'); else if (!shotMode && !q.has('still') && !shared.cam) rig.setMode('drift'); still = n; frame.reset(); }
   U.time.value += dt; U.dt.value = dt;
   if (!manual) { ui.update(dt, now); rig.update(dt); } else rig.settle(dt);
   water.update(dt * (layout.pace ?? 1)); // a heavy liquid on a small world takes its time
