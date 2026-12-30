@@ -155,7 +155,7 @@ export function buildLife(world) {
   const blow = (b) => { const g = gas.find((q) => !q.live); if (!g) return; Object.assign(g, { live: true, x: b.x, y: b.y + b.size * 0.9, z: b.z, R: 0.13, age: 0, a: 0, end: 0, asked: false, seed: rand() }); };
 
   // ---------------------------------------------------------------- moorings
-  const MOOR = [[-9.9, 8.2, 1.2, 0.3], [7.6, 9.0, -2.0, 0.56], [5.4, 7.6, 2.4, 0.25], [-10.8, 9.1, -2.8, 0.2]], moBase = rig.alloc(MOOR.length), moorings = MOOR.map(([x, y, z, s], i) => add('mooring', 'Mooring', `Mooring ${i + 1}`, s, moBase, i, { x, y, z, y0: y, len: s * 3, fill: 0.95, yaw: rand() * 3, vx: 0, vy: 0, vz: 0, end: [x, WATER_Y - 0.35, z], mid: [x, (y + WATER_Y) / 2, z], gulp: 2, nx: rand() * 60, tilt: 0, thirst: null }));
+  const MOOR = [[-8.9, 8.3, 2.6, 0.3], [7.6, 9.0, -2.0, 0.56], [5.4, 7.6, 2.4, 0.25], [-10.8, 9.1, -2.8, 0.2]], moBase = rig.alloc(MOOR.length), moorings = MOOR.map(([x, y, z, s], i) => add('mooring', 'Mooring', `Mooring ${i + 1}`, s, moBase, i, { x, y, z, y0: y, len: s * 3, fill: 0.95, yaw: rand() * 3, vx: 0, vy: 0, vz: 0, end: [x, WATER_Y - 0.35, z], mid: [x, (y + WATER_Y) / 2, z], gulp: 2, nx: rand() * 60, tilt: 0, thirst: null }));
   const drink = (g) => { const m = moorings.filter((q) => !q.thirst && hyp(q.x - g.x, q.z - g.z) < 5).sort((a, b) => hyp(a.x - g.x, a.z - g.z) - hyp(b.x - g.x, b.z - g.z))[0]; if (m) m.thirst = { x: g.x, z: g.z, to: M.t + 16 }; };
   function moveMoorings(dt) {
     for (const m of moorings) {
@@ -261,7 +261,7 @@ export function buildLife(world) {
 
   // ---------------------------------------------------------------- draw
   const air = { roughness: 0 }; void air;
-  rig.draw({ name: 'threaders', geometry: B.threaderGeo(), base: thBase, count: TRAINS * PER, pose: B.threaderPose, surface: B.threaderSurface(rig, thBase), order: 2 });
+  rig.draw({ name: 'threaders', geometry: B.threaderGeo(), base: thBase, count: TRAINS * PER, pose: B.threaderPose, surface: B.threaderSurface(rig, thBase), order: 2, organs: true });
   rig.draw({ name: 'gate', geometry: B.gateGeo(), base: gate.slot, count: 1, pose: B.gatePose, surface: B.gateSurface(rig, gate.slot), order: 3 });
   rig.draw({ name: 'stilts', geometry: B.stiltGeo(), base: stBase, count: STI.length, pose: B.stiltPose, surface: B.stiltSurface(rig, stBase) });
   rig.draw({ name: 'pennies', geometry: B.pennyGeo(), base: peBase, count: PEN, pose: B.pennyPose, surface: B.pennySurface(rig, peBase) });
