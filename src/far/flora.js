@@ -1,7 +1,7 @@
 // The plants of the far sea. None of them has a tip: each leaves the ground and comes back to it, or hangs from one place to another.
 // hoops: the meadow. harps: arches within arches from one pair of holdfasts. coins: films stretched in a rim, on looping stems and hanging lines.
 import { DoubleSide, BlendMode, CustomBlending, ZeroFactor, OneFactor } from 'three/webgpu';
-import { max, Fn, vec2, vec3, vec4, float, attribute, positionLocal, positionWorld, normalWorldGeometry, cameraPosition, uv, varying, mix, smoothstep, color, sin, cos, normalize, dot, fract, abs, mrt, property } from 'three/tsl';
+import { max, Fn, vec2, vec3, vec4, float, attribute, positionLocal, positionWorld, normalWorldGeometry, cameraPosition, uv, varying, mix, smoothstep, color, sin, cos, normalize, dot, fract, abs, mrt, property, select } from 'three/tsl';
 import { tankMaterial, rng, noise3, cl, ss, lerp, merge, Matrix4, Vector3, Quaternion } from '../scapes/parts.js';
 import { BufferGeometry, BufferAttribute } from 'three/webgpu';
 import { currentAt } from '../core/medium.js';
@@ -54,7 +54,7 @@ const V = (x, y, z) => new Vector3(x, y, z);
 /** One hoop that stands with its feet d apart around (x, z), h high, its plane turned by yaw and leaning by lean. */
 function hoop(K, r, x, z, yaw, d, h, lean, w, seg, sides = 2, tone = r(), thick = 0.4, belly = 0.75) {
   const c = Math.cos(yaw), s = Math.sin(yaw), sk = (r() - 0.5) * 0.5, tw = (r() - 0.5) * 1.6, wob = (r() - 0.5) * 0.25, pts = [];
-  for (let i = 0; i <= seg; i++) { const t = i / seg, a = Math.PI * t, q = Math.sin(a), u = -Math.cos(a) * d * (0.5 + 0.22 * q) + sk * d * q, y = h * q ** belly - (t === 0 || t === 1 ? 0.3 : 0), o = lean * y + wob * h * Math.sin(a * 2) * q, k = w * (1 - 0.5 * q ** 2) * (0.9 + 0.2 * Math.sin(t * 9 + tone * 9)); pts.push([x + c * u - s * o, y * (1 - 0.35 * lean * lean), z + s * u + c * o, k, k * thick, q ** 1.35 * h]); }
+  for (let i = 0; i <= seg; i++) { const t = i / seg, a = Math.PI * t, q = Math.sin(a), u = -Math.cos(a) * d * (0.5 + 0.22 * q) + sk * d * q, y = h * q ** belly - (t === 0 || t === 1 ? 0.3 : 0), o = lean * y + wob * h * Math.sin(a * 2) * q, k = w * (0.5 + 0.5 * Math.min(1, q / 0.35)) * (1 - 0.5 * q ** 2) * (0.9 + 0.2 * Math.sin(t * 9 + tone * 9)); pts.push([x + c * u - s * o, y * (1 - 0.35 * lean * lean), z + s * u + c * o, k, k * thick, q ** 1.35 * h]); }
   const F = V(0, 0, 0); K.strand(pts, sides, tone, (t) => { const a = tw * (t - 0.5) * 2 + 0.35; return F.set(-s * Math.cos(a) + c * Math.sin(a) * Math.cos(Math.PI * t), Math.sin(a) * Math.sin(Math.PI * t), c * Math.cos(a) + s * Math.sin(a) * Math.cos(Math.PI * t)); }); return pts;
 }
 function tuft(seed, n, { spread = 0.34, h = [0.32, 0.72], w = 0.017, seg = 9 } = {}) {
@@ -87,7 +87,7 @@ function looper(K, r, A, B, H, n, size, { hang = false, w = 0.045, coins = [0.2,
 
 /** All of them share one skin. pal: { dark, lit, glow, warm }. film: draw only the coins' films (clear) or only the rest. */
 let renderer = null;
-const sheen = (v, fine, T, isFilm, vein, seam, graze) => { const lit = brushedAt().mul(dark().mul(0.8).add(0.12)).add(shiverAt().mul(0.8)).toVar(), young = smoothstep(0.08, 0.7, v.x), tint = mix(vec3(0.03, 0.62, 0.42), vec3(0.36, 0.52, 0.1), v.z.mul(0.8).add(fine.mul(0.25)).clamp(0, 1)); return tint.mul(lit).mul(isFilm.select(vein.mul(0.9).add(0.12), young.mul(T.w.mul(1.3).add(0.15)).mul(seam.mul(0.8).add(0.6)).add(graze.pow(3).mul(0.7)))).mul(2.1); };
+const sheen = (v, fine, T, isFilm, vein, seam, graze) => { const lit = brushedAt().mul(dark().mul(0.8).add(0.12)).add(shiverAt().mul(0.8)).toVar(), young = smoothstep(0.08, 0.7, v.x), tint = mix(vec3(0.03, 0.62, 0.42), vec3(0.36, 0.52, 0.1), v.z.mul(0.8).add(fine.mul(0.25)).clamp(0, 1)); return tint.mul(lit).mul(isFilm.select(vein.mul(0.9).add(0.12), young.mul(smoothstep(0.35, 0.8, T.w).mul(1.2).add(0.04)).mul(seam.mul(0.8).add(0.6)).add(graze.pow(3).mul(0.25)))).mul(0.95); };
 function skin(name, { stand = 0, dark, lit, glow, glow2, rough = 0.42, film = null, dry = false, soft = 0.24, veins = 11, clear = 0.3, felt = false, wake = 0.4, night = [0x0c9fb0, 0x1fd08a], bright = 1, foot = 0.25 }) {
   const G = attribute('aG', 'vec4'), s = stand ? attribute('iSeed', 'vec4') : vec4(0.37, 0.61, 0.53, 1), v = varying(G), sv = varying(s), uvv = varying(uv());
   const off = Fn(([p, t, last]) => { // where it leans in the current; the crown answers later than the foot. The beat must be the same all along a strand: where it differs, the parts drift out of step for as long as the tank runs, and the strand folds up
@@ -98,7 +98,7 @@ function skin(name, { stand = 0, dark, lit, glow, glow2, rough = 0.42, film = nu
   const touched = () => varying(smoothstep(0.03, 0.22, touchAt(farRest).length()).mul(U.moon)); // at night whatever is touched lights up from within for as long as it swings
   // Both leans are asked for at the place where the plant stands. Asked for where it has already leant to, the movement comes out wrong and the picture smears.
   const moved = Fn(() => { farRest.assign(positionLocal); farMoved.assign(off(farRest, U.time, false)); return farRest.add(farMoved); })(), slip = Fn(() => off(farRest, U.time.sub(U.dt), true).sub(farMoved))();
-  const N = normalize(normalWorldGeometry), isFilm = v.w.greaterThan(0.5).and(v.w.lessThan(1.5)), nz = noiseIf(true, positionWorld.mul(3.1).add(sv.x.mul(9))), T = tissue(renderer).a.sample(felt ? positionWorld.xz.mul(vec2(0.55, 0.8)).add(positionWorld.yy.mul(0.7)) : isFilm.select(uvv.mul(vec2(2, 5)), vec2(uvv.x.mul(9).add(v.z.mul(7)).add(sv.x), uvv.y.add(sv.y)))).toVar(), fine = T.w.sub(0.45).mul(1.6).toVar();
+  const N = normalize(normalWorldGeometry), isFilm = v.w.greaterThan(0.5).and(v.w.lessThan(1.5)), nz = noiseIf(true, positionWorld.mul(3.1).add(sv.x.mul(9))), T = tissue(renderer).a.sample(felt ? select(abs(N.y).greaterThan(0.62), positionWorld.xz, vec2(positionWorld.x.add(positionWorld.z), positionWorld.y)).mul(1.35) : isFilm.select(uvv.mul(vec2(2, 5)), vec2(uvv.x.mul(9).add(v.z.mul(7)).add(sv.x), uvv.y.add(sv.y)))).toVar(), fine = T.w.sub(0.45).mul(1.6).toVar();
   const tone = v.z.mul(0.7).add(sv.y.mul(0.5)).toVar();
   const ray = uvv.y.mul(veins).add(nz.mul(0.35)).add(sin(uvv.x.mul(5).add(sv.x.mul(9))).mul(0.3)).toVar(), vein = max(thread(ray, 0.07), max(thread(ray.add(mix(0, 0.3, smoothstep(0.35, 0.7, uvv.x))), 0.04).mul(smoothstep(0.32, 0.42, uvv.x)), thread(uvv.x.mul(9).add(sin(ray.mul(TAU)).mul(0.3)).add(nz), 0.05).mul(0.5))).mul(smoothstep(0.02, 0.2, uvv.x)).max(smoothstep(0.93, 0.97, uvv.x).mul(0.8)).toVar();
   // A stalk is built in joints: a dark seam, and a pale lip where the next one grew out of it. The young tissue at the crown is still soft and lets the light in.
@@ -113,8 +113,8 @@ function skin(name, { stand = 0, dark, lit, glow, glow2, rough = 0.42, film = nu
   const root = felt || !stand || !soft ? float(1) : smoothstep(0, foot, v.x).mul(0.72).add(0.28); // little light finds its way down to where it stands
   const eye = normalize(cameraPosition.sub(positionWorld)), graze = float(1).sub(abs(dot(eye, N))).toVar();
   // Touched, the strand lights up from inside, cell by cell, strongest where it is young; and a shiver of light can run through the whole meadow.
-  const m = tankMaterial({ name, color: base.mul(nz.mul(0.3).add(1)).mul(root).max(0.002), roughness: isFilm.select(float(0.3).add(fine.mul(0.06)), float(rough)), specular: float(0.5), normal: felt ? N : bumpNormal(T.w.mul(felt ? 0 : 0.007).sub(seam.mul(0.005)).sub(fibre.mul(0.002))),
-    ao: root, emissive: living.add(felt || dry || !stand ? vec3(0) : sheen(v, fine, T, isFilm, vein, seam, graze)).add(touched().mul(isFilm.select(g.mul(0.7), mix(g, vec3(0.5, 0.3, 0.1), 0.5).mul(v.x.mul(0.8).min(1))))).add(U.moon.mul(isFilm.select(g.mul(0.07), g.mul(v.x.mul(0.05).min(0.05)).mul(smoothstep(0.55, 0.9, sv.x))))), translucency: isFilm.select(g.mul(vein.mul(-0.8).add(1.0).max(0.15)).mul(mix(1.15, 0.7, smoothstep(0.1, 0.8, uvv.x))), g.mul(v.x.mul(0.55).add(0.25).min(0.8)).mul(seam.mul(-0.5).add(1)).mul(T.x.mul(0.7).add(0.65))), position: moved, prevWorld: positionWorld.add(slip),
+  const m = tankMaterial({ name, color: base.mul(nz.mul(0.3).add(1)).mul(root).max(0.002), roughness: isFilm.select(float(0.3).add(fine.mul(0.06)), float(rough)), specular: float(0.5), normal: bumpNormal(T.w.mul(felt ? 0.02 : 0.007).sub(seam.mul(0.005)).sub(fibre.mul(0.002))),
+    ao: root, emissive: living.add(felt || dry || !stand ? vec3(0) : sheen(v, fine, T, isFilm, vein, seam, graze)).add(touched().mul(isFilm.select(lum.mul(vein).mul(0.5), lum.mul(crown).mul(0.55)))).add(U.moon.mul(isFilm.select(g.mul(0.07), g.mul(v.x.mul(0.05).min(0.05)).mul(smoothstep(0.55, 0.9, sv.x))))), translucency: isFilm.select(g.mul(vein.mul(-0.8).add(1.0).max(0.15)).mul(mix(1.15, 0.7, smoothstep(0.1, 0.8, uvv.x))), g.mul(v.x.mul(0.55).add(0.25).min(0.8)).mul(seam.mul(-0.5).add(1)).mul(T.x.mul(0.7).add(0.65))), position: moved, prevWorld: positionWorld.add(slip),
     ...(film === 'clear' && { iridescence: float(0.45), iridescenceThickness: float(300).add(nz.mul(70)).add(uvv.x.mul(90)) }),
     mask: film === 'clear' ? isFilm.and(nz.add(fine.mul(0.3)).lessThan(uvv.x.mul(0.35).add(tone.oneMinus().mul(0.5)).add(0.28))) : film === 'rest' ? isFilm.not() : undefined });
   m.side = DoubleSide;
