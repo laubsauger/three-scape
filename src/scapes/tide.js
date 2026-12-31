@@ -41,7 +41,7 @@ export default base({
   },
   async dry(world) {
     const P = await import('./parts.js'), E = await import('../plants/em_plants.js'), { plantMaterial } = await import('../plants/em_mat.js'), { placeMatrix } = await import('../plants/leaf.js'), r = rng(77), g = world.ground, { Matrix4: M4, Vector3: V, Quaternion: Q, hex } = P, UP = new V(0, 1, 0);
-    const mat = plantMaterial({ name: 'mangrove', move: { lean: 0.06, bob: 0.08, give: 8, most: 0.7 }, dark: 0x1c3a1a, mid: 0x305624, light: 0x466e2c, young: 0x6c843a, old: 0x96762c, back: 0x5c7638, stem: 0x7a4a30, trans: 0.7, rough: 0.6, gloss: 0.3, gain: 0.5, vein: 'pinnate', veinN: 9, veinTint: 0x6f8a48, veinAmt: 0.16 });
+    const mat = plantMaterial({ name: 'mangrove', move: { lean: 0.06, bob: 0.08, give: 80, most: 0.9 }, dark: 0x1c3a1a, mid: 0x305624, light: 0x466e2c, young: 0x6c843a, old: 0x96762c, back: 0x5c7638, stem: 0x7a4a30, trans: 0.7, rough: 0.6, gloss: 0.3, gain: 0.5, vein: 'pinnate', veinN: 9, veinTint: 0x6f8a48, veinAmt: 0.16 });
     const vs = [0, 1, 2, 3].map(() => E.rosette(r, { leaves: 8, petiole: 0.07, len: 0.36, w: 0.085, prof: 'ovate', ruf: 0.02, fold: 0.2, rise: 1.0, droop: 0.8, creep: 0.1, stem: 0.008 })), items = [[], [], [], []], pods = [];
     for (const [X, Y, Z, R0, k] of crowns) { const cx = X / 10, cy = Y / 10, cz = Z / 10, R = R0 / 10, sc = 0.55 + 0.45 * k, n = Math.round(46 * (R / sc) ** 1.6 / 1.6);
       for (let i = 0; i < n; i++) { const a = r() * 6.28, b = Math.acos(1 - 1.7 * r()), q = R * (0.35 + 0.65 * Math.sqrt(r())), d = [Math.sin(b) * Math.cos(a), Math.cos(b) * 0.85, Math.sin(b) * Math.sin(a) * 0.8], p = [cx + d[0] * q, cy + d[1] * q - 0.25 * q * q, cz + d[2] * q]; if (p[1] < 5.55 + 0.06 * r() || P.noise3(p[0] * 0.9, p[1] * 1.5, p[2] * 0.9 + 7) < 0.4 /* sky between the boughs */ || (Math.abs(p[0] - 2.1) < 1.3 && p[1] < 9.6 && r() < 0.85) /* light between the two trees */ || Math.abs(p[2]) > 4.25 || Math.abs(p[0]) > 11.7) continue; items[(r() * 4) | 0].push(placeMatrix(p, [d[0] * 0.8, 0.8 + d[1], d[2] * 0.8 + 0.1], r() * 6.28, sc * (0.75 + r() * 0.5))); if (i % 4 === 0) world.occ.splat(...p, 0.35, 0.16, [0.09, 0.16, 0.03]); }
@@ -83,7 +83,7 @@ export default base({
   bands: { cardinal: [1.2, 3.8] },
   fish(F, MOTION, BODY, NAMES) {
     const st = (t) => t.trim().split(/\s+/).map(Number);
-    F.rummynose.count = F.cory.count = F.oto.count = F.ram.count = 0; BODY.hatchet = [0.3, 0.16];
+    F.rummynose.count = F.cory.count = F.oto.count = F.ram.count = 0; BODY.hatchet = [0.42, 0.16];
     Object.assign(F.hatchet, { // Toxotes jaculatrix: flat back, eyes and mouth close under the surface
       label: 'Banded archerfish', count: 5, len: 0.9, rings: 104, seg: 60, cols: 4, coarse: 0.5, keel: false,
       U: st('.010 .045 .075 .100 .125 .150 .165 .150 .115 .070 .060'), D: st('.012 .060 .110 .150 .185 .200 .200 .170 .115 .065 .055'), W: st('.010 .035 .055 .070 .078 .078 .070 .056 .038 .022 .012'), eye: [0.13, 0.028, 0.085],
