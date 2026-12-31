@@ -106,6 +106,7 @@ function materials(renderer, dug, groundSkin) {
     const sorted = cloud.sample(xz.mul(0.37).add(0.7)).toVar(), sort = sorted.x.add(sorted.z.sub(0.5).mul(0.16)).add(cloud.sample(xz.mul(1.9)).z.sub(0.5).mul(0.08)).add(smoothstep(-0.6, -0.1, g.x).mul(0.06)).toVar();
     const sand = tile(sandT, select(sort.lessThan(0.46), 0.6, select(sort.greaterThan(0.585), 1.5, 1)).mul(SAND).toVar()), blur = blurred(px).toVar();
     const wob = cloud.sample(xz.mul(0.31)).y.sub(0.5).mul(0.5).add(cloud.sample(xz.mul(0.9)).z.sub(0.5).mul(0.22)), e = g.x.add(wob).toVar();
+    const fine = length(dx).mul(length(dy)).sqrt().toVar(); // a pixel's width on the ground, however slanted the view
     // The sand lies in layers. Between two levels single grains of the upper layer are still there or gone already, each by its own number:
     // dug ground is carried off grain by grain, a heap grows the same way, and no patch ever sinks as a sheet. Level ground is layer 0, just as it was baked.
     const own = dug(P.xz).toVar(), level = own.x.mul(g.z.oneMinus()).div(LAYER).toVar(), lower = floor(level).toVar(), part = level.sub(lower).toVar(), mostly = step(0.5, part).toVar();
@@ -132,7 +133,7 @@ function materials(renderer, dug, groundSkin) {
     const laid = xz.add(rise.mul(own.x).mul(steepness.add(1).sqrt().sub(1).div(steepness.max(1e-4))).mul(step(1e-4, steepness))).toVar();
     // Where the ground bends, how far a ray runs changes from pixel to pixel, and run too far it smears the grains: the sharper the bend, the less it may slant.
     const bend = abs(east.add(west).add(south).add(north).sub(own.x.mul(4))).mul(bed).div(tx * tx), slant = max(select(open, 0.26, 0.34), bend.mul(select(open, 0.03, 0.1)).sqrt().min(1)).toVar();
-    const hit = march(laid, vec3(toEye.x, toEye.z, drop), select(open, DEPTH * 0.2, DEPTH), 12, fade.mul(smoothstep(0.34, 0.12, abs(e)).mul(-0.45).add(1)), heightAt, slant).toVar();
+    const hit = march(laid, vec3(toEye.x, toEye.z, drop), select(open, DEPTH * 0.2, DEPTH), select(e.greaterThan(-0.3).and(fine.lessThan(0.0035)), 22, 12) /* close up, a pellet is as wide as many pixels: a ray that skips over it would cut it into scales */, fade.mul(smoothstep(0.34, 0.12, abs(e)).mul(-0.45).add(1)), heightAt, slant).toVar();
     // Away from the border only one of the two tiles is read.
     const p = laid.add(hit.xy).toVar(), both = Fn(() => {
       const q = p.toVar(), o = [vec4(0.5), vec4(0.5), vec4(0.5), vec4(0.5)].map((v) => v.toVar());
@@ -153,7 +154,10 @@ function materials(renderer, dug, groundSkin) {
     const fresh = smoothstep(0.3, 0.95, stirred.mul(1.15).add(nm.w.sub(0.5).mul(0.45)).add(mid.z.sub(0.5).mul(0.5)).add(0.02)).mul(smoothstep(0, 0.12, stirred)).toVar();
     let cs = tone(s).mul(mix(0.6, 0.38, under)).mul(big.x.sub(0.5).mul(1.1).add(1)).mul(land.mul(-0.4).add(1)).mul(cavity(sm, 0.25));
     // Crumbled leaf and root matter fills the gaps between the pellets, most of it on land and in corners.
-    cs = mix(cs, mix(color(0x231a12), color(0x4c3b28).mul(land.mul(-0.35).add(1)), mid.z).mul(SILT), smoothstep(0.45, 0.7, mid.y.add(s.w.sub(0.5).mul(-0.35))).mul(mix(0.35, 0.75, land)));
+    cs = mix(cs, mix(color(0x231a12), color(0x4c3b28).mul(land.mul(-0.35).add(1)), mid.z).mul(SILT).mul(cavity(sm, 0.35)), smoothstep(0.45, 0.7, mid.y.add(s.w.sub(0.5).mul(-0.35))).mul(mix(0.35, 0.75, land)));
+    // Close up every pellet stands by itself: dark down in the gaps, its flank turned further away than its crown. From afar this would only sparkle.
+    const near = smoothstep(0.0045, 0.002, fine).toVar(), deep = smoothstep(0.12, 0.62, s.w).oneMinus().mul(near).toVar();
+    cs = cs.mul(deep.mul(-0.72).add(1));
     const settle = smoothstep(0.5, 0.0, g.y).mul(0.5).add(smoothstep(0.47, 0.72, big.y).mul(0.55)).add(smoothstep(-0.45, 0.0, e).mul(0.45)).clamp(0, 1).toVar();
     // Mulm: brown flock between the stones, in the lee of rocks, in ripple troughs and along the soil line.
     const flock = smoothstep(0.42, 0.7, mid.z.mul(0.5).add(big.z.mul(0.2)).add(settle.mul(0.42)).add(g.w.mul(-0.1)).add(n.w.sub(0.55).mul(-0.5))).mul(settle.mul(0.75).add(0.12)).toVar();
@@ -162,9 +166,9 @@ function materials(renderer, dug, groundSkin) {
     const coarse = mix(1, dot(tone(nc), vec3(0.3, 0.6, 0.1)).div(0.37).mul(nn2.z.mul(0.5).add(0.6)).clamp(0.45, 1.5), drift.mul(0.5)).mul(mix(1, big.z.sub(0.5).mul(0.9).add(mid.y.sub(0.5).mul(0.7)).add(1), blur)).toVar();
     const tint = mix(vec3(0.86, 0.8, 0.72), vec3(1.08, 1.07, 1.05), smoothstep(0.3, 0.7, mid.x.mul(0.6).add(big.y.mul(0.4))));
     const cn = mix(mix(tone(n), sandMean, blur.mul(0.65)).mul(0.44).mul(tint).mul(coarse).mul(g.w.mul(layout0.ripples ? 0.24 : 0.1).add(1)), mix(color(0x3d2f1e), color(0x75603f), mid.z).mul(SILT), flock.mul(0.75).mul(fresh.oneMinus())).mul(mix(vec3(1), vec3(1.3, 1.32, 1.36), fresh)).mul(mix(cavity(nm, 0.24), 0.78, blur.mul(0.6)));
-    const c = mix(cn, cs.mul(fresh.mul(-0.25).add(1)), isSoil).mul(nook), nx = mix(nm.xy, sm.xy, isSoil).sub(0.5).mul(2).mul(blur.mul(isSoil.oneMinus()).mul(-0.6).add(1)).add(nn2.xy.sub(0.5).mul(drift).mul(0.9)).toVar();
+    const c = mix(cn, cs.mul(fresh.mul(-0.25).add(1)), isSoil).mul(nook), nx = mix(nm.xy.sub(0.5), sm.xy.sub(0.5).mul(near.mul(0.6).add(1)), isSoil).mul(2).mul(blur.mul(isSoil.oneMinus()).mul(-0.6).add(1)).add(nn2.xy.sub(0.5).mul(drift).mul(0.9)).toVar();
     const contact = smoothstep(-0.05, 0.4, g.y).mul(0.5).add(0.5);
-    const ao = mix(mix(nm.z, 0.85, blur.mul(0.6)), sm.z, isSoil).mul(contact).mul(nook), gloss = nm.w.mul(0.24).add(0.34).add(flock.mul(0.4)).add(blur.mul(0.04)); // a wet film over every stone
+    const ao = mix(mix(nm.z, 0.85, blur.mul(0.6)), sm.z.mul(deep.mul(-0.5).add(1)), isSoil).mul(contact).mul(nook), gloss = nm.w.mul(0.24).add(0.34).add(flock.mul(0.4)).add(blur.mul(0.04)); // a wet film over every stone
     const own2 = groundSkin?.(xz); // a world of its own may shade and light its ground
     const m = tankMaterial({ name: 'ground', solid: true, position: positionLocal.add(vec3(0, digAt(positionLocal.xz).mul(g.z.oneMinus()), 0)), color: layout0.mud ? mix(vec3(dot(c, vec3(0.3, 0.6, 0.1))), c, 0.4).mul(vec3(0.8, 0.84, 0.8)) : own2 ? c.mul(own2.shade) : c, /* mud is grey, only its skin has some brown */ normal: normalize(N.mul(dot(nx, nx).oneMinus().max(0.05).sqrt()).add(vec3(nx.x, 0, nx.y)).add(lean)), ao, roughness: mix(gloss, float(0.92), isSoil), specular: mix(mix(float(0.5), 0.3, under), 0.12, isSoil) });
     m.castShadowPositionNode = positionLocal.add(vec3(0, digAt(positionLocal.xz).sub(0.03).mul(g.z.oneMinus()), 0)); // a little lower: the coarse mesh that casts must not shade the fine one

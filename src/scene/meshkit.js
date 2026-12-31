@@ -165,7 +165,7 @@ export const march = (P2, E, depth, steps, fade0, heightAt, flat = 0.22) => Fn((
   const fade = fade0.mul(parallax).toVar(), slope = E.xy.div(max(E.z, flat)).mul(depth).negate().toVar(); // plane shift over the full depth
   const out = vec3(0, 0, 0).toVar();
   If(fade.greaterThan(0.01), () => {
-    const n = float(steps).toVar(), lo = float(0).toVar(), g0 = float(1).toVar(), hi = float(1).toVar(), g1 = float(-1).toVar(); // the ray is above the surface at lo, below it at hi
+    const n = float(steps).toVar(), /* a number or a node */ lo = float(0).toVar(), g0 = float(1).toVar(), hi = float(1).toVar(), g1 = float(-1).toVar(); // the ray is above the surface at lo, below it at hi
     const gapAt = (t) => t.oneMinus().sub(heightAt(P2.add(slope.mul(t).mul(fade))));
     Loop({ start: int(0), end: int(n), type: 'int' }, ({ i }) => {
       const t = float(i).add(1).div(n).toVar(), g = gapAt(t).toVar();
