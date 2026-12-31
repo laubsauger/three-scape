@@ -93,19 +93,23 @@ export async function buildWorld(ctx, onProgress = () => {}) {
 
   const only = new URLSearchParams(location.search).get('only');
   const names = only ? only.split(',') : Object.keys(MODULES);
+  // All modules are fetched at once, and the light is baked in its worker as soon as the last plant stands.
+  const code = Object.fromEntries(names.map((n) => [n, (layout.modules?.[n] ?? MODULES[n])()])), t0 = performance.now(); let baked = null;
+  for (const f of Object.values(code)) f.catch(() => {}); // reported below, by the module it belongs to
   for (const n of names) {
+    if (n === 'life') { baked = bakeLightVolume(world.occ); baked.catch(() => {}); await new Promise((r) => setTimeout(r, 60)); } // a worker needs this thread for a moment to start
     onProgress(n);
     await new Promise((r) => setTimeout(r, 0));
     const t = performance.now();
-    try { await (await (layout.modules?.[n] ?? MODULES[n])())(world); } catch (e) { if (/imported module|module script|preload/i.test(e.message)) throw e; console.error(`module ${n} failed: ${e.stack}`); }
+    try { await (await code[n])(world); } catch (e) { if (/imported module|module script|preload/i.test(e.message)) throw e; console.error(`module ${n} failed: ${e.stack}`); }
     console.log(`${n}: ${(performance.now() - t).toFixed(0)} ms`);
+    world.warm();
   }
-  const t0 = performance.now();
   onProgress('light');
-  const baked = bakeLightVolume(world.occ);
+  baked ??= bakeLightVolume(world.occ);
   const t1 = performance.now();
   world.culler = await createCuller(scene, world.occ);
   const t2 = performance.now(); await baked;
-  console.log(`lod ${(t2 - t1).toFixed(0)} ms, light volume ${(performance.now() - t0).toFixed(0)} ms`);
+  console.log(`lod ${(t2 - t1).toFixed(0)} ms, waited ${(performance.now() - t2).toFixed(0)} ms for the light, whole tank ${(performance.now() - t0).toFixed(0)} ms`);
   return world;
 }

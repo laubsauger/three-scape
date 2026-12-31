@@ -86,11 +86,13 @@ export function restStill(renderer) {
 }
 
 const rest = () => {};
+/** Whether the culler takes a mesh over: whatever is drawn as it stands and never moves. */
+export const still = (m) => m.isMesh && !m.userData.noLod && !m.geometry.isInstancedBufferGeometry && (bit(m, LAYER.WET) || bit(m, LAYER.DRY) || bit(m, LAYER.MIRROR));
 
 // Everything here is cut out by a mask, so the graphics chip lights each layer of leaves before it knows which one is in front. A first round that only
 // writes the depth settles that cheaply, and then every pixel is lit about once.
 const depthOnly = new WeakMap();
-function depthOf(m) {
+export function depthOf(m) {
   let d = depthOnly.get(m);
   if (!d) {
     d = new MeshBasicNodeMaterial(); d.name = `${m.name} depth`; d.side = m.side; d.colorWrite = false;
@@ -114,7 +116,7 @@ export async function createCuller(scene, occ) {
     dress(d, c); d.receiveShadow = false; d.renderOrder = c.renderOrder - 50; slot.group.add(d); slot.early.push([d, c]);
   };
   const list = [], v = new Vector3(), m4 = new Matrix4();
-  scene.traverse((m) => { if (m.isMesh && !m.userData.noLod && !m.geometry.isInstancedBufferGeometry && (bit(m, LAYER.WET) || bit(m, LAYER.DRY) || bit(m, LAYER.MIRROR))) list.push(m); });
+  scene.traverse((m) => { if (still(m)) list.push(m); });
   let before = 0, after = 0;
   // From this pixel size (in world units) on, the short mesh is good enough. Species may name their own limit.
   // Plants with `shortAt` in their material have melted into the short mesh by then, counted in drawn pixels: a plus. Wood and rock change in one step, which shows

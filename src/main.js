@@ -6,6 +6,7 @@ import { U, setWater } from './core/env.js';
 import { createWater } from './core/water.js';
 import { createGlass } from './core/glass.js';
 import { compileInBackground } from './core/pipelines.js';
+import { createWarm } from './core/warm.js';
 import { createTouch } from './core/touch.js';
 import { createLights } from './core/lights.js';
 import { createFrame } from './core/frame.js';
@@ -87,19 +88,13 @@ function stage(name, share = 0) {
   opening.progress((done + cost * Math.min(0.97, share + 0.6 * (1 - share) + (share ? 0 : 0.35))) / whole, cost * pace * (1 - share));
   if (words && !share) opening.say(layout.words?.[name] ?? words);
 }
-const world = await buildWorld({ renderer, scene, layout, tier, lights, water, env }, (n) => stage(n));
-world.touch = createTouch(renderer);
-const frame = createFrame({ renderer, scene, camera, tier, water, lights, culler: world.culler });
-frame.ground = world.life?.agents.filter((a) => a.grounded || a.species === 'cory' || a.species === 'kuhli') ?? [];
+let world = null;
+const frame = createFrame({ renderer, scene, camera, tier, water, lights, culler: { prepare: (...a) => world?.culler.prepare(...a) } });
 water.uni.mirror.value = frame.targets.mirror.texture; water.uni.depth.value = frame.targets.main.depthTexture; water.uni.shafts.value = frame.targets.vol.texture; water.uni.mirrorDepth.value = frame.targets.mirror.depthTexture;
 scene.add(createGlass({ env, fresnel: water.fresnel, mirrorTex: water.uni.mirror, beams: water.beams }));
 
 frame.ui.headroom.value = hdr ? 1 : 0;
-const rig = createRig({ camera, canvas, world, layout, frame, veil: (on) => veil.classList.toggle('on', on) });
-createTanks(sound);
-const ui = createUI({ rig, world, lights, camera, canvas, sound, tierName, auto: !chosen, frame });
-let manual = shotMode, scale = 1, ratio = 0;
-function setView(name) { rig.view(name, true); rig.update(0); }
+let scale = 1, ratio = 0;
 // The scene is drawn small and jittered, and the filter builds it up at the pixels of the display. What is drawn grows only up to 1.5 per point.
 // Small screens and low levels still get a picture worth looking at: one drawn pixel per point, or half a million in all.
 // A tank that is light to draw may ask for more pixels: layout.detail.
@@ -110,7 +105,20 @@ function resize() {
   renderer.setSize(innerWidth, innerHeight, false); frame.ui.scale = share() * scale;
   camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix(); frame.reset();
 }
-addEventListener('resize', resize); resize(); setView(q.get('view') || (shotMode ? 'hero' : 'home')); if (shared.cam?.p) { rig.place(shared.cam); rig.update(0); }
+addEventListener('resize', resize); resize();
+// Pipelines take longest of all on a first visit, so each part of the tank asks for its own as soon as it stands.
+const pipelines = compileInBackground(renderer.backend.device);
+camera.position.set(2, 5, 30); camera.lookAt(0, 4, 0);
+const warm = createWarm({ scene, frame, lights, pipelines }); warm();
+world = await buildWorld({ renderer, scene, layout, tier, lights, water, env, warm }, (n) => stage(n));
+world.touch = createTouch(renderer);
+frame.ground = world.life?.agents.filter((a) => a.grounded || a.species === 'cory' || a.species === 'kuhli') ?? [];
+const rig = createRig({ camera, canvas, world, layout, frame, veil: (on) => veil.classList.toggle('on', on) });
+createTanks(sound);
+const ui = createUI({ rig, world, lights, camera, canvas, sound, tierName, auto: !chosen, frame });
+let manual = shotMode;
+function setView(name) { rig.view(name, true); rig.update(0); }
+setView(q.get('view') || (shotMode ? 'hero' : 'home')); if (shared.cam?.p) { rig.place(shared.cam); rig.update(0); }
 
 // A sharp picture at 30 frames is calmer than a blurred one at 60: resolution is given up late, never far, and comes back soon
 // after a busy spell. Smaller tiers run on weaker machines and may go lower.
@@ -127,8 +135,7 @@ function pace(dt) {
 const rewind = () => { U.time.value = 0; water.rewind(); frame.reset(); };
 rig.onCut = () => { if (U.time.value > 3600) rewind(); };
 
-// Only from here on: textures baked while the world was built are drawn once, and must not miss their pipeline.
-const pipelines = compileInBackground(renderer.backend.device);
+pipelines.background = true;
 let dark = 0, last = performance.now(), ms = 16, n = 0, still = 0, asked = 0, told = 0;
 stage('frames');
 renderer.setAnimationLoop((now) => {
