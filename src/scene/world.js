@@ -6,6 +6,7 @@ import { createOccupancy, bakeLightVolume } from '../core/lightvolume.js';
 import { createCuller } from '../core/cull.js';
 import { createGround } from './ground.js';
 import { rng } from '../core/noise.js';
+import { createNear, taper } from '../core/near.js';
 
 const MODULES = {
   hardscape: () => import('./hardscape.js').then((m) => m.buildHardscape),
@@ -60,21 +61,18 @@ export async function buildWorld(ctx, onProgress = () => {}) {
     boxes.push({ c: new Vector3(...cm(k.p)), h: new Vector3(...cm(k.s)).multiplyScalar(0.5), q: world.rockRotation(yaw, pitch, roll).invert() });
   }
   const v = new Vector3();
-  /** Approximate signed distance to wood and rock at a point (negative inside). */
-  world.solid = (x, y, z) => {
-    let d = 1e9;
-    for (const [a, b] of caps) {
-      const ax = b[0] - a[0], ay = b[1] - a[1], az = b[2] - a[2];
-      const t = Math.max(0, Math.min(1, ((x - a[0]) * ax + (y - a[1]) * ay + (z - a[2]) * az) / (ax * ax + ay * ay + az * az)));
-      d = Math.min(d, Math.hypot(x - a[0] - ax * t, y - a[1] - ay * t, z - a[2] - az * t) - (a[3] + (b[3] - a[3]) * t));
-    }
-    for (const b of boxes) {
-      v.set(x, y, z).sub(b.c).applyQuaternion(b.q);
-      const l = Math.hypot(v.x / b.h.x, v.y / b.h.y, v.z / b.h.z);
-      d = Math.min(d, (l - 1) * Math.min(b.h.x, b.h.y, b.h.z));
-    }
-    return d;
+  const toCap = ([a, b], x, y, z) => {
+    const ax = b[0] - a[0], ay = b[1] - a[1], az = b[2] - a[2];
+    const t = Math.max(0, Math.min(1, ((x - a[0]) * ax + (y - a[1]) * ay + (z - a[2]) * az) / (ax * ax + ay * ay + az * az)));
+    return Math.hypot(x - a[0] - ax * t, y - a[1] - ay * t, z - a[2] - az * t) - (a[3] + (b[3] - a[3]) * t);
   };
+  const toBox = (b, x, y, z) => {
+    v.set(x, y, z).sub(b.c).applyQuaternion(b.q);
+    return (Math.hypot(v.x / b.h.x, v.y / b.h.y, v.z / b.h.z) - 1) * Math.min(b.h.x, b.h.y, b.h.z);
+  };
+  const toHard = (s, x, y, z) => (s.h ? toBox(s, x, y, z) : toCap(s, x, y, z)), near = createNear([...caps, ...boxes], toHard, (s) => (s.h ? 1 : taper(s)));
+  /** Approximate signed distance to wood and rock at a point (negative inside). */
+  world.solid = (x, y, z) => { let d = 1e9; for (const s of near(x, y, z)) d = Math.min(d, toHard(s, x, y, z)); return d; };
   /** Random points on registered hardscape. accept(p, n, id) filters. Returns [{ p, n, id }]. */
   world.scatterOnHard = (count, seed, accept = () => true, ids = null) => {
     const r = rng(seed), out = [];
