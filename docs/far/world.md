@@ -50,7 +50,7 @@
 
 **Tenders** (2; 6–8 cm)
 - Soft slabs with a pleated hem, that creep along on one foot at half a centimetre to a centimetre a second and leave a smooth trail.
-- They stand up against the stems and comb them for 16 to 32 s. The grass gives way and lights up. What comes off takes root on their backs.
+- They stay on the sand, reach into the grass, and comb the stems for half a minute to a minute. The grass gives way and lights up. What comes off takes root on their backs.
 - When there is enough of it they carry it out to bare sand, set out up to four young loops and press the sand to. A seedling opens within three minutes, stands for about a quarter of an hour and is gone.
 - They wait when a foot comes down beside them, and feel their way round when they run into something.
 
@@ -85,7 +85,7 @@
 **Stilts** (3; 12–20 cm wide)
 - They carry a ribbed shell, like a limpet, on one cord that runs down into five feet and up again under it. The cord is made of long bones with soft pleated joints, near black at the feet and bone at the shoulder. Under seven scallops of the rim sit seven eyes, each in a socket of its own skin. They glance about in small jumps and close one at a time.
 - Five feelers hang from under the shell. They pat about, take hold of something and carry it up to the mouth.
-- They roam the whole floor, and step over whatever is lower than the belly.
+- They roam all the open floor, back and forth through the middle, give way to each other, and step over whatever is lower than the belly.
 - They feel tremors through their feet. The steps run round the feet like a wave, never more than two in the air, and the shell glides on almost level.
 - To graze, the cord sinks between two feet for 25 s and crops hoops. Hoops they tread in take root.
 - To hunt, one steps over a grazing penny and lowers itself into a cage for 15 s. The penny nearly always rolls out between two feet.
