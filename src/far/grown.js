@@ -52,7 +52,7 @@ function material(renderer, feet) {
   c = feet(c, positionWorld, st.mul(vec2(2, 1.2)), h, n, slow.x, N.y, float(1)).xyz;
   const nn = normalize(N.add(t.mul(g.x.sub(0.5).mul(2.8))).add(s.mul(g.y.sub(0.5).mul(2.8)))), film = damp.mul(wet.oneMinus());
   // At night the pores and cracks of the old horn give light, in drifts, bluer the higher they lie.
-  const vein = smoothstep(0.32, 0.12, h).mul(0.6).add(f.w.mul(1.5)).mul(smoothstep(0.42, 0.66, slow.y.mul(0.6).add(slow.x.mul(0.5)))).mul(swell(positionWorld.xz.add(y.mul(0.8)), 0.8, 0.8).mul(0.85).add(0.15)), lum = mix(vec3(0.02, 0.42, 0.5), vec3(0.16, 0.16, 0.75), smoothstep(1, 8, y)).mul(vein).mul(awake(0.75)).mul(1.1);
+  const vein = smoothstep(0.2, 0.05, h).mul(0.5).add(f.w).mul(smoothstep(0.42, 0.66, slow.y.mul(0.6).add(slow.x.mul(0.5)))).mul(swell(positionWorld.xz.add(y.mul(0.8)), 0.8, 0.8).pow(1.5).mul(0.95).add(0.05)), lum = mix(vec3(0.02, 0.42, 0.5), vec3(0.16, 0.16, 0.75), smoothstep(1, 8, y)).mul(vein).mul(awake(0.75)).mul(0.5);
   return tankMaterial({ name: 'grown', solid: true, emissive: lum, color: c.max(0.003), normal: nn, ao: f.z.mul(0.65).add(0.35).mul(smoothstep(-1.4, 0.4, cav).mul(0.65).add(0.35)), roughness: mix(float(0.68), 0.4, smoothstep(0.5, 0.85, wear)), specular: mix(0.35, 0.6, smoothstep(0.45, 0.8, h)), clearcoat: film.mul(0.6), clearcoatRoughness: float(0.16) });
 }
 
