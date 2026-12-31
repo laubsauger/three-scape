@@ -133,8 +133,15 @@ export function buildLife(world) {
   const STEER = { cardinal: school.steerSchool, rummynose: school.steerSchool, hatchet: school.steerHatchet, ram: bottom.steerRam, cory: bottom.steerCory };
   const MOVE = { oto: walk.moveOto, amano: walk.moveShrimp, cherry: walk.moveShrimp, snail: walk.moveSnail, frog: land.moveFrog, kuhli: moveLoach };
   const out = [0, 0, 0];
+  /** The known way out did not help: whichever way has the most room for its body, a little differently each time. */
+  const gap = (a) => {
+    let best = null, bs = -9; for (let i = 0; i < 26; i++) {
+      const t = i * 2.4, v = ((i + 0.5) / 26) * 1.7 - 0.7, h = Math.sqrt(1 - v * v), x = Math.cos(t) * h, z = Math.sin(t) * h; let room = 9; for (const d of [0.2, 0.4, 0.65, 0.9]) room = Math.min(room, nav.hard(a.x + x * d, a.y + v * d, a.z + z * d) + 0.02 * d);
+      const s = Math.min(room, 0.4) + 0.3 * Math.min(1, nav.hard(a.x + x * 0.9, a.y + v * 0.9, a.z + z * 0.9)) + a.rand() * 0.12 * a.deadEnds; if (s > bs) { bs = s; best = [x, v, z]; }
+    } return best;
+  };
   const unstick = (a) => { if (a.tight) { a.mark = null; return; } // wants to go somewhere, gets nowhere: take the known way out for a few seconds
-    if (!a.mark || M.t - a.mark[3] > 9) { if (a.mark && a.trying > 5 && Math.hypot(a.x - a.mark[0], a.y - a.mark[1], a.z - a.mark[2]) < 0.35) { a.free = M.t + 5 + a.rand() * 4; a.until = 0; if (a.species === 'cory') a.goal = null; } a.mark = [a.x, a.y, a.z, M.t]; a.trying = 0; }
+    if (!a.mark || M.t - a.mark[3] > 9) { if (a.mark && a.trying > 5 && Math.hypot(a.x - a.mark[0], a.y - a.mark[1], a.z - a.mark[2]) < 0.35) { a.deadEnds = (a.deadEnds || 0) + 1; a.exit = a.deadEnds > 1 && a.species !== 'cory' ? gap(a) : a.species === 'cory' ? a.exit : null; a.free = M.t + 5 + a.rand() * 4; a.until = 0; if (a.species === 'cory') a.goal = null; } else a.deadEnds = 0; a.mark = [a.x, a.y, a.z, M.t]; a.trying = 0; }
     if (a.ws > (a.species === 'cory' ? 1 : 0.3) && !(a.pausing > 0) && !(a.species === 'hatchet' && a.state !== 'regroup')) a.trying++;
   };
   /** An animal whose numbers broke goes back to its last good place, still and straight, and the others never notice. */
@@ -165,7 +172,7 @@ export function buildLife(world) {
       if (a.air && a.species === 'hatchet') { school.flyHatchet(M, a, dt); }
       else if (M.t > a.nextSteer) { STEER[a.species](M, a); if (!a.tight) dodge(M, a); if (a.shoal && M.den) bottom.respect(M, a); if (M.leaves && !a.air && !a.tight) M.leaves.steer(a);
         if (a.species === 'cardinal' || a.species === 'rummynose') { a.lost = nav.reachable(a.x, a.y, a.z) ? 0 : (a.lost || 0) + 1; if (a.lost > 30) { a.free = M.t + 4; a.lost = 0; a.deep = (a.deep || 0) + 1; } else if (!a.lost) a.deep = 0; } // drifted into a dead end behind the rocks
-        if (a.free > M.t && nav.wayOut(a.x, a.y, a.z, out)) { a.hover = false; a.face = null; a.wx = out[0]; a.wy = out[1]; a.wz = out[2]; a.ws = 1.1; } a.nextSteer = M.t + 0.075 + a.rand() * 0.02; }
+        if (a.free > M.t && (a.exit && a.species !== 'cory' ? ([out[0], out[1], out[2]] = a.exit) : nav.wayOut(a.x, a.y, a.z, out))) { a.hover = false; a.face = null; a.wx = out[0]; a.wy = out[1]; a.wz = out[2]; a.ws = 1.1; } a.nextSteer = M.t + 0.075 + a.rand() * 0.02; }
       if (a.air && a.species === 'hatchet') { const x = a.x, y = a.y, z = a.z; swim(M, a, dt); a.x = x; a.y = y; a.z = z; a.spread = 0; a.pecOpen = 0; } else swim(M, a, dt);
       if (a.species === 'cory') { bottom.ground(M, a, dt); const h = nav.hard(a.x, a.y, a.z); if (h < 0.03) { nav.grad(a.x, a.y, a.z, out, nav.hard); const k = Math.min((0.03 - h) * (1 - Math.exp(-dt * 16)), 2 * dt); a.x += out[0] * k; a.y += Math.max(0, out[1]) * k; a.z += out[2] * k; } } // sinking onto the sand never ends inside a stone
       if (a.speed > 1.7 && M.t > (a.stirT || 0)) { const h = a.y - nav.live(a.x, a.z), k = clamp((a.speed * a.len - 0.7) / 2.6, 0.03, 1) * clamp(1.25 - h / 0.5, 0, 1); a.stirT = M.t + 0.14 + 0.1 * a.seed; if (k > 0.02) bottom.stir(M, a, k); } // the faster and the closer over the ground, the more it whirls up

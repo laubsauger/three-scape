@@ -1,6 +1,6 @@
 // Weathered limestone in the Seiryu/Ryuoh family: plane-cut bodies, stepped bedding, fracture blocks, solution pits.
 import { Vector3 } from 'three/webgpu';
-import { Fn, vec2, vec3, vec4, float, uv, attribute, positionWorld, positionLocal, cameraViewMatrix, normalWorldGeometry, mix, smoothstep, step, abs, length, fract, floor, min, normalize, color, texture, max, dot, dFdx, dFdy, select, pow, If, mat4, sin } from 'three/tsl';
+import { cross, sign, Fn, vec2, vec3, vec4, float, uv, attribute, positionWorld, positionLocal, cameraViewMatrix, normalWorldGeometry, mix, smoothstep, step, abs, length, fract, floor, min, normalize, color, texture, max, dot, dFdx, dFdy, select, pow, If, mat4, sin } from 'three/tsl';
 import { rng, noise3, hash1 } from '../core/noise.js';
 import { tankMaterial, path } from '../core/material.js';
 import { WATER_Y, HALF } from '../config.js';
@@ -238,14 +238,16 @@ function rockMaterial(renderer, carry, feet) {
   const a = attribute('aA', 'vec4'), b = attribute('aB', 'vec4');
   const cs = Math.cos(DIP), sn = Math.sin(DIP), rot = (v, s) => vec3(v.x.mul(cs).add(v.y.mul(sn * s)), v.y.mul(cs).sub(v.x.mul(sn * s)), v.z);
   const N = normalize(normalWorldGeometry);
-  const q0 = rot(positionWorld, 1).add(vec3(b.y.mul(13), b.y.mul(7), b.y.mul(29))).toVar(), nq = rot(N, 1).toVar(), an = abs(nq).toVar();
+  const q0 = rot(positionWorld, 1).add(vec3(b.y.mul(13), b.y.mul(7), b.y.mul(29))).toVar(), nq = rot(N, 1).toVar(), flat = normalize(cross(dFdx(positionWorld), dFdy(positionWorld))).toVar(),
+    an = abs(normalize(nq.mul(0.35).add(rot(flat.mul(sign(dot(flat, N))), 1)))).toVar(); // by the face as it lies, not by its rounded normal: over a ledge the two part, and the stone would be drawn out into streaks
   const far = length(eyePoint.sub(positionWorld)).toVar(), px = max(length(dFdx(q0)), length(dFdy(q0))).toVar(), SC = 1 / 2.4;
   // Relief with parallax in the plane the stone faces most; it fades where two planes meet and where it is finer than a pixel.
   const eq = rot(toEye, 1).toVar(), isX = an.x.greaterThan(max(an.y, an.z)), isY = an.y.greaterThan(max(an.x, an.z));
   const pick = (v) => select(isX, v.zy, select(isY, v.xz, v.xy)), P2 = pick(q0).toVar(), dx = dFdx(P2).mul(SC).toVar(), dy = dFdy(P2).mul(SC).toVar(), off = select(isX, 0, select(isY, 0.37, 0.71)).toVar();
   const top = max(an.x, max(an.y, an.z)), mid = an.x.add(an.y).add(an.z).sub(top).sub(min(an.x, min(an.y, an.z)));
-  const deep = smoothstep(0.013, 0.005, px).mul(smoothstep(0.02, 0.25, top.sub(mid))).mul(step(0.5, b.w)).mul(path.mirrorOn.oneMinus()).toVar(); // none in a reflection
-  const hit = march(P2, vec3(pick(eq), select(isX, abs(eq.x), select(isY, abs(eq.y), abs(eq.z)))), RELIEF * 0.55, 10, deep, (p) => face.a.sample(p.mul(SC).add(off)).grad(dx, dy).w).toVar();
+  const look = select(isX, abs(eq.x), select(isY, abs(eq.y), abs(eq.z))).toVar(); // seen along the plane, the relief would smear
+  const deep = smoothstep(0.013, 0.005, px).mul(smoothstep(0.02, 0.25, top.sub(mid))).mul(step(0.5, b.w)).mul(path.mirrorOn.oneMinus()).mul(smoothstep(0.55, 0.9, look)).toVar(); // none in a reflection
+  const hit = march(P2, vec3(pick(eq), look), RELIEF * 0.55, 10, deep, (p) => face.a.sample(p.mul(SC).add(off)).grad(dx, dy).w).toVar();
   const q = q0.add(select(isX, vec3(0, hit.y, hit.x), select(isY, vec3(hit.x, 0, hit.y), vec3(hit.xy, 0)))).toVar();
   // Every tile is read only in the planes that count: one on most faces, two along the edges.
   const w0 = pow(an, vec3(6)).toVar(), w1 = w0.div(w0.x.add(w0.y).add(w0.z)).sub(0.04).max(0).toVar(), w = w1.div(w1.x.add(w1.y).add(w1.z)).toVar();
