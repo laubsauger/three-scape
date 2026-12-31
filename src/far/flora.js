@@ -154,7 +154,7 @@ export function buildFlora(world) {
      const deep = ss(0.1, 2.0, e), c = clump - 0.445 + deep * 0.13; if (c < 0 && e > 0.25) { if (r() < 0.55) put(S[(r() * S.length) | 0], x, z, 0.7 + r() * 0.7, 0.8 + r() * 0.5, r() * TAU); continue; }
     if (e < 0.32 || c < 0.05) { put(S[(r() * S.length) | 0], x, z, 0.8 + r() * 0.8, 0.8 + r() * 0.6, r() * TAU); continue; }
     if (z > 3.45 || Math.abs(x) > 11.2) { put(S[(r() * S.length) | 0], x, Math.min(z, 3.95), 0.9 + r() * 0.8, 0.8 + r() * 0.8, r() * TAU); continue; }
-    const front = ss(4.4, 2.6, z), s = lerp(0.6, 1.05, deep) * lerp(0.8, 1.15, front) * (0.8 + r() * 0.45), sy = lerp(0.5, 1.75, cl(c * 2.6)) * (0.85 + r() * 0.35); put(L[(r() * L.length) | 0], x, z, s, sy, r() * TAU);
+    const front = ss(4.4, 2.6, z), s = lerp(0.6, 1.05, deep) * lerp(0.8, 1.15, front) * (0.8 + r() * 0.45), sy = lerp(0.5, 1.75, cl(c * 2.6)) * (0.85 + r() * 0.35); put(L[(r() * L.length) | 0], x, z, s, sy, r() * TAU); (world.tufts ??= []).push([x, z, s * sy]); // where the grass stands high enough to hide in
     if (r() < 0.12) world.occ.splat(x, bed(x, z) + 0.2 * s * sy, z, 0.35, 0.25, [0.05, 0.045, 0.03]);
   }
   // Old ones, that went on growing: single great hoops that stand out of the meadow in loose groups.
