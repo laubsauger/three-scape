@@ -1,7 +1,7 @@
 // What animals do to the plants around them: a coarse field over the whole tank that holds how far leaves are pushed aside.
 // Each cell is a damped spring, so a leaf gives way, swings back and settles by itself. Plants read it with touchAt.
 import { Storage3DTexture, HalfFloatType, RGBAFormat, LinearFilter, ClampToEdgeWrapping, Vector4 } from 'three/webgpu';
-import { Fn, vec3, vec4, float, uniform, uniformArray, instancedArray, instanceIndex, int, uvec3, textureStore, texture3D, exp, dot, length, Loop, min } from 'three/tsl';
+import { Fn, vec3, vec4, float, uniform, uniformArray, instancedArray, instanceIndex, int, uvec3, textureStore, texture3D, exp, dot, length, Loop, min, smoothstep } from 'three/tsl';
 import { HALF } from '../config.js';
 
 const NX = 96, NY = 40, NZ = 36, CELL = 0.25, MAX = 48;
@@ -18,6 +18,19 @@ const place = (p) => p.add(vec3(HALF.x, 0, HALF.z)).div(vec3(NX * CELL, NY * CEL
  * `last` gives the state of the previous frame, for motion vectors.
  */
 export const touchAt = (p, last = false) => texture3D(last ? before : now, place(p)).level(0).xyz;
+
+/**
+ * How a plant gives way, the same in every tank: add this to where a point of it stands. loose: 0 at the foot, 1 at the tip of something soft.
+ * It parts from low down, as reeds do, so that a body can pass between the stems and not only between their tips. stiff: 0 for grass, 1 for a woody stalk.
+ */
+export const givesWay = (p, loose, last = false, stiff = 0) => touchAt(p, last).mul(smoothstep(0, 0.32 + 0.6 * stiff, loose)).mul(1 - 0.75 * stiff);
+
+/** The bodies of something long and thin, for set(): points along it, xyz in one flat array, close enough together and wide enough that no gap is left in the field. put(x, y, z, r) is called for each. */
+export function alongBody(points, count, thick, put) {
+  let gone = 1; for (let i = 0; i < count; i++) { const k = i * 3, step = i ? Math.hypot(points[k] - points[k - 3], points[k + 1] - points[k - 2], points[k + 2] - points[k - 1]) : 0; gone += step; if (gone < CELL * 1.1) continue; gone = 0; put(points[k], points[k + 1], points[k + 2], wide(thick)); }
+}
+/** No body may be thinner than the field can hold: what fits inside one cell would push the leaves on either side of it, but not those in its way. */
+const wide = (r) => Math.max(r * 1.5 + 0.1, 0.16);
 
 export function createTouch(renderer) {
   const bodies = Array.from({ length: MAX }, () => new Vector4()), going = Array.from({ length: MAX }, () => new Vector4());

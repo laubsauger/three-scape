@@ -4,6 +4,7 @@ import { Fn, vec2, vec3, vec4, float, uv, attribute, positionWorld, normalWorldG
 import { noise3, hash1, rng } from '../core/noise.js';
 import { tankMaterial } from '../core/material.js';
 import { WATER_Y, HALF } from '../config.js';
+import { groundSkin, awake, swell } from './glow.js';
 import { buildSubstrate } from '../scene/substrate.js';
 import { vertexNormals, relief, levels, mergeParts, placeSplit, proxy, fb, bakeSurface, cellular, natural, sstep } from '../scene/meshkit.js';
 
@@ -50,11 +51,13 @@ function material(renderer, feet) {
   c = mix(c, color(0x4c4d48).mul(0.7), smoothstep(0.35, 0.95, N.y).mul(smoothstep(0.7, 0.35, h)).mul(wet).mul(0.7));
   c = feet(c, positionWorld, st.mul(vec2(2, 1.2)), h, n, slow.x, N.y, float(1)).xyz;
   const nn = normalize(N.add(t.mul(g.x.sub(0.5).mul(2.8))).add(s.mul(g.y.sub(0.5).mul(2.8)))), film = damp.mul(wet.oneMinus());
-  return tankMaterial({ name: 'grown', solid: true, color: c.max(0.003), normal: nn, ao: f.z.mul(0.65).add(0.35).mul(smoothstep(-1.4, 0.4, cav).mul(0.65).add(0.35)), roughness: mix(float(0.68), 0.4, smoothstep(0.5, 0.85, wear)), specular: mix(0.35, 0.6, smoothstep(0.45, 0.8, h)), clearcoat: film.mul(0.6), clearcoatRoughness: float(0.16) });
+  // At night the pores and cracks of the old horn give light, in drifts, bluer the higher they lie.
+  const vein = smoothstep(0.32, 0.12, h).mul(0.6).add(f.w.mul(1.5)).mul(smoothstep(0.42, 0.66, slow.y.mul(0.6).add(slow.x.mul(0.5)))).mul(swell(positionWorld.xz.add(y.mul(0.8)), 0.8, 0.8).mul(0.85).add(0.15)), lum = mix(vec3(0.02, 0.42, 0.5), vec3(0.16, 0.16, 0.75), smoothstep(1, 8, y)).mul(vein).mul(awake(0.75)).mul(1.1);
+  return tankMaterial({ name: 'grown', solid: true, emissive: lum, color: c.max(0.003), normal: nn, ao: f.z.mul(0.65).add(0.35).mul(smoothstep(-1.4, 0.4, cav).mul(0.65).add(0.35)), roughness: mix(float(0.68), 0.4, smoothstep(0.5, 0.85, wear)), specular: mix(0.35, 0.6, smoothstep(0.45, 0.8, h)), clearcoat: film.mul(0.6), clearcoatRoughness: float(0.16) });
 }
 
 export function buildGround(world) {
-  world.natural = natural; buildSubstrate(world);
+  world.natural = natural; world.groundSkin = groundSkin; buildSubstrate(world);
   const { layout, ground } = world, r = rng(5), parts = [], v = new Vector3(), groups = {};
   for (const w of layout.wood) { const S = smooth(w.pts, w.pts[3][3] > 1.6 ? 0.075 : 0.05, w.ring); Object.assign(S, { w, tone: r() }); (groups[w.group] ||= []).push(S); }
   for (const list of Object.values(groups)) for (const S of list) {
