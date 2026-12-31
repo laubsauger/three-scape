@@ -26,7 +26,7 @@
 **Hoops** (4–9 cm) are the meadow. **Harps** (18–35 cm) are five to nine nested arches. **Coin leaves** (2–4 cm) are films stretched in rims, on looping stems and garlands. All look near black in front light, garnet to amber when backlit. Harp strings swing for 6 s after a passing train. Coins face the light by day and turn edge-on at night. A ripe film peels off and rocks down for 12 s, leaving a rim.
 
 **Reed eels** (3; 19–35 cm)
-- They live in the meadow and weave through it. Two long fins, above and below, carry a wave from head to tail.
+- They live in the meadow and hunt there, and seldom cross open sand. The back bends evenly and never folds. Two long fins, above and below, carry a wave from head to tail.
 - One stops, lays its body on the ground and raises its neck among the stalks. It sways as they do, for 15–30 s.
 - Four eyes on each side sit in sockets. Six whiskers grow from the gaps between its jaws. At night faint broken marks glow on its back.
 - When a splinter passes within reach it strikes: three petals of a beak open, and it is over in half a second. Then it sinks back.
@@ -35,15 +35,16 @@
 - A blade of skin between two strands, one dark and one pale, that part in front round a single eye.
 - A slow wave runs from the eye to the forked end and pushes the water back. After two to four strokes the animal stretches out and glides until it has lost its way.
 - To turn, the head leads, the blade tips over on its side, and the bend runs back along the body.
-- A loose company, not a school. Each stops now and then to look round and follows later. Fright runs from one to the next as light.
+- Three loose companies, not a school, each with places of its own to go. Each stops now and then to look round and follows later. Fright runs from one to the next as light.
 
 **Kites** (2; 14–20 cm across)
-- Two wings that hang a little, a sail on the back that steers, three hooks round the mouth and three streamers behind.
+- Two wings that hang a little, a sail on the back that steers, one soft lip that opens wide when they sieve, eyes half sunk in the head under a lid, and three streamers behind.
 - Both wings strike down together: the body is thrown up and forward, and that runs back through the spine into the streamers. One to four strokes, then the kite sails with its wings held out and slows down.
-- They lean into every turn, and the outer wing works harder. They fly round tall plants, not through them.
+- They lean into every turn, and the outer wing works harder. They plan a way round wood and tall plants before they set out.
 
-**Shingles** (8; 3–5 cm)
+**Shingles** (5; 3–5 cm)
 - Nine plates that slide over each other. They plough the sand with their front edge and leave a furrow.
+- They crawl out from under a walker that stands over them.
 - When a foot comes down close by they close to a ball, and the skin between the plates glows.
 
 **Lookouts** (12, in three groups; 4–8 cm)
@@ -51,7 +52,8 @@
 - The eye goes first, in small quick glances, up to 30 degrees in its socket. The head follows slowly, and only when it has to.
 - They duck into the sand, and the fright runs through the group. They come up again one by one.
 
-**Threaders** (6, in two trains of three; 4.5 cm, 3 narrow, 6.5 wide)
+**Threaders** (6, in two trains of three; 3–4 cm)
+- Where it is narrow each draws itself together.
 - They feel the wake of the ring ahead. Skin rolls through the middle, pulling them along at 6 cm/s.
 - Each draws its rim together and is thrown forward by that, in its own time, so the line is never even.
 - Every half minute or so the last one narrows, slips through the others and widens in front.
@@ -67,19 +69,20 @@
 - A courting pair rolls round one centre for 15 s and falls together.
 - At night they lean in stacks against the feet of arches.
 
-**The gate** (1; ring 26 cm, sleeve 45 cm)
-- It wears a sheer pleated sleeve, open at both ends.
+**The gate** (1; mouth 16 cm, sleeve 22 cm)
+- The mouth is five soft lobes that lie back like petals and beat one after the other. Behind it a sheer sleeve swells, draws in to a waist and runs out into five tongues.
 - It drifts at 2 cm/s, breathes every 9 s, and turns towards the taste of dull threaders.
 - A train enters narrow and in single file, shows through the film for 8 s, and leaves glossy. The gloss fades in 10 min.
 - At night it hangs under the great arch with its sleeve gathered.
 
-**Stilts** (3; 22 cm wide, 20 high)
+**Stilts** (3; 12–20 cm wide)
 - They carry a ribbed shell, like a limpet, on one cord that runs down into five feet and up again under it. The cord is made of long bones with soft pleated joints, near black at the feet and bone at the shoulder. Under seven scallops of the rim sit seven eyes, each in a socket of its own skin. They glance about in small jumps and close one at a time.
 - Five feelers hang from under the shell. They pat about, take hold of something and carry it up to the mouth.
+- They roam the whole floor, and step over whatever is lower than the belly.
 - They feel tremors through their feet. The steps run round the feet like a wave, never more than two in the air, and the shell glides on almost level.
 - To graze, the cord sinks between two feet for 25 s and crops hoops. Hoops they tread in take root.
 - To hunt, one steps over a grazing penny and lowers itself into a cage for 15 s. The penny nearly always rolls out between two feet.
-- Under a shadow lasting 2 s, the crown opens flat into a ring on the sand for 20 s, then rises in 6 s.
+- Under a shadow lasting 2 s, they settle leg by leg, unevenly, for 20 s, and get up the same way.
 - Two courting stilts stand foot to foot and sway in turn for 30 s. Hoops grow over the dead.
 
 **Breathers** (3; 7 cm wide, 5 high)

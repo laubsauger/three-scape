@@ -12,10 +12,11 @@ function way(from, to, size, near, room, need, left) {
 }
 
 export function createRoutes({ roomy, walkers }) {
+  const known = new Map(), floorOf = (w, X, Z, n, N) => { let k = known.get(w); if (!k) known.set(w, k = new Float32Array(N).fill(-99)); return k[n] === -99 ? (k[n] = walkers(w, X(n), Z(n))) : k[n]; }; // stones and plants stay where they are, so each place is asked only once
   const clear = new Float32Array(GX * GY * GZ), id = (i, j, k) => (k * GY + j) * GX + i, un = (n) => [n % GX, ((n / GX) | 0) % GY, (n / GX / GY) | 0];
   for (let k = 0; k < GZ; k++) for (let j = 0; j < GY; j++) for (let i = 0; i < GX; i++) clear[id(i, j, k)] = roomy(...at(i, j, k));
   const cell = (p, need) => { const i = cl(Math.round((p[0] + 11.5) / G), 0, GX - 1), j = cl(Math.round((p[1] - 0.45) / G), 0, GY - 1), k = cl(Math.round((p[2] + 4) / G), 0, GZ - 1); let best = id(i, j, k), top = -9; for (let a = -1; a < 2; a++) for (let b = -1; b < 2; b++) for (let c = -1; c < 2; c++) { const x = i + a, y = j + b, z = k + c; if (x < 0 || y < 0 || z < 0 || x >= GX || y >= GY || z >= GZ) continue; const s = Math.min(need, clear[id(x, y, z)]) - (Math.abs(a) + Math.abs(b) + Math.abs(c)) * 0.12; if (s > top) { top = s; best = id(x, y, z); } } return best; };
-  const free = (a, b, need) => { const L = hyp(b[0] - a[0], b[1] - a[1], b[2] - a[2]), n = Math.ceil(L / 0.3); for (let i = 1; i < n; i++) { const u = i / n; if (roomy(a[0] + (b[0] - a[0]) * u, a[1] + (b[1] - a[1]) * u, a[2] + (b[2] - a[2]) * u) < need) return false; } return true; };
+  const free = (a, b, need) => { const L = hyp(b[0] - a[0], b[1] - a[1], b[2] - a[2]), n = Math.ceil(L / 0.4); for (let i = 1; i < n; i++) { const u = i / n; if (roomy(a[0] + (b[0] - a[0]) * u, a[1] + (b[1] - a[1]) * u, a[2] + (b[2] - a[2]) * u) < need) return false; } return true; };
   const shorten = (p, open) => { const o = [p[0]]; for (let i = 0; i < p.length - 1;) { let j = Math.min(p.length - 1, i + 14); while (j > i + 1 && !open(p[i], p[j])) j--; o.push(p[j]); i = j; } return o; };
   const heat = new Float32Array(24 * 9), spot = (x, z) => cl(((z + 4.5) | 0), 0, 8) * 24 + cl((x + 12) | 0, 0, 23); let movers = [];
   return {
@@ -26,13 +27,13 @@ export function createRoutes({ roomy, walkers }) {
     },
     /** The same over the ground, for walker w. */
     walk(w, a, b) {
-      const S = 0.35, NX = 65, NZ = 23, X = (n) => (n % NX) * S - 11.2, Z = (n) => ((n / NX) | 0) * S - 3.85, c = (p) => cl(Math.round((p[1] + 3.85) / S), 0, NZ - 1) * NX + cl(Math.round((p[0] + 11.2) / S), 0, NX - 1), to = c(b), room = (n) => walkers(w, X(n), Z(n));
+      const S = 0.35, NX = 65, NZ = 23, X = (n) => (n % NX) * S - 11.2, Z = (n) => ((n / NX) | 0) * S - 3.85, c = (p) => cl(Math.round((p[1] + 3.85) / S), 0, NZ - 1) * NX + cl(Math.round((p[0] + 11.2) / S), 0, NX - 1), to = c(b), room = (n) => floorOf(w, X, Z, n, NX * NZ);
       const P = way(c(a), to, NX * NZ, (n, visit) => { const i = n % NX, k = (n / NX) | 0; for (let x = -1; x < 2; x++) for (let z = -1; z < 2; z++) if ((x || z) && i + x >= 0 && i + x < NX && k + z >= 0 && k + z < NZ) visit((k + z) * NX + i + x, S * hyp(x, z)); }, room, 0.06, (n) => hyp(X(n) - b[0], Z(n) - b[1])).map((n) => [X(n), Z(n)]);
       return shorten(P, (p, q) => { const L = hyp(q[0] - p[0], q[1] - p[1]), n = Math.ceil(L / 0.25); for (let i = 1; i < n; i++) if (walkers(w, p[0] + ((q[0] - p[0]) * i) / n, p[1] + ((q[1] - p[1]) * i) / n) < 0.03) return false; return true; }).slice(1);
     },
     /** The largest piece of ground on which walker w can go from anywhere to anywhere: [x, z] of its cells. */
     ground(w) {
-      const S = 0.35, NX = 65, NZ = 23, seen = new Uint8Array(NX * NZ), X = (n) => (n % NX) * S - 11.2, Z = (n) => ((n / NX) | 0) * S - 3.85, ok = (n) => walkers(w, X(n), Z(n)) > 0.01; let best = [];
+      const S = 0.35, NX = 65, NZ = 23, seen = new Uint8Array(NX * NZ), X = (n) => (n % NX) * S - 11.2, Z = (n) => ((n / NX) | 0) * S - 3.85, ok = (n) => floorOf(w, X, Z, n, NX * NZ) > 0.01; let best = [];
       for (let s = 0; s < NX * NZ; s++) { if (seen[s] || !ok(s)) continue; const q = [s]; seen[s] = 1; for (let h = 0; h < q.length; h++) { const i = q[h] % NX, k = (q[h] / NX) | 0; for (let x = -1; x < 2; x++) for (let z = -1; z < 2; z++) { const n = (k + z) * NX + i + x; if (i + x < 0 || i + x >= NX || k + z < 0 || k + z >= NZ || seen[n] || !ok(n)) continue; seen[n] = 1; q.push(n); } } if (q.length > best.length) best = q; }
       return best.map((n) => [X(n), Z(n)]);
     },

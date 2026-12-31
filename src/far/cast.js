@@ -142,7 +142,7 @@ export function buildCast(X) {
       a.back.shove(a.x - x0 - a.m[0] * dt, a.y - y0 - a.m[1] * dt, a.z - z0 - a.m[2] * dt); /* pushed aside, it goes as a whole */ a.roll += (cl(-a.turn * 1.25, -0.95, 0.95) - a.roll) * ease(1.3, dt);
       { const S = a.size, h = -S * 0.06 * a.k, b = a.beat - 0.8, t = M.t * 0.9 + a.seed * 30, nose = [a.x + a.d[0] * S * 0.55, a.y + a.d[1] * S * 0.55, a.z + a.d[2] * S * 0.55]; // the body is thrown up as the wings go down, and that runs back along it into the tails
         a.back.draw(nose, a.d, (S * B.KITE) / (LINE - 1), (k) => (k < 13 ? 0.075 : 0.16), 0.5 + a.v, dt); a.back.lay(a.roll, 26, (k) => { const x = k / (LINE - 1); return h * Math.sin(b - x * 3.6) * (0.55 + 2.1 * x * x) + S * 0.03 * x * Math.sin(t - x * 5); }, dt, (x, z) => bed(x, z) + 0.05); a.q = face(a.d, a.roll); }
-      a.light += (0.55 * night() + a.fear + (f ? 0.25 : 0) - a.light) * ease(1.5, dt); a.state = f ? 'sieve' : on ? 'fly' : 'glide';
+      a.light += (0.55 * night() + a.fear + (f ? 0.25 : 0) - a.light) * ease(1.5, dt); a.gape = mix(a.gape ?? 0.2, f ? 1 : 0.2 + 0.16 * Math.sin(M.t * 0.8 + a.seed * 9), ease(2, dt)); a.state = f ? 'sieve' : on ? 'fly' : 'glide';
       const mouth = { x: a.x + a.d[0] * a.size * 0.42, y: a.y + a.d[1] * a.size * 0.42, z: a.z + a.d[2] * a.size * 0.42 }; for (const q of foods) if (q.live && !q.by && gap(q, mouth) < 0.24) { q.by = { get x() { return a.x + a.d[0] * a.size * 0.36; }, get y() { return a.y + a.d[1] * a.size * 0.36 - 0.02; }, get z() { return a.z + a.d[2] * a.size * 0.36; } }; q.in = 0.5; }
     }
   }
@@ -209,7 +209,7 @@ export function buildCast(X) {
     write(w, main) {
       eels.forEach((e, i) => { w(e.slot, 0, e.x, e.y, e.z, e.L * 0.62); w(e.slot, 2, e.wave, e.open, e.light, e.seed); w(e.slot, 3, e.T, e.v, 0, 0); cloth.chain(i, e.K, e.Up); });
       for (const s of splinters) { main(s, s.gone ? 0 : s.size * s.grown); w(s.slot, 2, s.beat, s.amp, s.light, s.seed); w(s.slot, 3, s.gone ? 0 : s.size * 2 * s.grown, M.t, 0, 0); cloth.chain(3 + i0(s), s.back.K, s.back.Up); }
-      for (const k of kites) { main(k); w(k.slot, 2, k.beat, k.k, k.light, k.seed); w(k.slot, 3, k.turn, M.t, 0, 0); cloth.chain(3 + SPL + k.slot - kiBase, k.back.K, k.back.Up); }
+      for (const k of kites) { main(k); w(k.slot, 2, k.beat, k.k, k.light, k.seed); w(k.slot, 3, k.turn, M.t, k.gape ?? 0.2, 0); cloth.chain(3 + SPL + k.slot - kiBase, k.back.K, k.back.Up); }
       for (const a of shingles) { main(a); w(a.slot, 2, a.step, a.roll, a.light, a.seed); w(a.slot, 3, M.t + a.seed * 30, a.stride, 0, 0); }
       for (const a of lookouts) { main(a); w(a.slot, 1, ...a.g, a.lid ?? 0); w(a.slot, 2, a.out, a.open, a.light, a.seed); w(a.slot, 3, M.t, ...(a.gaze ?? a.g)); }
     },
