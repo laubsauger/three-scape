@@ -23,8 +23,8 @@ export function face(M, a, dt) {
 
   if (a.bite >= 1) a.munch = Math.max(a.munch || 0, 0.8 + a.rand() * 1.6); a.bite = Math.max(0, a.bite - dt * 4.5);
   a.munch = Math.max(0, (a.munch || 0) - dt); const chew = Math.min(1, a.munch * 2) * swell(a.breath * 2.7 + a.seed * 9) * 0.55; // chews on it for a moment
-  // Once in some minutes a long yawn, mostly from one that hangs about. Another may catch it.
-  if (a.yawn > 0) a.yawn -= dt; else if (!sucks && a.len > 0.3 && a.speed < 0.7 && a.fear < 0.2 && a.rand() < dt / (a.resting ? 260 : 520)) a.yawn = 1.5 + a.rand() * 0.8;
+  // Now and then a long yawn, mostly from one that hangs about: one or two in some minutes in the whole tank, hardly ever from a school fish.
+  if (a.yawn > 0) a.yawn -= dt; else if (!sucks && a.len > 0.3 && a.speed < 0.7 && a.fear < 0.2 && a.rand() < dt / ((a.shoal ? 12000 : 2500) * (a.resting ? 0.6 : 1))) a.yawn = 1.5 + a.rand() * 0.8;
   const y = a.yawn > 0 ? Math.sin(Math.min(1, a.yawn / 1.6) * Math.PI) ** 2 : 0;
   a.wide = (a.wide || 0) + ((a.gape || 0) - (a.wide || 0)) * ease(a.gape ? 14 : 30, dt); const flare = a.flare || 0;
   a.mouth = Math.max(0.03 + 0.42 * draw, Math.sin(Math.min(1, a.bite) * Math.PI) * 1.15, chew, y * 1.5, a.wide * 1.7) + (a.chew ? 0.25 + 0.25 * Math.sin(a.breath * 2.3) : 0) + flare * 0.3;
