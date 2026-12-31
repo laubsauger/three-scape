@@ -5,7 +5,6 @@ import {
 } from 'three/tsl';
 import { ambientAt } from '../core/medium.js';
 import { n3 } from './noise.js';
-import { SCAPE as SC } from '../scapes/index.js';
 import { Geo, multi, rot, curve, norm, sub, cr, sstep, mixp } from './rig.js';
 
 const SPEC = { position: 3, normal: 3, aux: 4, base: 4 };
@@ -445,59 +444,3 @@ export const frySurface = (rig, base) => () => {
   return { color: c, roughness: select(is(1), 0.08, 0.38), alpha: select(is(3), 0.22, select(is(0), mix(0.8, 0.96, s2.y), 1)), depthWrite: false, translucency: select(is(1), vec3(0), c.mul(0.55)), normal: N.mul(s) };
 };
 
-/** Half grown, length 1, head towards +x: already the shape of its parents, with short clear fins. aux: part (0 body, 1 eye, 2 fin on the middle line, 3 paired fin), along, up, side. */
-export function youngGeo() {
-  const g = new Geo(SPEC), top = curve([-0.3, -0.24, -0.1, 0.06, 0.2, 0.32, 0.41, 0.47, 0.5], [0.044, 0.052, 0.092, 0.132, 0.143, 0.126, 0.092, 0.05, 0.004]), low = curve([-0.3, -0.24, -0.1, 0.06, 0.2, 0.32, 0.41, 0.47, 0.5], [0.044, 0.05, 0.08, 0.112, 0.122, 0.106, 0.078, 0.046, 0.004]), wide = curve([-0.3, -0.2, -0.05, 0.1, 0.24, 0.34, 0.42, 0.47, 0.5], [0.009, 0.024, 0.046, 0.063, 0.07, 0.068, 0.054, 0.034, 0.003]);
-  const LIP = [1.65, 1.71], around = (v) => { const k = (v <= 0.5 ? v : 1 - v) * 16, a = k <= 4 ? (k / 4) * LIP[0] : k <= 5 ? LIP[0] + (k - 4) * (LIP[1] - LIP[0]) : LIP[1] + ((k - 5) / 3) * (Math.PI - LIP[1]); return v <= 0.5 ? a : 2 * Math.PI - a; }; // two rows lie close together on either side of the mouth
-  patch(g, 24, 16, (u, v) => { const x = mixn(-0.3, 0.5, 1 - u ** 1.3), a = around(v), c = Math.cos(a), s = Math.sin(a); return [x, (c > 0 ? top(x) : low(x)) * c, Math.sign(s) * Math.abs(s) ** 0.9 * wide(x)]; }, (u, v, p) => ({ aux: [0, u, Math.cos(around(v)), 0] }));
-  // Eyes: a low dome square to the cheek it sits in. aux: 1, forward and up on the disc, height.
-  const skinZ = (x, y) => { const c = Math.min(1, Math.abs(y) / (y > 0 ? top(x) : low(x))); return Math.sqrt(1 - c * c) ** 0.9 * wide(x); }, ex = 0.368, ey = 0.036, er = 0.041, d = 0.03;
-  const eo = norm([-(skinZ(ex + d, ey) - skinZ(ex - d, ey)) / (2 * d), -(skinZ(ex, ey + d) - skinZ(ex, ey - d)) / (2 * d) * 0.7, 1]), ef = norm(sub([1, 0, 0], eo.map((v) => v * eo[0]))), eu = cr(eo, ef), ez = (skinZ(ex + d, ey) + skinZ(ex - d, ey) + skinZ(ex, ey + d) + skinZ(ex, ey - d)) / 4;
-  for (const s of [1, -1]) g.grid(16, 5, (u, v) => { const t = u * Math.PI * 2, b = v * 1.62, a = Math.cos(t) * Math.sin(b), q = Math.sin(t) * Math.sin(b), h = Math.cos(b), at = (k) => ef[k] * a + eu[k] * q, m = [0, 1, 2].map((k) => at(k) + eo[k] * h); return { position: [ex + at(0) * er + eo[0] * h * er * 0.4, ey + at(1) * er + eo[1] * h * er * 0.4, (ez - 0.002 + at(2) * er + eo[2] * h * er * 0.4) * s], normal: [m[0], m[1], m[2] * s], aux: [1, a, q, h] }; });
-  const fin = (nu, nv, f) => g.grid(nu, nv, (u, v) => ({ position: [...f(u, v), 0], normal: [0, 0, 1], aux: [2, u, v, 0] }));
-  fin(12, 2, (u, v) => { const x = 0.22 - u * 0.47, h = 0.05 + 0.045 * u + 0.02 * Math.sin(u * 3.1) - 0.05 * sstep(0.9, 1, u); return [x - v * (0.03 + 0.09 * u * u), top(x) - 0.008 + v * h * sstep(-0.02, 0.12, u)]; });
-  fin(7, 2, (u, v) => { const x = -0.03 - u * 0.22, h = 0.045 + 0.055 * u - 0.045 * sstep(0.86, 1, u); return [x - v * (0.03 + 0.08 * u * u), -low(x) + 0.008 - v * h * sstep(-0.05, 0.25, u)]; });
-  fin(6, 8, (u, v) => { const w = v * 2 - 1; return [-0.285 - u * (0.2 - 0.045 * w * w), w * (0.042 + 0.075 * Math.sin(Math.min(1, u * 1.2) * 1.57))]; });
-  for (const s of [1, -1]) { // a pair under the breast and the clear pair that rows
-    g.grid(5, 2, (u, v) => ({ position: [0.17 - u * 0.17 - v * 0.02, -0.105 - u * 0.05 + (v - 0.5) * 0.035 * Math.sin(0.4 + u * 2.5), s * (0.02 + u * 0.03)], normal: [0, 0.2, s], aux: [3, u, v, 0] }));
-    g.grid(5, 4, (u, v) => ({ position: [0.21 - u * 0.13, -0.03 + (v - 0.5) * (0.03 + 0.09 * Math.sin(Math.min(1, u * 1.15) * 1.7)), s * (0.062 + u * 0.05)], normal: [0.3, 0, s], aux: [3, u, v, s] }));
-  }
-  return g.build();
-}
-/** Every young one is somebody: sex, how early it colours up, how yellow it is, how strong its band is. The same sums run in den.js for the size.
- *  Cockatoo cichlids start to colour at eight to ten weeks. The strongest males get the first orange in the tail and longer front rays; weaker ones stay pale and pass for females.
- *  Females turn sandy yellow, with a black front edge on the breast fins. In a tank with `young: 'striped'` both sexes are alike, as their parents are there. */
-const STRIPED = SC.young === 'striped';
-const who = (h, grown) => { const male = STRIPED ? float(0) : step(0.5, fract(h.mul(7.3))), lead = fract(h.mul(23.7)); return { male, lead, flame: male.mul(smoothstep(0.35, 0.8, lead)).mul(smoothstep(0.15, 0.7, grown)), warm: fract(h.mul(41.3)), mark: fract(h.mul(67.9)) }; };
-export const youngPose = (st) => {
-  const P = attribute('position', 'vec3'), N = attribute('normal', 'vec3'), A = attribute('aux', 'vec4'), w = st(2).toVar(), back = P.x.sub(0.28).negate().max(0), grown = w.y.sub(2).clamp(0, 1);
-  const p = P.toVar(); p.y.mulAssign(mix(0.85, 1.12, grown).mul(STRIPED ? 0.78 : 1)); // deeper in the body as they grow
-  const crest = abs(A.x.sub(2)).lessThan(0.3).and(P.y.greaterThan(0.06)).and(P.x.greaterThan(-0.05)).select(1, 0).mul(who(st(5).w, grown).flame).mul(A.z.mul(A.z)).mul(sin(A.y.mul(5.2).min(3.14))); p.y.addAssign(crest.mul(0.075)); p.x.subAssign(crest.mul(0.02));
-  // The jaw drops from a hinge below the eye, and the gill cover lifts at its rear edge.
-  const skin = A.x.lessThan(0.3).select(1, 0), air = st(3), chin = smoothstep(-0.085, -0.13, A.z).mul(P.x.sub(0.435).div(0.065).clamp(0, 1)).mul(skin).mul(air.x);
-  p.y.subAssign(chin.mul(0.042)); p.x.addAssign(chin.mul(0.006)); p.z.addAssign(sign(P.z).mul(skin).mul(smoothstep(0.31, 0.245, P.x)).mul(smoothstep(0.205, 0.235, P.x)).mul(smoothstep(0.85, 0.4, abs(A.z))).mul(air.y).mul(0.013));
-  const row = abs(A.w).mul(select(A.x.greaterThan(2.5), 1, 0)).mul(A.y).mul(sin(w.x.mul(6.2832).add(A.z.mul(0.9))).mul(0.05)); p.z.addAssign(row.mul(A.w)); p.x.subAssign(row.mul(0.6));
-  const o = place(st, p, wriggle(p, N, w, back, 0.4, 4.2)); o.p = mix(st(0).xyz, o.p, step(1.5, w.y)); return o;
-};
-export const youngSurface = (rig, base) => () => {
-  const A = varying(attribute('aux', 'vec4')), P = varying(attribute('position', 'vec3')), s2 = varying(rig.state(base)(2)), s3 = varying(rig.state(base)(3)), h = varying(rig.state(base)(5)).w, { N, s } = facing(), V = normalize(cameraPosition.sub(positionWorld)), grown = s2.y.sub(2).clamp(0, 1);
-  const is = (k) => abs(A.x.sub(k)).lessThan(0.3), rim = float(1).sub(abs(dot(N, V))), soft = n3(P.x.mul(34), P.y.mul(40), h.mul(20));
-  const up = smoothstep(-0.09, 0.11, P.y), line = smoothstep(0.03, 0.012, abs(P.y.sub(0.008).add(soft.mul(0.006)))).mul(smoothstep(0.33, 0.29, P.x)), spot = smoothstep(0.045, 0.024, length(vec2(P.x.add(0.262), P.y))), cheek = smoothstep(0.016, 0.006, abs(P.x.sub(0.335).sub(P.y.mul(0.42)))).mul(smoothstep(0.03, 0, P.y));
-  const bars = smoothstep(0.25, 0.85, sin(P.x.mul(46).add(soft.mul(0.8))).mul(0.5).add(0.5)).mul(smoothstep(0.3, 0.2, P.x)).mul(smoothstep(-0.07, 0.03, P.y)).mul(0.24), scales = smoothstep(0.3, 0.9, abs(sin(P.x.mul(92).add(P.y.mul(60))).mul(sin(P.x.mul(92).sub(P.y.mul(60)))))).mul(0.2);
-  const gill = smoothstep(0.011, 0.003, abs(length(vec2(P.x.sub(0.34), P.y.add(0.015).mul(0.95))).sub(0.115))).mul(smoothstep(0.31, 0.27, P.x)), lips = float(0);
-  const { male, flame, warm, mark } = who(h, grown), girl = male.oneMinus(), tail = P.x.lessThan(-0.284).select(1, 0), band = line.mul(mix(0.45, 0.85, mark)).mul(smoothstep(-0.55, 0.1, sin(P.x.mul(23).add(warm.mul(9))).add(mark))); // the band is whole on some and broken up on others
-  const flank = smoothstep(0.05, 0.025, length(vec2(P.x.sub(0.03), P.y.sub(0.01)))).mul(girl).mul(smoothstep(0.5, 0.8, warm)).mul(0.5);
-  let skin = mix(mix(mix(color(0xa89a72), color(0x8f9480), male.mul(0.7)), mix(color(0x5e5334), color(0x46503f), male.mul(0.6)), up), color(0xb0801c), girl.mul(0.42).add(warm.mul(0.28)).mul(grown.mul(0.7).add(0.3)).mul(smoothstep(0.13, 0, P.y).mul(0.5).add(0.5))), dark = band.add(flank).add(spot.mul(0.8)).add(cheek.mul(0.65)).add(bars.mul(mark.oneMinus().mul(1.4).add(0.3)).mul(P.x.lessThan(0.23).select(1, 0))).add(scales.mul(smoothstep(0.24, 0.2, P.x))).add(gill.mul(0.4)).add(lips.mul(0.7)).min(0.9);
-  if (STRIPED) { const st3 = (at) => smoothstep(0.019, 0.01, abs(P.y.sub(at).add(soft.mul(0.003)))); skin = mix(color(0xb79a5a), color(0xa8781e), up); dark = st3(0.012).max(st3(0.058)).max(st3(0.102)).mul(smoothstep(-0.27, -0.22, P.x)).max(spot).mul(0.88).add(lips.mul(0.4)).min(0.9); }
-  const sheen = color(0x4f9aa6).mul(smoothstep(0.1, 0.6, rim)).mul(smoothstep(0.42, 0.75, soft.mul(0.5).add(0.5))).mul(smoothstep(0.32, 0.2, P.x)).mul(male.mul(0.4).add(0.16)), body = mix(skin, color(0x2c2419), dark).mul(soft.mul(0.1).add(0.95)).add(sheen);
-  let finC; const rays = sin(A.y.mul(70)).mul(0.5).add(0.5), edge = smoothstep(0.78, 0.98, A.z), clear = mix(mix(color(0xa89458), color(0x5a4c30), rays.mul(0.6)), STRIPED ? color(0x3a2c18) : color(0xb8742a), edge.mul(grown).mul(STRIPED ? 0.7 : warm.mul(0.4).add(0.15)));
-  const lobe = smoothstep(0.48, 0.75, A.z).mul(tail).mul(smoothstep(0.1, 0.45, A.y)).max(smoothstep(0.55, 0.95, A.z).mul(tail.oneMinus()).mul(smoothstep(0, 0.05, P.y))).mul(flame), dots = smoothstep(0.35, 0.6, n3(P.x.mul(60), P.y.mul(60), h.mul(31))).mul(tail).mul(flame); // the first orange, high in the tail and along the back, with the first dark dots
-  finC = mix(mix(clear, color(0xd2581a), lobe.mul(0.85)), color(0x1c1610), dots.mul(0.7));
-  const breast = is(3).and(abs(A.w).lessThan(0.5)).select(1, 0), ink = breast.mul(smoothstep(1.05, 0.5, A.z)).mul(girl).mul(STRIPED ? 0 : 1).mul(grown.mul(0.6).add(0.4)); finC = mix(mix(finC, color(0xc08428), breast.mul(0.5)), vec3(0.012), ink.mul(0.92));
-  // The eye: a round pupil with a small gap in front, a thin bright ring, a dark top and the stripe of the cheek running on through it, soft at the rim.
-  const E = vec2(A.y, A.z), er = length(E), nose = A.y.div(er.max(0.05)).max(0).pow(5).mul(0.12), hole = smoothstep(0.56, 0.47, er.sub(nose)), ring = smoothstep(0.7, 0.56, er.sub(nose)), stripe = STRIPED ? float(0) : smoothstep(0.42, 0.12, abs(A.y.add(A.z.mul(0.4)))).mul(0.45);
-  const iris = mix(mix(color(0x9a7a44), color(0x4e3a22), smoothstep(-0.1, 0.6, A.z)), color(0xd8b46a), ring.mul(0.7)).mul(stripe.oneMinus()).mul(n3(A.y.mul(5), A.z.mul(5), h.mul(40)).mul(0.25).add(0.85)), eye = mix(mix(iris, body.mul(0.4), smoothstep(0.74, 0.98, er.add(A.z.max(0).mul(0.08))).mul(0.85)), vec3(0.004), hole);
-  const throat = smoothstep(-0.142, -0.13, A.z).mul(smoothstep(-0.074, -0.088, A.z)).mul(smoothstep(0.432, 0.446, P.x)).mul(smoothstep(0, 0.25, s3.x).mul(0.35).add(0.65)), under = smoothstep(0.02, 0.0, abs(P.x.sub(0.222).add(P.y.mul(P.y).mul(-1.6)))).mul(smoothstep(0.9, 0.5, abs(P.y.div(0.12)))).mul(s3.y).mul(0.55); // the open mouth, and the shadow behind the lifted cover
-  const c = select(is(1), eye, select(A.x.greaterThan(1.5), finC, mix(body, vec3(0.016, 0.006, 0.005), throat.mul(0.9).max(under))));
-  return { color: c, roughness: select(is(1), 0.08, 0.36), alpha: select(is(3), breast.mul(0.25).add(ink.mul(0.5)).add(0.24), select(is(2), rays.mul(0.16).add(0.42).add(lobe.mul(0.25)), 1)), mask: A.x.greaterThan(-1), airy: true, depthWrite: true, translucency: select(is(1), vec3(0), c.mul(0.4)), normal: N.mul(s) };
-};
