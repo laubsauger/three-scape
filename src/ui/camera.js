@@ -70,8 +70,8 @@ export function createRig({ camera, canvas, world, layout, frame, veil }) {
       const aim = s?.d ?? ((shot?.follow || chase) && pos.distanceTo(tgt) * (inTank(pos) ? 1 : 0.88)), calm = aim ? [] : all.filter((z) => z > 0);
       const d = calm.length > all.length * 0.1 ? calm : all.map(Math.abs).sort((a, b) => a - b), near = d[Math.floor(d.length * 0.3)];
       const f = aim ? d.reduce((a, b) => (Math.abs(b - aim) < Math.abs(a - aim) ? b : a), near) : near;
-      // Nothing but the void in the middle: keep what we had.
-      if (f < 90) wantFocus = aim ? f : Math.max(1.3, f);
+      // Nothing but the void in the middle, or no picture yet (a depth of nought): keep what we had.
+      if (f > 0.05 && f < 90) wantFocus = aim ? f : Math.max(1.3, f);
     }).catch(() => {}).finally(() => { probing = false; });
   }
   function keepClear(p) {

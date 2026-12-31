@@ -93,7 +93,7 @@ function skin(name, { stand = 0, dark, lit, glow, glow2, rough = 0.42, film = nu
   const off = Fn(([p, t, last]) => { // where it leans in the current; the crown answers later than the foot. The beat must be the same all along a strand: where it differs, the parts drift out of step for as long as the tank runs, and the strand folds up
     const loose = G.x.mul(stand ? s.w : 1).toVar(), late = t.sub(loose.mul(dry ? 0.5 : 0.35)).toVar(), f = float(5.2).div(s.w.mul(0.55).add(G.z.mul(0.35)).add(0.8)), ph = s.x.mul(17).add(G.z.mul(5)).add(p.x.mul(0.7)).toVar();
     const c = currentAt(p, late).mul(dry ? 0.35 : 1).toVar(), hum = vec3(sin(late.mul(f).add(ph)), 0, cos(late.mul(f.mul(0.83)).add(ph.mul(1.7)))).mul(0.16), d = c.add(hum).mul(soft).mul(loose).toVar();
-    return vec3(d.x, dot(d.xz, d.xz).div(loose.add(0.3)).mul(-0.4), d.z).add(givesWay(p, loose, last));
+    return vec3(d.x, dot(d.xz, d.xz).div(loose.add(0.3)).mul(-0.4), d.z).add(givesWay(p, loose, last, 0, 0.008));
   });
   const touched = () => varying(smoothstep(0.03, 0.22, touchAt(farRest).length()).mul(U.moon)); // at night whatever is touched lights up from within for as long as it swings
   // Both leans are asked for at the place where the plant stands. Asked for where it has already leant to, the movement comes out wrong and the picture smears.

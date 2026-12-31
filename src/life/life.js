@@ -16,19 +16,19 @@ import * as bottom from './bottom.js';
 import * as walk from './walkers.js';
 import * as land from './land.js';
 import { createBits } from './bits.js';
-import { MOTION } from './motion.js';
+import { MOTION, waveSize } from './motion.js';
 import { createGrains } from './grains.js';
-import { makeLoaches, thinkLoach, moveLoach, writeLoach } from './loach.js';
-import { collide, dodge, offWalls } from './collide.js';
+import { makeLoaches, thinkLoach, moveLoach, spineAt, writeLoach } from './loach.js';
+import { collide, dodge, offWalls, remeasure } from './collide.js';
 import { createLeaves } from './leaves.js';
-import { createDen, createBrood, EGGS, FRY } from './den.js';
+import { createDen, createBrood, EGGS, FRY, YOUNG } from './den.js';
 
 const KINDS = Object.entries(new URLSearchParams(location.search).has('loach') ? { ...FISH, ...kinds.WAITING } : FISH); // ?loach lets those out who still wait for their looks
 const BODY = { cardinal: [0.2, 0.09], rummynose: [0.22, 0.1], ram: [0.26, 0.25], cory: [0.14, 0.08], oto: [0.1, 0.1], hatchet: [0.12, 0.03], kuhli: [0.1, 0.1] }; // margin, distance kept from the surface
 const NAMES = { ram: ['Bruno', 'Alma'], cory: ['Pip', 'Moss', 'Tilda', 'Bean', 'Otis', 'Juno', 'Fern', 'Rollo'], oto: ['Dot', 'Dash', 'Suki', 'Nib', 'Wren', 'Ink'], kuhli: ['Noodle', 'Ribbon', 'Ziti', 'Eddy', 'Loop', 'Twist', 'Lace'], snail: ['Marble', 'Humbug', 'Zebedee', 'Pearl', 'Onyx', 'Stripe'], frog: ['Kiko', 'Sol'] };
 
 export function buildLife(world) {
-  const LY = world.layout, POSED = LY.arrange && new URLSearchParams(location.search).has('posed'); LY.fish?.(FISH, MOTION, BODY, NAMES); // a tank casts its own animals in the parts written here, and leaves out what it has no use for
+  const LY = world.layout, POSED = LY.arrange && new URLSearchParams(location.search).has('posed'); LY.fish?.(FISH, MOTION, BODY, NAMES); remeasure(); // a tank casts its own animals in the parts written here, and leaves out what it has no use for
   const fixed = new URLSearchParams(location.search).has('shot'); // pictures and tests repeat, visitors never meet the same crowd
   const rand = rng(fixed ? 20261228 % 9973 + 11 : (Date.now() % 1e9) + 1), rig = createRig(world), nav = createNav(world);
   const agents = [], by = Object.fromEntries([...KINDS.map(([n]) => n), 'kuhli', 'amano', 'cherry', 'snail', 'frog'].map((n) => [n, []])), cells = Array.from({ length: 28 * 12 }, () => []), hits = [], log = [], lights = [];
@@ -108,9 +108,10 @@ export function buildLife(world) {
 
   rig.draw({ name: 'grains', geometry: small.grainGeo(), base: grainBase, count: GRAINS, pose: small.grainPose, surface: small.grainSurface(rig, grainBase), mirror: false, shadow: false });
 
-  if (M.brood) {
-    rig.draw({ name: 'cichlid eggs', geometry: small.eggGeo(), base: broodBase, count: EGGS, pose: small.eggPose, surface: small.eggSurface(rig, broodBase), mirror: false, shadow: false });
-    rig.draw({ name: 'young cichlids', geometry: small.fryGeo(), base: broodBase + EGGS, count: FRY, pose: small.fryPose, surface: small.frySurface(rig, broodBase + EGGS), mirror: false, shadow: false, order: 1 });
+  let nursery = null; if (M.brood) {
+    const eggs = rig.draw({ name: 'cichlid eggs', geometry: small.eggGeo(), base: broodBase, count: EGGS, pose: small.eggPose, surface: small.eggSurface(rig, broodBase), mirror: false, shadow: false });
+    const fry = rig.draw({ name: 'young cichlids', geometry: small.fryGeo(), base: broodBase + EGGS, count: FRY, pose: small.fryPose, surface: small.frySurface(rig, broodBase + EGGS), mirror: false, shadow: false, order: 1 });
+    const young = rig.draw({ name: 'half-grown cichlids', geometry: small.youngGeo(), base: broodBase + EGGS, count: YOUNG, pose: small.youngPose, surface: small.youngSurface(rig, broodBase + EGGS), mirror: false, order: 1 }); nursery = { eggs, fry, young };
   }
 
   // ---- the director of rare events ----
@@ -176,19 +177,34 @@ export function buildLife(world) {
     if (M.leaves) for (const a of agents) if (a.swims && !a.air && !a.attached && !a.fly && !a.tight) M.leaves.push(a, dt);
     for (const a of agents) if (a.swims && !a.air && !a.attached) { a.y = Math.min(a.y, WATER_Y - 0.02); if (a.low) a.y = Math.max(a.y, nav.live(a.x, a.z) + 0.03); }
   }
-  const HEAVY = { cherry: 0.25, amano: 0.5, oto: 0.45, snail: 0.7 }; // weight on a leaf
-  const touching = [], HALF_HEIGHT = { cardinal: 0.13, rummynose: 0.12, ram: 0.21, cory: 0.17, hatchet: 0.22, oto: 0.08, kuhli: 0.05 };
+  // Everybody who moves through plants or stands in them, whatever species a tank has cast. Not who sits on a leaf: that one carries it.
+  const P1 = [0, 0, 0], P2 = [0, 0, 0], touching = [], bulk = {}, WALKER = { amano: [0.08, 0.06], cherry: [0.08, 0.06], snail: [0.15, 0.17], kuhli: [0.04, 0.04], frog: [0.08, 0.08] };
+  const bulkOf = (n) => (bulk[n] ??= WALKER[n] || (FISH[n]?.U ? [Math.max(...FISH[n].U.map((u, i) => (u + FISH[n].D[i]) / 2)), Math.max(...FISH[n].W)] : [0.08, 0.08])); // half height and half width, per length
   /** Tells the plants and the fine dust who is moving where, the nearest to the eye first. */
   function touch(c) {
-    touching.length = 0; if (world.touch.weighs) for (const a of agents) if (a.leafOn && a.attached) { const o = (a.mass ||= {}); o.d = (a.x - c.x) ** 2 + (a.y - c.y) ** 2 + (a.z - c.z) ** 2; o.x = a.x; o.y = a.y; o.z = a.z; o.r = a.len * 0.15; o.vx = o.vy = o.vz = 0; o.w = HEAVY[a.species] * Math.min(1.2, a.len / a.baseLen); touching.push(o); }
-    for (const a of agents) if ((a.swims && !a.attached) || (a.fly && !a.leafOn) || (a.trail && a.speed)) { const v = a.trail ? a.speed : a.swims && !a.fly ? a.speed * a.len : 0, o = (a.mass ||= {}); o.d = (a.x - c.x) ** 2 + (a.y - c.y) ** 2 + (a.z - c.z) ** 2; o.x = a.x; o.y = a.y; o.z = a.z; o.w = 0; o.r = a.len * (HALF_HEIGHT[a.species] || 0.08); const beat = a.swims && !a.air ? 0.78 * a.amp * a.freq * a.len * Math.cos((0.9 - a.phase) * 6.283) : 0; /* the tail throws the water, and what hangs in it, from side to side */ o.vx = (v ? Math.cos(a.yaw) * v : a.vx || 0) - Math.sin(a.yaw) * beat; o.vy = v ? Math.sin(a.pitch) * v : a.vy || 0; o.vz = (v ? Math.sin(a.yaw) * v : a.vz || 0) + Math.cos(a.yaw) * beat; touching.push(o); }
-    touching.sort((p, q) => p.d - q.d); if (touching.length > 48) touching.length = 48; world.touch.set(touching);
+    touching.length = 0;
+    for (const a of agents) {
+      if (a.gone || a.leafOn || a.state === 'buried' || (a.y > WATER_Y + 0.3 && !a.fly) || !(a.swims || a.fly || a.trail || a.anim || a.species === 'snail')) continue;
+      const v = a.trail ? a.speed || 0 : a.swims && !a.fly && !a.attached ? a.speed * a.len : 0, o = (a.mass ||= {}), [h, w] = bulkOf(a.species), q = a.q, L = a.len;
+      o.d = (a.x - c.x) ** 2 + (a.y - c.y) ** 2 + (a.z - c.z) ** 2; o.r = L * h; o.b = L * w; o.x = a.x; o.y = a.y; o.z = a.z; o.ax = o.ay = o.az = 0;
+      const beat = a.swims && !a.air && !a.attached ? 6.283 * waveSize(1) * a.amp * a.freq * L * Math.cos((0.9 - a.phase) * 6.283) : 0; // the tail throws the water, and what hangs in it, from side to side
+      o.vx = (v ? Math.cos(a.yaw) * v : a.vx || 0) - Math.sin(a.yaw) * beat; o.vy = v ? Math.sin(a.pitch) * v : a.vy || 0; o.vz = (v ? Math.sin(a.yaw) * v : a.vz || 0) + Math.cos(a.yaw) * beat;
+      if (a.trail) { // a loach winds: two pieces, each straight enough
+        const t = (a.mass2 ||= {}), put = (o, s, e) => { spineAt(a, s, P1); spineAt(a, e, P2); o.x = (P1[0] + P2[0]) / 2; o.y = (P1[1] + P2[1]) / 2; o.z = (P1[2] + P2[2]) / 2; o.ax = (P1[0] - P2[0]) / 2; o.ay = (P1[1] - P2[1]) / 2; o.az = (P1[2] - P2[2]) / 2; };
+        Object.assign(t, o); put(o, 0.03, 0.45); put(t, 0.45, 0.9); touching.push(t);
+      } else if (q) { // from the tail root to a little before the nose: the bow wave parts the leaves before the body is there
+        const X = 1 - 2 * (q[1] * q[1] + q[2] * q[2]), Y = 2 * (q[0] * q[1] + q[3] * q[2]), Z = 2 * (q[0] * q[2] - q[3] * q[1]), fore = 0.28 * L + Math.min(0.4, v * 0.12), aft = a.swims ? 0.5 * L : 0.34 * L, m = (fore - aft) / 2, l = (fore + aft) / 2;
+        o.x += X * m; o.y += Y * m; o.z += Z * m; o.ax = X * l; o.ay = Y * l; o.az = Z * l;
+      }
+      touching.push(o);
+    }
+    touching.sort((p, q) => p.d - q.d); world.touch.set(touching);
   }
   function write() {
     const d = rig.data;
     for (const [n] of KINDS) for (const a of by[n]) if (n === 'oto') walk.writeCling(a, d, writeFish); else if (n === 'kuhli') writeLoach(a, d); else writeFish(a, d);
     for (const a of by.amano) walk.writeShrimp(a, d); for (const a of by.cherry) walk.writeShrimp(a, d); walk.writeShrimp(shell, d);
-    for (const a of by.snail) walk.writeSnail(a, d); for (const a of by.frog) land.writeFrog(a, d); land.writeButterfly(M.butterfly, d); M.bits.write(d); M.brood?.write(d); M.bits.shades(d, shadeBase, walkers); M.grains.write(d, d.length / 2); fly.hidden = M.butterfly.state === 'away';
+    for (const a of by.snail) walk.writeSnail(a, d); for (const a of by.frog) land.writeFrog(a, d); land.writeButterfly(M.butterfly, d); M.bits.write(d); if (M.brood) { M.brood.write(d); for (const k in nursery) nursery[k].hidden = !M.brood.shows[k]; } /* only what is there costs a draw */ M.bits.shades(d, shadeBase, walkers); M.grains.write(d, d.length / 2); fly.hidden = M.butterfly.state === 'away';
   }
   const viewer = { x: 0, y: 0, z: 0, calm: 0 }; let cpu = 0, paused = false;
   world.onUpdate((dt0, camera) => {
@@ -204,7 +220,7 @@ export function buildLife(world) {
   const moveLeaves = world.litter?.loose.length ? world.litter.start(M) : null; if (moveLeaves) world.onUpdate((dt) => { if (!paused && !POSED && dt > 0) moveLeaves(clamp(dt, 0, 0.04)); });
   let shown = null, shownT = -99;
   const life = world.life = {
-    agents, M, sim, step, rig, max: MAX,
+    agents, M, sim, step, rig, feel: touch, max: MAX,
     /** Drops food through the surface at x, z. */
     feed(x, z, kind = 'flakes') { M.bits.feed(x, z, kind); M.excite = 1; for (const a of agents) if (a.swims && a.bold > 0.55) a.hunger = Math.max(a.hunger, 0.35); M.log(kind === 'wafer' ? 'A wafer is sinking to the bottom' : 'Flakes are drifting on the surface'); M.highlight(() => { const f = M.foods[0]; return f ? [f.x, Math.min(f.y, WATER_Y - 0.3), f.z] : [x, 5, z]; }, 1.6, 'Feeding time', 1.1, 22); },
     startle(p, strength = 1) { const R = 1.5 + strength * 2.5; for (const a of agents) { const d = dist(a, p); if (d < R && a.rand() < 0.88) startle(M, a, p.x, p.z, strength * clamp(1.25 - d / R, 0.3, 1), d * 0.09 + a.rand() * 0.03); } M.log('Something startled the fish'); },

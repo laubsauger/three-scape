@@ -15,21 +15,18 @@ export function thinkRam(M, a) {
   if (a.fear > 0.6) { a.round = null; setState(M, a, 'hide', care ? 3 : 6); return; }
   if (a.female && M.den && !night) a.brood = care || M.breed > 0.35 ? -1 : -0.3; else a.brood = 0; // her yellow dress
   // Whoever loiters on the doorstep is shown the fins first, and is only driven off if that does not help. Passers-by are left alone.
-  const busy = ['chase', 'eat', 'threaten', 'bolt', 'sleep', 'hide'].includes(a.state) || (stage === 'spawn' && a.female), R = M.brood?.out ? 1.15 : 1.5; let seen = null, sd = 9;
-  if (!night) for (const b of M.near(w[0], w[1], w[2], R)) if (b.swims && b.species !== 'ram' && b.species !== 'oto' && b.fear < 0.5 && b.y < w[1] + 1 && !(b.species === 'cory' && M.t < (M.shooT || 0))) { const d = dist(b, { x: w[0], y: w[1], z: w[2] }) * (b.shoal ? 1.4 : 1); if (d < sd) { sd = d; seen = b; } }
+  const busy = ['chase', 'eat', 'threaten', 'bolt', 'sleep', 'hide', 'fetch', 'drive'].includes(a.state) || (stage === 'spawn' && a.female), R = M.brood?.out ? (a.female ? 1.15 : 2.1) : 1.5; let seen = null, sd = 9;
+  if (!night) for (const b of M.near(w[0], w[1], w[2], R)) if (b.swims && b.species !== 'ram' && b.species !== 'oto' && b.fear < 0.5 && b.y < w[1] + (care && !a.female ? 1.6 : 1) && !(b.species === 'cory' && M.t < (M.shooT || 0))) { const d = dist(b, { x: w[0], y: w[1], z: w[2] }) * (b.shoal ? 1.4 : 1); if (d < sd) { sd = d; seen = b; } }
   a.stoodT = seen && sd < R ? (a.stoodT || 0) + 1 : 0; a.intruder = seen;
-  if (seen && !busy && a.stoodT > (seen.shoal ? 3 : 1) && a.rand() < 0.2 + a.aggro * 0.3 + (care ? 0.15 : 0) && dist(a, seen) < 2.5 && M.t > (a.chased || 0)) {
-    a.target = seen; a.chased = M.t + 14 + a.rand() * 30; setState(M, a, 'threaten', 2 + a.rand() * 1.6); if (mate && mate.fear < 0.3 && dist(mate, seen) < 1.6 && !mate.tight && M.t > (mate.chased || 0) && a.rand() < 0.3 && !['sleep', 'eat', 'court', 'herd'].includes(mate.state)) { mate.target = seen; mate.chased = M.t + 20; setState(M, mate, 'threaten', 1.8 + a.rand()); } return; // now and then both
+  if (seen && !busy && a.stoodT > (seen.shoal && !care ? 3 : 1) && a.rand() < 0.2 + a.aggro * 0.3 + (care ? (a.female ? 0.15 : 0.5) : 0) && dist(a, seen) < 2.7 && M.t > (a.chased || 0)) {
+    a.target = seen; a.chased = M.t + (care && !a.female ? 7 + a.rand() * 14 : 14 + a.rand() * 30); drive(M, a, seen); if (mate && mate.fear < 0.3 && dist(mate, seen) < 1.6 && !mate.tight && M.t > (mate.chased || 0) && a.rand() < 0.3 && !['sleep', 'eat', 'court', 'herd', 'fetch'].includes(mate.state)) { mate.chased = M.t + 20; drive(M, mate, seen); } return; // now and then both
   }
   if (a.round && a.state === 'border') { // whoever comes close on his round is shown the fins, and a few are seen off
-    const b = a.round.left > 0 && M.t > (a.chased || 0) && M.near(a.x, a.y, a.z, 1.15).find((q) => q.swims && q.species !== 'ram' && q.species !== 'oto' && !(q.esc > 0)); if (b) { a.round.left--; a.target = b; a.chased = M.t + 9 + a.rand() * 14; setState(M, a, 'threaten', 1.6 + a.rand() * 1.4); return; }
+    const b = a.round.left > 0 && M.t > (a.chased || 0) && M.near(a.x, a.y, a.z, 1.15).find((q) => q.swims && q.species !== 'ram' && q.species !== 'oto' && !(q.esc > 0)); if (b) { a.round.left--; a.chased = M.t + 9 + a.rand() * 14; drive(M, a, b); return; }
   }
+  if (a.female && !night && M.brood && a.state !== 'fetch' && !busy && !a.tight && a.fear < 0.3 && M.brood.lost?.()) { setState(M, a, 'fetch', 50); M.log(`${a.name} is fetching one of her young`); M.highlight(() => [a.x, a.y, a.z], 0.8, 'She carries a stray home in her mouth', 1.05, 20); return; }
   if (M.t < a.until) return;
-  if (a.state === 'threaten') { // did it understand?
-    const b = a.target, near = b && dist(a, b) < 1.7 && !(b.esc > 0), stays = near && (a.round ? a.rand() < 0.65 : dist(b, { x: w[0], y: w[1], z: w[2] }) < R * (b.shoal ? 0.75 : 1.05));
-    if (!stays) { if (a.round) setState(M, a, 'border', 60); else if (M.den) setState(M, a, a.female && M.brood?.out ? 'herd' : 'guard', 8 + a.rand() * 10); else setState(M, a, 'patrol', 5); return; }
-    setState(M, a, 'chase', a.round ? 1.6 : 3.2); M.log(`${a.name} chased ${b.species === 'cory' ? b.name : 'an intruder'} off`); if (b.species === 'cory') shoo(M, b); else b.fear = clamp(b.fear + 0.3, 0, 1); return;
-  }
+  if (a.state === 'drive') { if (a.round) setState(M, a, 'border', 60); else if (M.den) setState(M, a, a.female && M.brood?.out ? 'herd' : 'guard', 8 + a.rand() * 10); else setState(M, a, 'patrol', 5); return; }
   if (a.round && a.state === 'chase') { setState(M, a, 'border', 60); return; }
   if (a.round) { a.round = null; a.rounds = M.t + (care ? 90 : 170) + a.rand() * (care ? 140 : 200); if (M.den && a.state === 'border') { setState(M, a, care && !M.brood.out && a.rand() < 0.6 ? 'look in' : 'guard', 12 + a.rand() * 10); return; } } // home again, to her
   if (a.state === 'court' && M.den) { setState(M, a, a.female ? 'tend' : 'look in', a.female ? 16 : 12); return; } // she shows him the cave
@@ -41,24 +38,25 @@ export function thinkRam(M, a) {
   const near = mate && dist(a, mate) < 2.5 ? 1 : 0.6;
   const eating = 0.12 + a.hunger * 0.25;
   if (a.female && night && M.den) setState(M, a, 'sleep', 60);
-  else if (care && a.female && !night) choose(M, a, { spawn: [['tend', 1, 40]], eggs: [['tend', 0.62, 26], ['guard', 0.6, 20], ['sift', eating, 9]], wrigglers: [['tend', 0.55, 18], ['guard', 0.7, 20], ['sift', eating, 8]], fry: [['herd', 1, 60]] }[stage]);
-  else if (care && !night) choose(M, a, stage === 'spawn' ? [['look in', 0.7, 14], ['guard', 0.5, 9]] : [['guard', 0.62, 16], ['look in', M.brood.out ? 0 : 0.22, 9], ['patrol', 0.3 + a.active * 0.15, 9], ['sift', eating + 0.1, 14]]);
+  else if (care && a.female && !night) choose(M, a, { spawn: [['tend', 1, 40]], eggs: [['tend', 0.62, 26], ['guard', 0.6, 20], ['sift', eating, 9]], wrigglers: [['tend', 0.55, 18], ['guard', 0.7, 20], ['sift', eating, 8]], fry: [['herd', 1, 60]], young: [['herd', 0.55, 34], ['guard', 0.3, 14], ['sift', eating + 0.2, 14]] }[stage]);
+  else if (care && !night) choose(M, a, stage === 'spawn' ? [['look in', 0.7, 14], ['guard', 0.5, 9]] : [['guard', M.brood.out ? 0.95 : 0.62, 18], ['look in', M.brood.out ? 0 : 0.22, 9], ['patrol', (M.brood.out ? 0.12 : 0.3) + a.active * 0.15, 9], ['sift', eating + (M.brood.out ? 0 : 0.1), 12]]);
   else choose(M, a, night ? [['sleep', 1, 60], ['patrol', 0.04, 5]] : [
     ...(a.female && M.den ? [['guard', 0.4 + M.breed * 0.3, 16], ['tend', 0.25 + M.breed * 0.3, 13]] : M.den ? [['guard', 0.38, 12]] : []),
     ['patrol', (a.female && M.den ? 0.36 : 0.42) + a.active * 0.25, 9], ['sift', 0.35 + a.hunger * 0.5, 16], ['inspect', 0.16 + a.curious * 0.25, 7],
     ['court', near * M.breed * (dawnish ? 0.75 : 0.5) * (M.t > (M.courtT || 0) ? 1 : 0), 14], ['clean stone', M.breed > 0.6 ? 0.3 * M.breed : 0, 12], ['rest', 0.2 + (1 - a.energy) * 0.4, 10],
   ]);
-  const r = a.rand, ang = r() * 6.28, rad = 0.6 + r() * (a.female ? 1.8 : 4.6); a.route = null;
+  const r = a.rand, ang = r() * 6.28, rad = 0.6 + r() * (a.female ? 1.8 : care ? 1.6 : 4.6), by = M.brood?.out ? w : h; // with young about he stays within sight of them
+  a.route = null;
   a.goal = null;
-  for (let i = 0; i < 14 && !a.goal; i++) { const x = clamp(h[0] + Math.cos(ang + i) * rad, -HALF.x + 0.6, HALF.x - 0.6), z = clamp(h[2] + Math.sin(ang + i) * rad, -HALF.z + 0.6, HALF.z - 0.5), y = M.nav.bedAt(x, z) + (a.state === 'sift' ? 0.28 : 0.4 + r() * 1.1); if (M.nav.clear(x, y, z) > 0.24 && M.nav.reachable(x, y + 0.15, z) && (a.state !== 'sift' || M.nav.sandAt(x, z) < 0)) a.goal = [x, y, z]; }
-  if (!a.female && a.state === 'patrol' && M.stations && r() < 0.35) { const l = M.stations.filter((q) => q.p[1] < 3.6 && Math.hypot(q.p[0] - h[0], q.p[2] - h[2]) < 9), q = l[(r() * l.length) | 0]; if (q) { q.f ||= M.nav.flood(q.p); a.route = q; a.goal = q.p; a.until = M.t + 30; } } // he makes the rounds, she stays with the home
+  for (let i = 0; i < 14 && !a.goal; i++) { const x = clamp(by[0] + Math.cos(ang + i) * rad, -HALF.x + 0.6, HALF.x - 0.6), z = clamp(by[2] + Math.sin(ang + i) * rad, -HALF.z + 0.6, HALF.z - 0.5), y = M.nav.bedAt(x, z) + (a.state === 'sift' ? 0.28 : 0.4 + r() * 1.1); if (M.nav.clear(x, y, z) > 0.24 && M.nav.reachable(x, y + 0.15, z) && (a.state !== 'sift' || M.nav.sandAt(x, z) < 0)) a.goal = [x, y, z]; }
+  if (!a.female && !care && a.state === 'patrol' && M.stations && r() < 0.35) { const l = M.stations.filter((q) => q.p[1] < 3.6 && Math.hypot(q.p[0] - h[0], q.p[2] - h[2]) < 9), q = l[(r() * l.length) | 0]; if (q) { q.f ||= M.nav.flood(q.p); a.route = q; a.goal = q.p; a.until = M.t + 30; } } // he makes the rounds, she stays with the home
   a.goal = a.goal || [h[0], h[1] + 0.5, h[2]]; a.pausing = 0;
   if (a.state === 'court' && mate) { setState(M, mate, 'court', a.until - M.t); mate.goal = null; M.courtT = M.t + 60 + r() * 160; a.role = 0; mate.role = 1; M.log(`The cichlid pair is courting at ${M.den ? 'the cave' : 'the home stone'}`); M.highlight(() => [(a.x + mate.x) / 2, (a.y + mate.y) / 2, (a.z + mate.z) / 2], 1.1, 'The cichlid pair courting', 0.95, a.until - M.t); }
   if (a.state === 'clean stone') { M.log(`${a.name} is cleaning the home stone`); M.highlight(() => [a.x, a.y, a.z], 0.9, 'Preparing a nest', 0.8, 12); }
   if (a.state === 'inspect') { a.curious *= 0.3; const v = M.viewer; if (v && r() < 0.35) { a.goal = [clamp(v[0] * 0.25 + a.x * 0.7, -10, 10), clamp(M.nav.bedAt(a.x, 3.6) + 1 + r(), 1, 5), HALF.z - 0.55]; M.log(`${a.name} came to the glass to look at you`); } }
 }
 // How high the crest stands: full at a rival, half when curious, nearly folded at rest.
-const CREST = { threaten: 1, 'look in': 0.5, herd: 0.3, court: 0.95, border: 0.4, chase: 0.4, inspect: 0.55, guard: 0.3, tend: 0.2, sleep: 0.05, rest: 0.1, hide: 0, bolt: 0 };
+const CREST = { threaten: 1, drive: 0.9, 'look in': 0.5, herd: 0.3, court: 0.95, border: 0.4, chase: 0.4, inspect: 0.55, guard: 0.3, tend: 0.2, sleep: 0.05, rest: 0.1, hide: 0, bolt: 0 };
 function fins(M, a, mate) {
   let c = CREST[a.state] ?? 0.2; if (M.t > (a.lookT || 0)) { a.lookT = M.t + 0.5; a.met = 0; for (const b of M.near(a.x, a.y, a.z, a.state === 'border' ? 1.5 : 0.8)) if (b !== a && b !== mate && b.swims && b.species !== 'oto') { a.met = a.state === 'border' ? 0.9 : 0.5; break; } }
   if (a.state !== 'sleep' && a.state !== 'hide' && a.state !== 'bolt') c = Math.max(c, a.met);
@@ -79,15 +77,46 @@ function shoo(M, b) {
   for (const c of M.by.cory) if (dist(c, b) < 1.8 && c.state !== 'air dash') { leave(c); setState(M, c, 'scurry', 4 + c.rand() * 2); c.until = M.t + 4 + c.rand() * 2; c.settleT = M.t + (c === b ? 0 : 0.1 + c.rand() * 0.9); let best = null, bs = -99; for (let i = 0; i < 14; i++) { const t = Math.atan2(c.z - h[2], c.x - h[0]) + (c.rand() - 0.5) * 2.4, r = 1.6 + c.rand() * 1.4, x = clamp(c.x + Math.cos(t) * r, -HALF.x + 0.5, HALF.x - 0.5), z = clamp(c.z + Math.sin(t) * r, -HALF.z + 0.5, HALF.z - 0.5), v = Math.hypot(x - h[0], z - h[2]) - Math.hypot(x - b.x, z - b.z) * 0.3; if (v > bs && M.nav.hard(x, M.nav.bedAt(x, z) + 0.2, z) > 0.24 && M.nav.roofAt(x, z) > 0.14) { bs = v; best = [x, 0, z]; } } c.goal = best || pick(M, c, 2.6); }
   G.shooed = M.t; if (Math.hypot(G.p[0] - h[0], G.p[2] - h[2]) < 2.4) G.until = Math.min(G.until, M.t + 3); // and look for another place
 }
+// ---- how a visitor is made to leave ----
+// Nothing here runs in an order. Every moment he picks what suits: how heated he is, who it is, how it stands and how close, and what he has just done. His heat rises while the other stays
+// and falls when it gives way, so one leaves at the sight of his fins and another has to be pushed off the sand with the mouth. The acts are those described for small cichlids:
+// broadside with the fins up, head-on with the gills flared, a rush that stops short, a push with the closed mouth, and a nip.
+function drive(M, a, b) { a.target = b; a.heat = 0.12 + a.aggro * 0.25 + a.rand() * 0.25 + (b.seen > M.t - 60 ? 0.25 : 0); b.seen = M.t; a.act = null; a.actT = 0; a.touched = 0; setState(M, a, 'drive', 22); }
+function give(M, a, b, hard) { // how the other one takes it
+  b.fear = clamp(b.fear + 0.12 * hard, 0, 1); const c = Math.atan2(b.z - a.z, b.x - a.x);
+  if (b.species === 'cory') { if (hard > 0.8 && a.rand() < 0.4 && M.t > (M.shooT || 0)) shoo(M, b); else { leave(b); const w = guarded(M); let best = null, bs = -9; for (let i = 0; i < 12; i++) { const t = Math.atan2(b.z - w[2], b.x - w[0]) + (b.rand() - 0.5) * 2.2, r = 1 + b.rand() * 1.2, x = clamp(b.x + Math.cos(t) * r, -HALF.x + 0.5, HALF.x - 0.5), z = clamp(b.z + Math.sin(t) * r, -HALF.z + 0.5, HALF.z - 0.5), v = Math.hypot(x - w[0], z - w[2]) + 0.3 * Math.cos(t - c); if (v > bs && M.nav.hard(x, M.nav.bedAt(x, z) + 0.2, z) > 0.24 && M.nav.roofAt(x, z) > 0.14) { bs = v; best = [x, 0, z]; } } setState(M, b, 'scurry', 2 + b.rand() * 2.5); b.settleT = M.t; b.goal = best || pick(M, b, 2.6); } }
+  else if (hard > 0.8) startle(M, b, a.x, a.z, 0.3); else { b.wx = Math.cos(c); b.wz = Math.sin(c); b.ws = Math.max(b.ws, 1.6); b.hover = false; b.nextSteer = M.t + 0.35 + b.rand() * 0.4; }
+}
+function press(M, a) {
+  const b = a.target, t = M.t, w = guarded(M), dt = 1 / 12, done = (say) => { a.act = null; a.presses = null; a.until = 0; if (say) M.log(`${a.name} ${say} ${b.species === 'cory' ? b.name : 'an intruder'}`); };
+  if (!b || a.fear > 0.6) return done(); const home = a.round ? 9 : Math.hypot(b.x - w[0], b.z - w[2]), dx = b.x - a.x, dz = b.z - a.z, r = Math.hypot(dx, dz) || 1, off = Math.hypot(r, b.y - a.y), n = a.len * 0.5, to = Math.atan2(dz, dx), R = M.brood?.out ? 1.75 : 1.45, armour = b.species === 'cory', going = b.esc > 0 || b.state === 'scurry' || (b.speed * b.len > 0.35 && Math.cos(b.yaw - to) > 0.3);
+  a.heat = clamp(a.heat + dt * (going ? -0.3 : (a.round ? 0.05 : 0.09 + 0.1 * clamp(1.4 - home, 0, 1))), 0, 1);
+  if (off > 2.6 || (going && a.stateT > 1.2 && (home > R || (a.round && off > 0.9))) || a.stateT > 20 || (going && a.touched && off > 1)) return done(a.touched ? (armour ? 'pushed' : 'nipped') : 'saw off');
+  if (!a.act || t > a.actT) { // what next?
+    const h = a.heat, q = (k, v) => (v * (a.last === k ? 0.35 : 1)) + a.rand() * 0.35, near = off < 1.4 ? 1 : 0.4, U = { side: q('side', 0.55 - h * 0.45), front: q('front', 0.35 + 0.3 * h - h * h * 0.4), dash: q('dash', (armour ? 0.1 : 0.3) + h * 0.35) * (off > 0.7 ? 1 : 0.5), push: q('push', (armour ? 0.42 : 0.15) + h * (armour ? 0.95 : 0.5)) * near, nip: q('nip', (armour ? 0.05 : 0.22) + h * (armour ? 0.55 : 0.9)) * near };
+    if (home < 0.7 && caring(M) && !a.round) { U.push += 0.3; U.nip += 0.2; U.side -= 0.3; } let k = 'side'; for (const p in U) if (U[p] > U[k]) k = p; a.act = k; a.last = k; a.met2 = false; a.actT = t + { side: 1.1 + a.rand() * 1.6, front: 0.8 + a.rand() * 1.3, dash: 0.7 + a.rand() * 0.4, push: 2.2 + a.rand() * 1.4, nip: 1.9 }[k]; a.aim = a.rand() < 0.65 ? -0.3 : 0.05; a.hand = a.rand() < 0.5 ? -a.hand : a.hand;
+  }
+  // The place his mouth goes for: the root of the tail or the flank.
+  const u = a.aim * b.len, v = b.speed * b.len * Math.min(0.35, r * 0.4), gx = b.x + Math.cos(b.yaw) * (u + v), gz = b.z + Math.sin(b.yaw) * (u + v), gy = b.y + (armour ? b.len * 0.13 : 0), mx = a.x + Math.cos(a.yaw) * n, mz = a.z + Math.sin(a.yaw) * n, my = a.y + Math.sin(a.pitch) * n, gap = Math.hypot(gx - mx, gy - my, gz - mz), hit = 0.065 + b.len * (armour ? 0.17 : 0.13);
+  const aim = Math.atan2(gz - a.z, gx - a.x), flat = Math.hypot(gx - a.x, gz - a.z), go = (v) => { toward(a, gx, gy + clamp(flat - n, 0, 0.3) * 0.3 + (armour ? 0.07 : 0), gz, v); a.face = aim; if (flat < 1) a.nose = clamp(Math.atan2(gy - a.y, Math.max(flat, 0.2)), -0.75, 0.4); }; // comes from a little above, nose first
+  switch (a.act) {
+    case 'side': a.hover = true; toward(a, b.x, b.y + 0.1, b.z, 0.35); if (off > 1.1) { a.hover = false; a.ws = 1.1; break; } a.face = to + a.hand * 1.2; a.shimmy = Math.sin(t * 5 + a.seed * 9) > 0.3; a.flare = 0.3; break;
+    case 'front': toward(a, b.x, b.y + 0.06, b.z, off > 1 ? 1 : 0.4); a.hover = off < 1; a.face = to; a.nose = -0.16; a.flare = 1; if (gap < hit + 0.05) a.ws = 0; break; // head down, gills out, a little nearer
+    case 'dash': if (a.met2 || gap < 0.28) { a.met2 = true; a.hover = true; a.face = to; a.ws = 0; a.flare = 0.8; } else go(2.6); break; // a rush that stops short
+    case 'push': go(gap < 0.25 ? 0.6 : 1.05); a.presses = b; a.flare = 0.15; if (gap < hit) { if (!a.met2) { a.met2 = true; a.bite = 0.5; a.touched++; a.actT = t + 0.5 + a.rand() * 1.1; } a.ws = 0.75; a.hover = false; a.heat = Math.max(0, a.heat - 0.02); if (t > a.actT - 0.12) { give(M, a, b, armour ? 0.5 : 0.6); a.act = null; } } break; // closed mouth, and leans in
+    case 'nip': if (a.met2) { a.hover = true; a.face = to; toward(a, a.x * 2 - b.x, a.y, a.z * 2 - b.z, 0.5); } else { a.presses = null; go(gap < 0.6 ? 2.7 : 1.7); if (gap < hit + 0.02) { a.met2 = true; a.bite = 1; a.touched++; a.heat *= 0.7; a.actT = t + 0.35 + a.rand() * 0.5; give(M, a, b, 1); } } break; // and backs off
+  }
+  if (off > 0.95 || (off > 0.6 && a.act !== 'push' && a.act !== 'nip')) avoid(M, a, 0.3, 0.3); else if (M.nav.hard(a.x, a.y, a.z) < 0.2) avoid(M, a, 0.2, 0.2);
+}
 export function steerRam(M, a) {
   const h = M.ramHome, mate = a.mate, t = M.t; fins(M, a, mate);
   a.hover = false; a.face = null; a.nose = 0; a.steep = 0; a.shimmy = false; a.chew = false; a.over = 0; a.flut = undefined; if (a.pk && !['clean stone', 'sift'].includes(a.state)) a.pk = null;
-  a.goal ||= [h[0], h[1] + 0.5, h[2]];
-  a.patternT = a.fear > 0.3 ? 0.9 : a.brood ? a.brood : a.state === 'court' || a.state === 'clean stone' ? -0.8 : a.state === 'threaten' || a.state === 'chase' ? 0.25 : 0;
-  a.spreadT = { court: 1, threaten: 1, border: 0.8, chase: 0.3, 'look in': 0.7, bolt: 0.2, sleep: 0.3, rest: 0.45 }[a.state] ?? 0.55;
-  const d = M.den, cave = d && (a.state === 'look in' || a.state === 'tend' || a.state === 'hide' || (a.female && (a.state === 'sleep' || (a.state === 'guard' && !M.brood?.out))));
-  if (a.tight && !cave) { denWay(M, a, 9, 0.45, a.state === 'threaten' || a.state === 'chase' ? 1.4 : 0.9, toward); if (a.tight) return; }
-  if (!a.tight && a.state !== 'chase' && a.state !== 'bolt' && a.state !== 'hide' && !(a.female && M.brood?.stage === 'spawn') && feed(M, a, (f) => f.y < WATER_Y - 0.6, 1.5)) return avoid(M, a, 0.4, 0.2);
+  a.goal ||= [h[0], h[1] + 0.5, h[2]]; a.flare = 0; a.presses = null;
+  a.patternT = a.fear > 0.3 ? 0.9 : a.brood ? a.brood : a.state === 'court' || a.state === 'clean stone' ? -0.8 : a.state === 'drive' || a.state === 'chase' ? 0.25 : 0;
+  a.spreadT = { court: 1, drive: 0.9, border: 0.8, chase: 0.3, 'look in': 0.7, bolt: 0.2, sleep: 0.3, rest: 0.45 }[a.state] ?? 0.55;
+  const d = M.den, cave = d && (a.state === 'look in' || a.state === 'tend' || a.state === 'hide' || (a.state === 'fetch' && M.brood?.held.length && a.homing) || (a.female && (a.state === 'sleep' || (a.state === 'guard' && !M.brood?.out))));
+  if (a.tight && !cave) { denWay(M, a, 9, 0.45, a.state === 'drive' || a.state === 'chase' ? 1.4 : 0.9, toward); if (a.tight) return; }
+  if (!a.tight && a.state !== 'chase' && a.state !== 'bolt' && a.state !== 'hide' && a.state !== 'fetch' && a.state !== 'drive' && !(a.female && M.brood?.stage === 'spawn') && feed(M, a, (f) => f.y < WATER_Y - 0.6, 1.5)) return avoid(M, a, 0.4, 0.2);
   const go = (p, v, stop = 0.2) => { const l = toward(a, p[0], p[1], p[2], v); if (l < stop) { a.hover = true; a.face = a.face ?? a.yaw; a.ws = Math.min(0.12, l); } else if (l < 0.8) a.ws = Math.max(0.25, v * l / 0.8); return l; };
   switch (a.state) {
     case 'guard': { // she looks out of the cave, he hangs a little off it, or by the young; both turn to whoever passes
@@ -109,17 +138,22 @@ export function steerRam(M, a) {
       const deep = M.brood?.stage === 'spawn' ? 0.62 : 0.86; if (denWay(M, a, deep, 0.5, 0.8, toward)) { a.face = wrap(d.yaw + Math.PI) + 0.14 * Math.sin(t * 0.6 + a.seed * 9); a.flut = 0.8; a.shimmy = M.brood?.stage === 'spawn' && Math.sin(t * 0.8 + a.seed * 7) > 0.55; } break;
     }
     case 'herd': { // out with the young: a little way, a stop, never further than they can follow; now and then a flick of the fins calls them in
-      const b = M.brood; if (!b?.out && !d.holds(b.x, b.y, b.z)) break; const lag = Math.hypot(b.x - a.x, b.z - a.z);
+      const b = M.brood; if (!b?.out && !d.holds(b.x, b.y, b.z)) break; const lag = Math.hypot(b.x - a.x, b.z - a.z) - (b.stage === 'young' ? 0.7 : 0);
       if (!a.herd || M.t > a.herdT) { const c = d.mouth, was = Math.atan2(a.z - c[2], a.x - c[0]); a.herd = null; for (let i = 0; i < 24 && !a.herd; i++) { const k = Math.abs(wrap(was - d.yaw)) < 1.9 ? was + (a.rand() - 0.5) * 2.2 : d.yaw + (a.rand() - 0.5) * 2, r = 0.7 + a.rand() * 1.9, x = c[0] + Math.cos(k) * r, z = c[2] + Math.sin(k) * r, y = M.nav.bedAt(x, z) + 0.34; if (Math.abs(x) < HALF.x - 0.7 && Math.abs(z) < HALF.z - 0.7 && M.nav.clear(x, y, z) > 0.24 && M.nav.reachable(x, y + 0.1, z) && M.nav.leaf(x, y, z) < 0.35 && M.nav.roofAt(x, z) > 0.15 && Math.hypot(x - a.x, z - a.z) < 1.8) a.herd = [x, y, z]; } a.herd ||= d.place(1.35, 0.6); a.herdT = M.t + 14 + a.rand() * 16; a.stopT = 0; }
       const l = go(a.herd, 0.62, 0.16); if (lag > 0.5) { a.ws *= clamp(1.6 - lag * 1.6, 0, 1); if (lag > 0.9) { toward(a, b.x, b.y + 0.2, b.z, 0.7); if (M.t > (a.callT || 0)) { a.callT = M.t + 5; a.flick = M.t; } } }
       if (l < 0.2) { a.hover = true; a.face = a.yaw + 0.1 * Math.sin(t * 0.5 + a.seed * 7); a.nose = Math.sin(t * 0.43 + a.seed * 5) > 0.35 ? -0.3 : 0; a.chew = a.nose < 0; } break;
     }
-    case 'chase': { const b = a.target; if (b && dist(b, a.round || !d ? { x: h[0], y: h[1], z: h[2] } : { x: guarded(M)[0], y: ward[1], z: ward[2] }) < (a.round ? a.round.R + 0.6 : 2.3)) { toward(a, b.x, b.y + 0.05, b.z, a.round ? 2.9 : 4.2); b.fear = Math.max(b.fear, 0.35); if (b === mate) { b.until = Math.max(b.until, t + 0.3); if (dist(a, b) < 0.5) a.until = 0; } } else a.until = 0;
-      if (a.speed > 1.8) for (const q of M.near(a.x, a.y, a.z, 1.1)) if (q.shoal && q.esc <= 0 && t - (q.scared ?? -9) > 4) { startle(M, q, a.x, a.z, 0.8); break; } // a chase through a school sends it flying
+    case 'fetch': { // takes up a stray, and another if it is near, and sets them down in the cave; from there they find their own way back
+      const B = M.brood; let f = a.homing ? null : B.lost(); if (f && B.held.length && Math.hypot(f.x - a.x, f.z - a.z) > 0.9) f = null; if (B.held.length > 2) f = null;
+      if (f) { const c = Math.cos(a.yaw), s = Math.sin(a.yaw), n = a.len * 0.48, l = Math.hypot(f.x - a.x - c * n, f.y - a.y + 0.02, f.z - a.z - s * n), r = Math.hypot(f.x - a.x, f.z - a.z) || 1; toward(a, f.x - ((f.x - a.x) / r) * n * 0.8, f.y + 0.02, f.z - ((f.z - a.z) / r) * n * 0.8, l > 0.8 ? 1.15 : 0.55); a.face = Math.atan2(f.z - a.z, f.x - a.x); a.hover = r < 0.7; a.chew = l < 0.3; if (l < 0.17) { B.take(f); a.bite = 1; } }
+      else if (B.held.length) { a.homing = true; a.flut = 0.8; if (denWay(M, a, 0.34, 0.36, 1, toward)) { a.face = wrap(d.yaw + Math.PI); a.nose = -0.25; a.chew = true; } }
+      else { a.homing = false; a.until = 0; } if (a.stateT > 45 && !B.held.length) { a.homing = false; a.until = 0; for (const q of B.fry) q.stray = 0; } if (a.hover && f) return avoid(M, a, 0.12, 0.2); break;
+    }
+    case 'chase': { const b = a.target; if (b && dist(b, a.round || !d ? { x: h[0], y: h[1], z: h[2] } : { x: guarded(M)[0], y: ward[1], z: ward[2] }) < (a.round ? a.round.R + 0.6 : 2.3)) { toward(a, b.x, b.y + 0.05, b.z, b.shoal ? 2 : a.round ? 2.9 : 4.2); b.fear = Math.max(b.fear, 0.35); if (b === mate) { b.until = Math.max(b.until, t + 0.3); if (dist(a, b) < 0.5) a.until = 0; } } else a.until = 0;
       break; }
     case 'border': { const w = a.round; if (!w) { a.until = 0; break; } if (w.i >= w.pts.length || a.stateT > 85) { a.until = 0; break; } const p = w.pts[w.i], l = toward(a, ...p, 0.8 + 0.25 * Math.sin(t * 0.5 + a.seed * 20)); if (w.at !== w.i) { w.at = w.i; w.t = t; } if (l < 0.45 || t - w.t > 9) w.i++; break; } // slowly, never quite stopping
     case 'bolt': { const l = go(a.goal, 3.6, 0.3); if (l < 0.4) a.until = 0; break; }
-    case 'threaten': { const b = a.target; if (b) { a.hover = true; toward(a, b.x, b.y + 0.1, b.z, 0.35); a.face = Math.atan2(b.z - a.z, b.x - a.x) + a.hand * 1.2; a.shimmy = Math.sin(t * 5) > 0.3; } break; }
+    case 'drive': return press(M, a);
     case 'court': {
       if (!mate) break;
       // Parallel and slightly offset, circling the stone; the male quivers.
@@ -149,9 +183,12 @@ export function steerRam(M, a) {
 }
 /** The schools know whose ground it is: they swing round it while one of the pair is there. */
 export function respect(M, a) {
-  if (a.esc > 0 || M.day < 0.12) return; const w = guarded(M), x = a.x - w[0], y = a.y - w[1], z = a.z - w[2], R = M.brood?.out ? 1.1 : 1.35, l = Math.hypot(x, y, z); if (l > R || l < 1e-3) return;
+  if (a.esc > 0 || M.day < 0.12) return;
+  // Whoever has him in front of them with his fins up gives way: the school opens, flows round him and closes behind him, without a fright.
+  for (const r of M.by.ram) { const s = r.state, k0 = s === 'chase' ? 1.7 : s === 'drive' ? (r.target === a ? 0.12 : 1.3) : s === 'border' ? 0.6 : 0; if (!k0) continue; const ahead = s === 'border' ? 0.2 : 0.45, x = a.x - r.x - Math.cos(r.yaw) * ahead, y = a.y - r.y, z = a.z - r.z - Math.sin(r.yaw) * ahead, l = Math.hypot(x, y, z), far = s === 'border' ? 0.9 : 1.6; if (l > far || l < 1e-3) continue; const k = (1 - l / far) * k0 * (1.5 - a.bold * 0.5); a.wx += (x / l) * k; a.wy += (y / l) * k * 0.5 + k * 0.12; a.wz += (z / l) * k; const m = Math.hypot(a.wx, a.wy, a.wz) || 1; a.wx /= m; a.wy /= m; a.wz /= m; a.ws = Math.max(a.ws, Math.min(2.4, s === 'border' ? a.ws : 0.7 + 1.5 * k)); }
+  const w = guarded(M), x = a.x - w[0], y = a.y - w[1], z = a.z - w[2], R = M.brood?.out ? 1.2 : 1.35, l = Math.hypot(x, y, z); if (l > R || l < 1e-3) return;
   let there = false; for (const r of M.by.ram) if (Math.hypot(r.x - w[0], r.z - w[2]) < 1.6 && r.state !== 'sleep') there = true; if (!there) return;
-  const k = (1 - l / R) * (1.6 - a.bold); a.wx += (x / l) * k; a.wy += (Math.max(0.15, y / l)) * k * 0.7; a.wz += (z / l) * k; const m = Math.hypot(a.wx, a.wy, a.wz) || 1; a.wx /= m; a.wy /= m; a.wz /= m;
+  const k = (1 - l / R) * (1.6 - a.bold) * (caring(M) ? 0.4 : 1); /* with young about they are sent off by him, not by a rule */ a.wx += (x / l) * k; a.wy += (Math.max(0.15, y / l)) * k * 0.7; a.wz += (z / l) * k; const m = Math.hypot(a.wx, a.wy, a.wz) || 1; a.wx /= m; a.wy /= m; a.wz /= m;
 }
 /** The pair falls out: one drives the other round the home stone, then they settle again. */
 export function ramTiff(M) {

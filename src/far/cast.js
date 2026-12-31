@@ -1,6 +1,5 @@
 // The rest of the cast: an eel that lives in the grass, the splinters it hunts, kites that sieve the open water, shingles that plough the sand, lookouts that watch everybody.
 // Plain numbers, like life.js, which hands over what all of them share. Each notices the others: that is what sets things off.
-import { alongBody } from '../core/touch.js';
 import * as B from './beasts.js';
 import { EEL } from './beasts.js';
 import { shiver, rooted } from './glow.js';
@@ -169,7 +168,7 @@ export function buildCast(X) {
       for (const a of shingles) { main(a); w(a.slot, 2, a.step, a.roll, a.light, a.seed); w(a.slot, 3, M.t + a.seed * 30, a.stride, 0, 0); }
       for (const a of lookouts) { main(a); w(a.slot, 1, ...a.g, a.lid ?? 0); w(a.slot, 2, a.out, a.open, a.light, a.seed); w(a.slot, 3, M.t, ...(a.gaze ?? a.g)); }
     },
-    touch(put) { for (const e of eels) alongBody(e.K, EEL - 3, e.T, (x, y, z, r) => put(e, x, y, z, r, e.d[0] * e.v * 0.4, 0, e.d[2] * e.v * 0.4, 0.1)); for (const k of kites) if (k.y < bed(k.x, k.z) + 1.6) put(k, k.x, k.y, k.z, k.size * 0.45, k.d[0] * k.v, 0, k.d[2] * k.v); for (const a of shingles) put(a, a.x, a.y + 0.1, a.z, a.size * 0.5 + 0.12, 0, 0, 0); let n = 0; for (const s of splinters) if (!s.gone && n < 8 && s.y < bed(s.x, s.z) + 1) { n++; put(s, s.x, s.y, s.z, 0.06, s.d[0] * s.v, 0, s.d[2] * s.v); } },
+    touch(put) { for (const e of eels) for (let i = 0; i < EEL - 4; i += 3) { const a = i * 3, b = Math.min(i + 3, EEL - 4) * 3, h = [0, 1, 2].map((k) => (e.K[a + k] - e.K[b + k]) / 2); put(e, e.K[b] + h[0], e.K[b + 1] + h[1], e.K[b + 2] + h[2], Math.max(e.T * 1.3 + 0.05, 0.13), e.d[0] * e.v * 0.4, 0, e.d[2] * e.v * 0.4, 0.1, ...h); } /* three links to a line, so that no gap is left */ for (const k of kites) if (k.y < bed(k.x, k.z) + 1.6) put(k, k.x, k.y, k.z, k.size * 0.45, k.d[0] * k.v, 0, k.d[2] * k.v); for (const a of shingles) put(a, a.x, a.y + 0.1, a.z, a.size * 0.5 + 0.12, 0, 0, 0); let n = 0; for (const s of splinters) if (!s.gone && n < 8 && s.y < bed(s.x, s.z) + 1) { n++; put(s, s.x, s.y, s.z, 0.06, s.d[0] * s.v, 0, s.d[2] * s.v); } },
     startle(p, R) { for (const s of splinters) if (gap(s, p) < R) { s.alarm = 1.2; s.from = P(p); } for (const a of shingles) if (gap(a, p) < R * 0.8) curl(a, rnd(4, 9)); for (const a of lookouts) if (gap(a, p) < R) a.hide = rnd(4, 9); for (const k of kites) if (gap(k, p) < R + 0.6) { k.fear = 1; k.to = free(1, 1); } for (const e of eels) if (hyp(e.hx - p.x, e.hz - p.z) < R && e.mode !== 'strike') { e.mode = 'sink'; e.pt = 0; e.down = null; } flare(p.x, p.z, 1); },
   };
 }

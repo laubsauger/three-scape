@@ -27,7 +27,7 @@ Put it on full screen, touch it once for the piano, and leave it running. It fol
 |---|---|
 | **In open water** | 60 cardinal tetras and 24 rummynose tetras, in schools that split up and find each other again |
 | **Just below the surface** | 7 marbled hatchetfish, waiting for insects |
-| **Around the cave** | A pair of cockatoo dwarf cichlids |
+| **Around the cave** | A pair of cockatoo dwarf cichlids, with eggs or young most of the time |
 | **On the sand** | 8 Sterba's corydoras, digging |
 | **On leaves, wood and glass** | 52 shrimp, 6 otocinclus and 6 snails, grazing on algae |
 | **On land** | 2 poison frogs, and now and then a glasswing butterfly |
@@ -40,6 +40,35 @@ Nobody follows a fixed path. Each animal gets hungry, tired, curious or scared, 
     <td width="50%"><img src="docs/media/shrimp.jpg" alt="A clear shrimp with long feelers, walking between small round leaves."></td>
   </tr>
 </table>
+
+## A family in the cave
+
+<p align="center">
+  <img src="docs/media/pair.webp" width="100%" alt="The green male passing close by, with the yellow female behind him.">
+</p>
+
+The two cichlids keep a cave under the stones. She lays about eighty eggs under its roof, guards them and fans fresh water over them. Later the young come out and follow her over the ground. When one of them wanders off, she picks it up in her mouth and carries it back to the cave.
+
+<table>
+  <tr>
+    <td width="50%"><img src="docs/media/eggs.jpg" alt="The yellow female in the dark cave, with a cluster of orange eggs on the roof behind her."></td>
+    <td width="50%"><img src="docs/media/young.jpg" alt="The female just above the ground, with her tiny young spread out below her."></td>
+  </tr>
+</table>
+
+He takes care of everybody else. When a corydoras comes too close, he spreads his fins and dances in front of it. If it doesn't understand, he chases it off.
+
+<p align="center">
+  <img src="docs/media/defend.webp" width="100%" alt="The male cichlid with his red fins spread, turning in front of a corydoras until it swims away.">
+</p>
+
+A few of the young stay until they are half grown, and then they go their own way too.
+
+<p align="center">
+  <img src="docs/media/half.jpg" width="100%" alt="Both parents above nine half grown young, which look for food between small stones on the sand.">
+</p>
+
+One round takes about two hours, and it goes on while you are away. If you want to look in right now, open the tank [with eggs](https://laubsauger.github.io/three-scape/?tank=bank&brood=eggs), [with tiny young](https://laubsauger.github.io/three-scape/?tank=bank&brood=fry) or [with half grown ones](https://laubsauger.github.io/three-scape/?tank=bank&brood=young).
 
 ## A day in the tank
 
@@ -68,22 +97,22 @@ The icon with the small tank, or `T`, brings up the others. Each has its own wat
     <td width="50%"><img src="docs/media/tank-forest.jpg" alt="Tree trunks standing in green water, with moss at their feet."></td>
   </tr>
   <tr>
-    <td align="center"><sub>Black Tea</sub></td>
-    <td align="center"><sub>The Standing Wood</sub></td>
+    <td align="center"><sub><a href="https://laubsauger.github.io/three-scape/?tank=tea">Black Tea</a></sub></td>
+    <td align="center"><sub><a href="https://laubsauger.github.io/three-scape/?tank=forest">The Standing Wood</a></sub></td>
   </tr>
   <tr>
     <td><img src="docs/media/tank-stones.jpg" alt="Grey stones on a meadow under water."></td>
     <td><img src="docs/media/tank-blue.jpg" alt="Pale rocks in clear blue water, with beams of light."></td>
   </tr>
   <tr>
-    <td align="center"><sub>Wind Over Grass</sub></td>
-    <td align="center"><sub>The Blue Shore</sub></td>
+    <td align="center"><sub><a href="https://laubsauger.github.io/three-scape/?tank=stones">Wind Over Grass</a></sub></td>
+    <td align="center"><sub><a href="https://laubsauger.github.io/three-scape/?tank=blue">The Blue Shore</a></sub></td>
   </tr>
   <tr>
     <td colspan="2"><img src="docs/media/tank-tide.jpg" width="100%" alt="Mangroves on stilt roots, half above and half below the water."></td>
   </tr>
   <tr>
-    <td colspan="2" align="center"><sub>Low Tide</sub></td>
+    <td colspan="2" align="center"><sub><a href="https://laubsauger.github.io/three-scape/?tank=tide">Low Tide</a></sub></td>
   </tr>
 </table>
 
@@ -91,9 +120,7 @@ The icon with the small tank, or `T`, brings up the others. Each has its own wat
 
 <img src="docs/media/tank-far.jpg" width="100%" alt="A plum coloured sea under a great arch, with glassy ring shaped animals, a tall five legged walker and a meadow of small red hoops.">
 
-Far From Here is a shallow sea on the moon of another planet. One rule holds it together: nothing that lives there has an end. Plants leave the ground and come back to it. The animals are rings. They swim in trains, and the last one slips through all the others to get to the front. The great arches are what is left of the ones that came before.
-
-How that world works is written down in [`docs/far/world.md`](docs/far/world.md).
+[Far From Here](https://laubsauger.github.io/three-scape/?tank=far) is a shallow sea on the moon of another planet, with its own light, plants and animals. How that world works is written down in [`docs/far/world.md`](docs/far/world.md).
 
 ## Things to try
 

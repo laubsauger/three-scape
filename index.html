@@ -126,7 +126,7 @@ const load = document.querySelector('#load'), d = new Date(), mood = (() => { co
 if (load.glow) {
   const g = load.glow, a = innerWidth / innerHeight, k = Math.max(1, 1.5 / a / 2.2), t = Math.tan(Math.atan(10.125 / 40) * (a < 1.5 ? Math.min(2.2, 1.5 / a) : 1)) * k, i = load.firstChild.style;
   n = h < 5.9 || h > 20 ? 4 : h < 9 ? 1 : h < 16.6 ? 2 : h < 20 ? 3 : 4, u = load.firstChild.firstChild, im = new Image();
-  let tank = null; try { tank = new URLSearchParams(location.search).get('tank') ?? localStorage.dioTank; } catch { /* private window */ } // another tank has stills of its own, three of them: day, evening, night
+  let tank = null; try { const q = new URLSearchParams(location.search); tank = q.get('tank') ?? (q.has('brood') ? 'bank' : localStorage.dioTank); } catch { /* private window */ } // another tank has stills of its own, three of them: day, evening, night
   if (/^[a-z]+$/.test(tank ?? '') && tank !== 'bank') { g.tiny = []; n = `${tank}-${n === 1 ? 2 : n || 4}`; }
   if (g.tiny[n]) i.backgroundImage = `url(${g.tiny[n]})`; im.onload = () => { u.style.backgroundImage = `url(${im.src})`; u.style.opacity = 1; }; im.src = `stills/${n}.webp`;
   u.style.backgroundSize = i.backgroundSize = `auto ${(g.wide[1] / t / 1.12) * 100}%`;

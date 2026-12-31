@@ -119,6 +119,8 @@ export default base({
       return { c, gp: vec4(600, 0.3, 0.012, 0.12) };
     },
   },
+  // eye: ring near the pupil, upper and lower iris; flesh: what shines through at the root of the tail
+  iris: { cardinal: [0xc8a060, 0x5a4020, 0x8a7850] }, flesh: { cardinal: 0x5a4028 },
   fins: { rummynose: [0x7a5a3a, 0x9a5a34, 0.05, 0.42], ram: [0x7f8f8c, 0xc87048, 0.22, 0.7], cory: [0x8a7c68, 0xb09a80, 0.08, 0.5] },
   arrange(by, M) {
     const R = (() => { let k = 11; return () => (k = (k * 16807) % 2147483647) / 2147483647; })(), n = by.cardinal.length;

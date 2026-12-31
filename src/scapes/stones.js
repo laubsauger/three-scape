@@ -52,8 +52,10 @@ export default base({
     });
   },
   skins: { cardinal: ({ s, y, py, light, fine, vec3, vec4, float, mix, smoothstep, abs }) => { // yellow-green all along the back, a brighter thread through it, clear below
-    const back = smoothstep(-0.02, 0.045, y), thread = smoothstep(0.016, 0.005, abs(py.sub(0.022))).mul(smoothstep(0.2, 0.3, s)), c = mix(vec3(0.2, 0.2, 0.15), vec3(0.17, 0.26, 0.015), back).toVar();
-    c.assign(mix(c, vec3(0.3, 0.42, 0.02), thread.mul(0.8))); c.mulAssign(fine.mul(0.15).add(1)); c.mulAssign(light.mul(0.35).add(0.65)); return { c, gp: vec4(545, 0.5, back.mul(0.12).add(thread.mul(0.12)).add(0.03), 0.9), m: float(0) };
+    const back = smoothstep(-0.06, 0.015, y), thread = smoothstep(0.016, 0.005, abs(py.sub(0.022))).mul(smoothstep(0.2, 0.3, s)), c = mix(vec3(0.065, 0.08, 0.035), vec3(0.055, 0.11, 0.006), back).toVar();
+    c.assign(mix(c, vec3(0.2, 0.32, 0.015), thread.mul(0.8))); c.mulAssign(fine.mul(0.15).add(1)); c.mulAssign(light.mul(0.35).add(0.65)); return { c, gp: vec4(545, 0.5, back.mul(0.12).add(thread.mul(0.12)).add(0.03), 0.2), m: float(0) };
   } },
+  // eye: ring near the pupil, upper and lower iris; flesh: what shines through at the root of the tail
+  iris: { cardinal: [0x9aa488, 0x2c3420, 0x4a5240] }, flesh: { cardinal: 0x6c7048 }, seep: { cardinal: 0.35 },
   fins: { cardinal: [0x9aa070, 0xa0a860, 0.05, 0.35] },
 });

@@ -3,23 +3,30 @@ import { FISH, S } from './species.js';
 import { PIVOT } from './fishmesh.js';
 import { HALF } from '../config.js';
 import { clamp } from './brain.js';
+import { waveSize, waveAt } from './motion.js';
 import { spineAt, RIDE } from './loach.js';
 import { felt } from './walkers.js';
 
 const NEAR = 0.13; // how far off a shrimp's feelers and the hairs on its legs notice a fish
 const AT = [0.06, 0.22, 0.38, 0.54, 0.72, 0.92], N = AT.length, LONG = 0.1, TAU = Math.PI * 2;
 const at = (t, s) => { let i = 0; while (i < S.length - 2 && S[i + 1] < s) i++; const k = (s - S[i]) / (S[i + 1] - S[i]); return t[i] + (t[i + 1] - t[i]) * k; };
-const SHAPE = {}; for (const [n, sp] of Object.entries(FISH)) SHAPE[n] = AT.map((s) => { const u = at(sp.U, s), d = at(sp.D, s); return { x: PIVOT - s, y: (u - d) / 2, h: (u + d) / 2, w: at(sp.W, s) }; }).concat({ x: PIVOT - 1 - sp.caudal.len * 0.42, y: 0, h: sp.caudal.len * 0.36, w: 0.02 }); // and the tail fin, FIN, which only the walkers feel
+const SHAPE = {}, WIDEST = {}; const bodies = () => { for (const [n, sp] of Object.entries(FISH)) SHAPE[n] = AT.map((s) => { const u = at(sp.U, s), d = at(sp.D, s); return { x: PIVOT - s, y: (u - d) / 2, h: (u + d) / 2, w: at(sp.W, s) }; }).concat({ x: PIVOT - 1 - sp.caudal.len * 0.42, y: 0, h: sp.caudal.len * 0.36, w: 0.02 }); }; bodies(); // and the tail fin, FIN
 const row = (x, y, h, w) => x.map((v, i) => ({ x: v, y: y[i], h: h[i], w: w[i] })); // the walkers, by hand: along the body, above its axis, half height, half width
 SHAPE.amano = SHAPE.cherry = row([0.33, 0.2, 0.06, -0.1, -0.25, -0.4], [0.02, 0, 0, 0.01, 0, -0.03], [0.05, 0.08, 0.085, 0.08, 0.065, 0.045], [0.045, 0.065, 0.065, 0.06, 0.05, 0.06]);
 SHAPE.snail = row([0.36, 0.2, 0.06, -0.08, -0.22, -0.36], [0.05, 0.12, 0.17, 0.17, 0.12, 0.05], [0.06, 0.13, 0.18, 0.18, 0.12, 0.05], [0.13, 0.17, 0.2, 0.2, 0.17, 0.12]);
-const FIN = N, ORDER = [1, 0, 2, 3, 4, 5, FIN], AHEAD = 2, TURN = new Float64Array((N + 1) * 4); // from the pivot forward, then from the pivot back
-const WIDEST = {}; for (const n in SHAPE) WIDEST[n] = Math.max(LONG, ...SHAPE[n].map((k) => Math.max(k.h, k.w)));
-WIDEST.kuhli = RIDE; const tmp = [0, 0, 0], span = (a) => (a.trail ? a.len * 1.7 : a.len);
+const BIG = 5, FIN = N, ORDER = [1, 0, 2, 3, 4, 5, FIN, FIN + 1, FIN + 2, FIN + 3, FIN + 4, FIN + 5], AHEAD = 2, TURN = new Float64Array((N + 1 + BIG) * 4);
+// The cichlids carry fins as large as sails. Other fish feel them too: the end of the tail, the back of the dorsal and anal fins, the middle and the front of the dorsal.
+const sails = () => { const sp = FISH.ram; if (!sp) return; const big = sp.dorsal.h1 / 0.3, end = (sp.caudal.streamer || 0) * 0.7; SHAPE.ram = SHAPE.ram.concat([{ x: PIVOT - 1 - sp.caudal.len * 0.9 - end * 0.5, y: 0, h: sp.caudal.len * 0.34 + end * 0.3, w: 0.02 }, { x: PIVOT - 0.88, y: 0.1 + 0.07 * big, h: 0.05 + 0.07 * big, w: 0.02 }, { x: PIVOT - 0.88, y: -0.09 - 0.06 * big, h: 0.05 + 0.06 * big, w: 0.02 }, { x: PIVOT - 0.62, y: 0.17, h: 0.1, w: 0.022 }, { x: PIVOT - 0.4, y: 0.2, h: 0.1, w: 0.022 }]); };
+const whole = (a) => (a.trail || a.species === 'oto' ? N : a.species === 'ram' && a.balls.length > (N + 1) * 3 ? N + 1 + BIG : N + 1); // body and fins, for fish among themselves // from the pivot forward, then from the pivot back
+const widths = () => { for (const n in SHAPE) WIDEST[n] = Math.max(LONG, ...SHAPE[n].map((k) => Math.max(k.h, k.w)));
+WIDEST.kuhli = RIDE; }; sails(); widths();
+/** Measures the fish again, once a tank has cast its own. */
+export function remeasure() { bodies(); sails(); widths(); }
+const tmp = [0, 0, 0], span = (a) => (a.trail ? a.len * 1.7 : a.len);
 
 /** World positions of the balls, and the three axes of the body. The same curve as spine() in fishpose.js. */
 export function pose(a) {
-  const B = (a.balls ||= new Float32Array((N + 1) * 3)), X = (a.axes ||= new Float32Array(9)), [x, y, z, w] = a.q, L = a.len, shape = SHAPE[a.species], n = shape.length;
+  const B = (a.balls ||= new Float32Array(Math.max(N + 1, SHAPE[a.species].length) * 3)), X = (a.axes ||= new Float32Array(9)), [x, y, z, w] = a.q, L = a.len, shape = SHAPE[a.species], n = shape.length;
   X[0] = 1 - 2 * (y * y + z * z); X[1] = 2 * (x * y + w * z); X[2] = 2 * (x * z - w * y); X[3] = 2 * (x * y - w * z); X[4] = 1 - 2 * (x * x + z * z); X[5] = 2 * (y * z + w * x); X[6] = 2 * (x * z + w * y); X[7] = 2 * (y * z - w * x); X[8] = 1 - 2 * (x * x + y * y);
   if (a.trail) { for (let i = 0; i < N; i++) { spineAt(a, AT[i], tmp); B[i * 3] = tmp[0]; B[i * 3 + 1] = tmp[1]; B[i * 3 + 2] = tmp[2]; } return; }
   const r = a.attached ? a.ride || 0 : 0, ox = a.x + (a.nx || 0) * r, oy = a.y + (a.ny || 0) * r, oz = a.z + (a.nz || 0) * r;
@@ -27,7 +34,7 @@ export function pose(a) {
   let cx = 0, cz = 0, at = 0; const turned = (x) => (x > 0 ? a.bend * x * 0.25 : a.bend * x - (a.bendB || 0) * x * x);
   for (let o = 0; o < n; o++) { const i = ORDER[o], to = shape[i].x; if (o === AHEAD) cx = cz = at = 0; const st = (to - at) / 2; for (let j = 0.5; j < 2; j++) { const h = turned(at + st * j); cx += Math.cos(h) * st; cz += Math.sin(h) * st; } at = to; const h = turned(to); TURN[i * 4] = cx; TURN[i * 4 + 1] = cz; TURN[i * 4 + 2] = Math.cos(h); TURN[i * 4 + 3] = Math.sin(h); }
   for (let i = 0; i < n; i++) {
-    const k = shape[i], s = (PIVOT - k.x) / 1.25, A = (s * s * 0.1625 - s * 0.0825 + 0.02) * a.amp * 1.25, wave = A * Math.sin((s - a.phase) * TAU), side = (TURN[i * 4 + 1] + TURN[i * 4 + 2] * wave) * L, u = (TURN[i * 4] - TURN[i * 4 + 3] * wave) * L, v = k.y * L;
+    const k = shape[i], s = (PIVOT - k.x) / 1.25, wave = waveSize(s) * a.amp * Math.sin((waveAt(s) - a.phase) * TAU), side = (TURN[i * 4 + 1] + TURN[i * 4 + 2] * wave) * L, u = (TURN[i * 4] - TURN[i * 4 + 3] * wave) * L, v = k.y * L;
     B[i * 3] = ox + X[0] * u + X[3] * v + X[6] * side; B[i * 3 + 1] = oy + X[1] * u + X[4] * v + X[7] * side; B[i * 3 + 2] = oz + X[2] * u + X[5] * v + X[8] * side;
   }
 }
@@ -36,10 +43,10 @@ export const reach = (a, i, x, y, z) => { if (a.trail) return a.len * RIDE; cons
 
 const hit = { d: 0, x: 0, y: 0, z: 0, i: 0, j: 0 };
 /** The deepest contact between two posed bodies: depth, and the direction from b to a. */
-function contact(a, b, na = N, nb = N, wide = 0.03) {
+function contact(a, b, na = N, nb = N, wide = 0.03) { // two fins may brush each other, that is what fins do
   hit.d = -1; const A = a.balls, B = b.balls, far = a.len * WIDEST[a.species] + b.len * WIDEST[b.species] + wide;
   for (let i = 0; i < na; i++) for (let j = 0; j < nb; j++) {
-    let x = A[i * 3] - B[j * 3], y = A[i * 3 + 1] - B[j * 3 + 1], z = A[i * 3 + 2] - B[j * 3 + 2]; const l = Math.hypot(x, y, z); if (l > far) continue;
+    if (i >= FIN && j >= FIN) continue; let x = A[i * 3] - B[j * 3], y = A[i * 3 + 1] - B[j * 3 + 1], z = A[i * 3 + 2] - B[j * 3 + 2]; const l = Math.hypot(x, y, z); if (l > far) continue;
     if (l < 1e-4) { x = a.axes[6]; y = a.axes[7]; z = a.axes[8]; } else { x /= l; y /= l; z /= l; }
     const d = reach(a, i, x, y, z) + reach(b, j, x, y, z) - l; if (d > hit.d) { hit.d = d; hit.x = x; hit.y = y; hit.z = z; hit.i = i; hit.j = j; }
   }
@@ -48,7 +55,7 @@ function contact(a, b, na = N, nb = N, wide = 0.03) {
 const walks = (a) => a.anim || a.species === 'snail', tailed = (a) => a.swims && !a.trail; // a fish is steered from a point well ahead of its middle: towards a walker it is measured from the middle, or its tail would sweep through unseen
 /** How fast the ball i of a fish moves: its way, its turn and the beat of its tail. */
 function moving(a, i, out) {
-  const X = a.axes, k = SHAPE[a.species][i], s = (PIVOT - k.x) / 1.25, A = (s * s * 0.1625 - s * 0.0825 + 0.02) * a.amp * 1.25, L = a.len, side = L * (a.yr * k.x - A * TAU * a.freq * Math.cos((s - a.phase) * TAU)), on = a.speed * L;
+  const X = a.axes, k = SHAPE[a.species][i], s = (PIVOT - k.x) / 1.25, A = waveSize(s) * a.amp, L = a.len, side = L * (a.yr * k.x - A * TAU * a.freq * Math.cos((waveAt(s) - a.phase) * TAU)), on = a.speed * L;
   out[0] = X[0] * on + X[6] * side; out[1] = X[1] * on + X[7] * side; out[2] = X[2] * on + X[8] * side; return out;
 }
 const pairs = (M, fn) => {
@@ -72,19 +79,21 @@ export function collide(M, dt) {
   };
   const stands = (a) => a.attached && !a.swims, rank = (a) => (a.trail || (a.species === 'oto' && a.attached) ? 3 : a.species === 'snail' ? 2 : stands(a) ? 1 : 0); // the higher does not give way to the lower
   const part = (a, b, again, mixed) => {
-    const c = mixed ? contact(a, b, tailed(a) ? N + 1 : N, tailed(b) ? N + 1 : N, NEAR) : contact(a, b), skin = 0.022;
+    const c = mixed ? contact(a, b, tailed(a) ? N + 1 : N, tailed(b) ? N + 1 : N, NEAR) : contact(a, b, whole(a), whole(b)), skin = a.low && b.low ? 0.045 : 0.022; // on the ground they keep a little more room
     if (mixed && c.d > -NEAR) { const f = tailed(a) ? a : b, w = f === a ? b : a, s = f === a ? -1 : 1, i = f === a ? c.i : c.j, X = c.x * s, Y = c.y * s, Z = c.z * s, v = moving(f, i, tmp); felt(M, w, f, c.d, X, Y, Z, Math.max(v[0] * X + v[1] * Y + v[2] * Z, 0.6 * Math.hypot(v[0], v[1], v[2])), i === FIN); }
     if (c.d < -skin) return;
-    const ra = rank(a), rb = rank(b), both = ra === 3 && rb === 3 && !a.trail && !b.trail, ma = !both && (ra === 3 || ra > rb) ? 0 : b.len ** 2, mb = !both && (rb === 3 || rb > ra) ? 0 : a.len ** 2, sum = ma + mb; if (!sum) return; const wa = !!a.low === !!b.low || !ma || !mb ? ma / sum : a.low ? 0.15 : 0.85; // one that lies on the ground cannot give way downwards
-    const d = c.d; let { x, y, z } = c, need = 1; if (a.low || b.low) { y = a.low && b.low ? 0 : y; const l = Math.hypot(x, y, z); if (l < 0.2) { x = a.axes[6]; z = a.axes[8]; } else { x /= l; y /= l; z /= l; need = 1 / Math.max(l, 0.4); } } // on the ground they part sideways, and that takes a longer way
-    const m = Math.min(Math.max(d, 0) * 0.85 * need + skin * k * 0.5 * Math.min(1, (d + skin) / skin), (both ? 0.25 : 1.8) * dt); // two otos on one spot slide apart slowly
-    for (const [f, w, s] of [[a, wa, 1], [b, 1 - wa, -1]]) { if (!w) continue; shift(f, x * s, y * s, z * s, m * w); if (!again && !f.anim && !f.attached) f.yr += clamp((-f.axes[2] * x + f.axes[0] * z) * s, -1, 1) * w * dt * 9; } // and turns away from it
-    if (!again && d > 0 && a.low && b.low) { pose(a); pose(b); part(a, b, true); }
+    const soft = (c.i >= FIN || c.j >= FIN) && !a.low && !b.low; // a fin gives way gently, or a dense school would twitch
+    const ra = rank(a), rb = rank(b), both = ra === 3 && rb === 3 && !a.trail && !b.trail, ma = !both && (ra === 3 || ra > rb) ? 0 : b.len ** 2, mb = !both && (rb === 3 || rb > ra) ? 0 : a.len ** 2, sum = ma + mb; if (!sum) return; let wa = !!a.low === !!b.low || !ma || !mb ? ma / sum : a.low ? 0.15 : 0.85; // one that lies on the ground cannot give way downwards
+    const d = c.d; let { x, y, z } = c, need = 1; if (a.presses === b) wa = 0.15 + 0.75 * Math.abs(y) * (b.low ? 1 : 0); else if (b.presses === a) wa = 0.85 - 0.75 * Math.abs(y) * (a.low ? 1 : 0); // whoever is pushed on purpose is the one that moves
+      if (a.low || b.low) { y = a.low && b.low ? 0 : y; const l = Math.hypot(x, y, z); if (l < 0.2) { x = a.axes[6]; z = a.axes[8]; } else { x /= l; y /= l; z /= l; need = 1 / Math.max(l, 0.4); } } // on the ground they part sideways, and that takes a longer way
+    const m = Math.min(Math.max(d, 0) * (soft ? 0.3 : 0.85) * need + skin * k * 0.5 * Math.min(1, (d + skin) / skin), (both ? 0.25 : soft ? 0.5 : 1.8) * dt); // two otos on one spot slide apart slowly
+    for (const [f, w, s] of [[a, wa, 1], [b, 1 - wa, -1]]) { if (!w) continue; shift(f, x * s, y * s, z * s, m * w); if (!again && !f.anim && !f.attached) f.yr += clamp((-f.axes[2] * x + f.axes[0] * z) * s, -1, 1) * w * dt * (soft ? 4 : 9); } // and turns away from it
+    if ((again || 0) < 3 && d > (again ? 0.004 : 0) && a.low && b.low) { pose(a); pose(b); part(a, b, (again || 0) + 1); } // a tail freed may leave a flank stuck
   };
-  pairs(M, (a, b, mixed) => { if (!a.air && !b.air) part(a, b, false, mixed); });
+  pairs(M, (a, b, mixed) => { if (!a.air && !b.air) part(a, b, 0, mixed); });
 }
 /** Pairs whose drawn bodies cut into each other by more than half a millimetre. */
-export function overlaps(M) { const out = []; pairs(M, (a, b, mixed) => { const c = mixed ? contact(a, b, tailed(a) ? N + 1 : N, tailed(b) ? N + 1 : N) : contact(a, b); if (c.d > 0.005) out.push([a, b, c.d]); }); return out; }
+export function overlaps(M) { const out = []; pairs(M, (a, b, mixed) => { const c = mixed ? contact(a, b, tailed(a) ? N + 1 : N, tailed(b) ? N + 1 : N) : contact(a, b, whole(a), whole(b)); if (c.d > 0.005) out.push([a, b, c.d]); }); return out; }
 
 /** Keeps the whole length of a fish off wood and stone, not only its middle: it slides past and turns along the wall. */
 export function offWalls(M, a, dt) {
@@ -110,4 +119,8 @@ export function dodge(M, a) {
   }
   a.brake = clamp(brake, 0, 1) * 0.5; if (!X && !Z) return;
   a.wx += X; a.wy += Y; a.wz += Z; const l = Math.hypot(a.wx, a.wy, a.wz) || 1; a.wx /= l; a.wy = clamp(a.wy / l, -0.7, 0.7); a.wz /= l; a.ws *= 1 - (a.low ? 0.85 : 0.55) * clamp(brake, 0, 1); if (a.low && brake > 0.5) a.speed *= 0.85;
+}
+/** Keeps a point with that much room round it out of a posed fish, fins and all. Writes the push into out and says how deep it was. */
+export function clearOf(a, x, y, z, room, out) {
+  let d = 0; const B = a.balls, n = whole(a); for (let i = 0; i < n; i++) { let u = x - B[i * 3], v = y - B[i * 3 + 1], w = z - B[i * 3 + 2]; const l = Math.hypot(u, v, w) || 1e-4; if (l > a.len * 0.5 + room) continue; u /= l; v /= l; w /= l; const k = reach(a, i, u, v, w) + room - l; if (k > d) { d = k; out[0] = u; out[1] = v; out[2] = w; } } return d;
 }

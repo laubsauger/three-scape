@@ -13,7 +13,7 @@ export default base({
   name: 'The Blue Shore', water: 9.4, hour: 12,
   views: { near: { p: [54, 30, 165], t: [40, 21, 18], mm: 56, f: 145 } },
   bed: { x: BX, z: BZ, y: BY },
-  path: [[-119, 0, 70], [119, 0, 70]], rocks, crisp: 0.5, round: 0.3, worn: 0.6, sand: true, ripples: [2, 0.028], rubble: 620, paneTint: [2.05, 2.25, 2.6], litter: 0, leaves: 0.5, floaters: 0, pearls: 0, stoneTint: [1.75, 1.6, 1.35],
+  path: [[-119, 0, 70], [119, 0, 70]], rocks, crisp: 0.5, round: 0.3, worn: 0.6, sand: true, ripples: [2, 0.028], rubble: 620, paneTint: [2.7, 2.95, 3.3], litter: 0, leaves: 0.5, floaters: 0, pearls: 0, stoneTint: [1.75, 1.6, 1.35],
   epi: { anub: 0, buce: 0, bolb: 0, wood: 0, stone: 0, tufts: 0, sprigs: 0 }, noEpi: true,
   chemistry: { absorb: [0.08, 0.016, 0.005], scatter: 0.0035, haze: [0.1, 0.27, 0.42] },
   look: kelvinLook(-0.5, 1.35, (U) => { U.halo.value = 0.35; U.godray.value = 1.1; U.mist.value = 0.00007; U.backPool.value.setRGB(0.05, 0.13, 0.15); U.backAt.value.set(4.5, 6.6, 0); U.backReach.value.set(7, 2.2, 0); U.backWash.value.setRGB(0.004, 0.035, 0.1); }),
@@ -27,8 +27,12 @@ export default base({
     const pos = [], uv = [], idx = [], N = 150, M = 14, turns = 4.6;
     for (let i = 0; i <= N; i++) { const t = i / N, a = t * turns * 6.283, g = Math.exp(-(1 - t) * 3.0), R = 0.5 * g, tube = 0.46 * g, h = 1.05 * (1 - g); for (let j = 0; j <= M; j++) { const b = (j / M) * 6.283, d = R + Math.cos(b) * tube; pos.push(Math.cos(a) * d, h + Math.sin(b) * tube * 1.05, Math.sin(a) * d); uv.push(t, j / M); if (i < N && j < M) { const k = i * (M + 1) + j; idx.push(k, k + M + 1, k + 1, k + 1, k + M + 1, k + M + 2); } } }
     const g = new BufferGeometry(); g.setAttribute('position', new BufferAttribute(new Float32Array(pos), 3)); g.setAttribute('uv', new BufferAttribute(new Float32Array(uv), 2)); g.setIndex(idx); g.computeVertexNormals();
-    const s = T.attribute('iSeed', 'vec4'), u = T.uv(), band = T.sin(u.y.mul(19)).mul(0.5).add(0.5).mul(T.sin(u.x.mul(400)).mul(0.15).add(0.85));
-    const mat = tankMaterial({ name: 'shells', color: T.mix(T.mix(T.color(0x33251a), T.mix(T.color(0x5e4932), T.color(0xd8ccb6), T.smoothstep(0.8, 0.95, s.x)), T.smoothstep(0.1, 0.9, s.x)), T.color(0x3a2a1c), band.mul(s.y).mul(0.55)), roughness: T.float(0.55) }), ms = [];
+    // Weathered shells: chalky cream where the skin has gone, brown where it holds on, fine growth lines around every turn, sand dust on top
+    const s = T.attribute('iSeed', 'vec4'), u = T.uv(), big = T.mx_noise_float(T.positionGeometry.mul(2.6).add(s.xyz.mul(17))), fine = T.mx_noise_float(T.positionGeometry.mul(9).add(s.zxy.mul(9)));
+    const lines = T.sin(u.x.mul(300).add(big.mul(2.5))).mul(0.5).add(0.5), seam = T.smoothstep(0.16, 0.0, T.abs(T.fract(u.y).sub(0.5)).sub(0.36).abs()), bare = T.smoothstep(-0.25, 0.3, big.add(s.x.sub(0.45)).add(fine.mul(0.35)));
+    const skin = T.mix(T.color(0x4a3826), T.color(0x86694a), s.y.mul(0.6).add(fine.mul(0.5)).add(0.2).clamp(0, 1)), chalk = T.mix(T.color(0xa8967a), T.color(0xded3bd), s.z.mul(0.7).add(fine.mul(0.4)).add(0.15).clamp(0, 1));
+    const body = T.mix(skin, chalk, bare).mul(lines.mul(0.3).add(0.76)).mul(seam.mul(-0.4).add(1)), dust = T.smoothstep(0.35, 0.95, T.normalWorldGeometry.y.add(fine.mul(0.5))).mul(0.5);
+    const mat = tankMaterial({ name: 'shells', color: T.mix(body, T.color(0xb9a98a), dust), roughness: T.mix(T.float(0.5), T.float(0.9), bare.max(dust)), specular: T.float(0.35) }), ms = [];
     for (let i = 0, t = 0; i < 210 && t < 9000; t++) { const c = r() < 0.75 ? [3.6, 2.0, 2.3, 1.3] : [-0.4, 3.2, 1.4, 0.8], x = c[0] + (r() + r() - 1) * c[2], z = Math.min(4.2, c[1] + (r() + r() - 1) * c[3]), y = world.ground.bed(x, z); if (world.solid(x, y + 0.1, z) < 0.1) continue; const k = 0.1 + 0.17 * r() ** 1.3; ms.push(new Matrix4().compose(new Vector3(x, y + k * (0.45 * r() - 0.2), z), new Quaternion().setFromEuler(new Euler(r() * 6.28, r() * 6.28, (r() - 0.5) * 2.2)), new Vector3(k, k, k))); i++; }
     world.place(world.instances(g, mat, ms, null, 3), 'wet'); world.shells = ms;
   },
@@ -74,6 +78,7 @@ export default base({
       c.assign(mix(c, vec3(0.02, 0.014, 0.01), ink.mul(0.93))); c.mulAssign(light.mul(0.3).add(0.7)); return { c, ink, gp: vec4(560, 0.4, 0.03, 0.35), m: float(0) };
     },
   },
-  flesh: { cardinal: 0x5a5a72, rummynose: 0x8a7a5c, ram: 0x4a3a20 },
+  young: 'striped', // their young wear the parents' three lines from early on
+  iris: { cardinal: [0xc8ccd0, 0x4a5a78, 0x9098a0] }, flesh: { cardinal: 0x5a5a72, rummynose: 0x8a7a5c, ram: 0x4a3a20 },
   fins: { cardinal: [0x4a5a90, 0xb89a40, 0.35, 0.65], rummynose: [0xa89a80, 0xb0a080, 0.3, 0.6], ram: [0x8a7a50, 0xb8a060, 0.3, 0.7] },
 });

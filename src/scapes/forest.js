@@ -96,12 +96,14 @@ export default base({
       const sil = smoothstep(0.03, -0.06, y).mul(wedge.oneMinus()); return { c, gp: vec4(sc.id.mul(30).add(600), 0.45, sil.mul(0.09).add(0.015).add(wave.mul(0.01)), sil.mul(1.1).add(0.15)), r: float(0.32), rim: 0.5 };
     },
     rummynose: ({ s, y, ps, py, sc, light, seed, side, wave, fine, dust, n3, vec3, vec4, mix, smoothstep, float, abs }) => { // pearls on brown silk, an orange breast, a broken dark line from the lip to the tail
-      const c = mix(vec3(0.17, 0.115, 0.075), vec3(0.085, 0.06, 0.036), smoothstep(0.0, 0.13, y)).toVar(), breast = smoothstep(-0.0, -0.1, y).mul(smoothstep(0.62, 0.26, s)).toVar();
-      c.assign(mix(c, vec3(0.34, 0.075, 0.01), breast.mul(0.85)));
+      const c = mix(vec3(0.115, 0.105, 0.088), vec3(0.06, 0.05, 0.034), smoothstep(0.0, 0.13, y)).toVar(), breast = smoothstep(-0.05, -0.14, y).mul(smoothstep(0.52, 0.26, s)).toVar();
+      c.assign(mix(c, vec3(0.27, 0.07, 0.014), breast.mul(0.8)));
       const p1 = n3(s.mul(44), y.mul(50), seed.mul(9).add(side)), pearl = smoothstep(0.14, 0.34, p1.add(fine.mul(0.1))).mul(breast.mul(0.8).oneMinus()).mul(smoothstep(0.14, 0.24, s)).toVar(); c.assign(mix(c, vec3(0.36, 0.34, 0.33), pearl.mul(0.85)));
       const line = smoothstep(0.017, 0.007, abs(py.sub(0.018).add(wave.mul(0.006))).add(fine.mul(0.006)).add(dust.mul(0.005))).mul(smoothstep(0.96, 0.8, s)).mul(smoothstep(-0.45, 0.0, n3(s.mul(26), 3, seed.mul(5)))); c.assign(mix(c, vec3(0.018, 0.012, 0.009), line.mul(0.9)));
       c.mulAssign(sc.id.mul(0.14).add(0.93)); c.mulAssign(light.mul(0.35).add(0.65)); return { c, gp: vec4(p1.mul(60).add(500), 0.45, pearl.mul(0.1).add(0.006), pearl.mul(1.2).add(0.1)), m: float(0), r: float(0.34), rim: 0.5 };
     },
   },
-  fins: { cardinal: [0xa86444, 0xb8582c, 0.06, 0.42], rummynose: [0xa89078, 0xc88a58, 0.2, 0.62] },
+  // eye: ring near the pupil, upper and lower iris; flesh: what shines through at the root of the tail
+  iris: { cardinal: [0xc0a070, 0x7a3a20, 0x8a7060], rummynose: [0xa87838, 0x33200f, 0x3a2c1c] }, flesh: { cardinal: 0x7a3a22, rummynose: 0x5a5040 }, seep: { rummynose: 0.22 }, // seep: how much lamp light glows through the flesh
+  fins: { cardinal: [0xa86444, 0xb8582c, 0.06, 0.42], rummynose: [0x9a9280, 0xb08a62, 0.2, 0.62] },
 });
