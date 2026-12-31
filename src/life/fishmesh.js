@@ -98,7 +98,7 @@ export function fishBody(sp) {
       const up = Math.abs(a - Math.PI) > H ? 1 : -1, back = col.in === 2 ? Math.max(0, sp.mouth * 0.85 - s) : Math.max(0, sp.mouth * 0.85 - s) * 0.3;
       p[1] += up * inside * Math.min(0.0015, Math.abs(raw(s, 0)[1] - p[1]) * 0.25); p[2] *= 1 - inside * (col.in === 1 ? 0.45 : 0.98); p[0] -= back; sj = s + back; n = [0.3, -up, 0];
     }
-    const gill = sstep(sp.gill - 0.14, sp.gill - 0.01, s) * (1 - sstep(sp.gill, sp.gill + 0.012, s)) * sstep(0.3, 0.7, Math.abs(Math.sin(a))) * (sp.she ? 1.7 : 1);
+    const ge = sp.gill - Math.abs(p[1] + 0.01) ** 2 * 1.6, gill = sstep(ge - 0.14, ge - 0.012, s) * (1 - sstep(ge - 0.004, ge + 0.006, s)) * sstep(0.3, 0.7, Math.abs(Math.sin(a))) * (sp.she ? 1.7 : 1);
     return { position: p, normal: n, aux: [PART.body, sp.sucker ? 0 : jaw(sj, a), inside ? -0.3 * inside : gill, ar[col.i]] }; // a negative third value marks the inside of the mouth
   });
   // Eye: a clear dome, and a soft ring of skin that closes the seam between dome and head.
@@ -111,7 +111,7 @@ export function fishBody(sp) {
     });
     g.grid(q, 8, (t, v) => {
       const a = t * Math.PI * 2, b = v * Math.PI * 2, w = (1.07 + 0.17 * Math.cos(b)) * r;
-      return { position: at(put(Math.cos(a) * w, Math.sin(a) * w, r * (0.02 + 0.08 * Math.sin(b)))), normal: flip(put(Math.cos(a) * Math.cos(b) * 0.4, Math.sin(a) * Math.cos(b) * 0.4, Math.max(0.1, Math.sin(b)) + 0.4)), aux: [PART.body, 0, 0, at(put(Math.cos(a) * w, Math.sin(a) * w, 0))[1]] };
+      return { position: at(put(Math.cos(a) * w, Math.sin(a) * w, r * (0.01 + 0.05 * Math.sin(b)))), normal: flip(put(Math.cos(a) * Math.cos(b) * 0.4, Math.sin(a) * Math.cos(b) * 0.4, Math.max(0.1, Math.sin(b)) + 0.4)), aux: [PART.body, 0, 0, at(put(Math.cos(a) * w, Math.sin(a) * w, 0))[1]] };
     });
   }
   if (sp.sucker) { // a fleshy disc: thin rim, soft lips with papillae, a small mouth in the middle, a short feeler at each corner
