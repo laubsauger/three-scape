@@ -4,7 +4,7 @@ import { StorageBufferAttribute } from 'three/webgpu';
 import { vec3, float, int, storage, floor, min } from 'three/tsl';
 
 const TAU = Math.PI * 2, sin = Math.sin, cos = Math.cos, cl = (v, a, b) => Math.min(b, Math.max(a, v));
-export const FRILL = { nu: 24, nk: 4 }, VEIL = { nu: 52, nk: 20 }, ROPE = 22, FEEL = 9, LINE = 28;
+export const FRILL = { nu: 24, nk: 4 }, VEIL = { nu: 52, nk: 20 }, ROPE = 22, /** The veil swells behind the mouth, draws in to a waist and opens again. */ girth = (f) => 1 + 0.1 * Math.sin(Math.min(1, f / 0.3) * Math.PI) - 0.66 * cl((f - 0.12) / 0.55, 0, 1) ** 1.3 + 0.16 * cl((f - 0.62) / 0.38, 0, 1) ** 1.5, FEEL = 9, LINE = 28;
 
 export function createCloth({ rings, gates, ropes, feelers = 0, chains = 0 }) {
   const nF = FRILL.nu * FRILL.nk, nV = VEIL.nu * VEIL.nk, baseV = rings * nF, baseR = baseV + gates * nV, baseL = baseR + ropes * ROPE, baseC = baseL + feelers * FEEL, N = baseC + chains * LINE * 2;
@@ -48,12 +48,12 @@ export function createCloth({ rings, gates, ropes, feelers = 0, chains = 0 }) {
     /** g: { c: [..3], X, Y: the plane of the rim, S, wide, uneven(u), mid(k): centre line, gather, t }, spheres [x, y, z, r], keep(p): pushes a knot out of what is solid. */
     veil(i, dt0, g, spheres, keep) {
       const at = baseV + i * nV, { nu, nk } = VEIL, first = fresh[rings + i], runs = 1, dt = dt0 / runs, { X, Y, S, t } = g; fresh[rings + i] = 0;
-      const mids = [...Array(nk)].map((_, k) => g.mid(k / (nk - 1))), uv = [...Array(nu)].map((_, a) => { const u = (a / nu) * TAU, c = cos(u), s = sin(u); return [u, X[0] * c + Y[0] * s, X[1] * c + Y[1] * s, X[2] * c + Y[2] * s, g.uneven(u)]; }), P = [0, 0, 0];
+      const mids = [...Array(nk)].map((_, k) => g.mid(k / (nk - 1))), uv = [...Array(nu)].map((_, a) => { const u = (a / nu) * TAU, c = cos(u), s = sin(u); const m = g.mouth(u); return [u, X[0] * c + Y[0] * s, X[1] * c + Y[1] * s, X[2] * c + Y[2] * s, m.out, m.fore * S]; }), P = [0, 0, 0];
       for (let run = 0; run < (first ? 1 : runs); run++) {
         was.set(data.subarray(at * 4, (at + nV) * 4));
-        for (let k = 0; k < nk; k++) { const f = k / (nk - 1), m = mids[k], K = 3.2 + 60 * (1 - f) ** 4, pull = k ? 1 : 0, tight = (1 - 0.24 * f) * (1 - g.gather * 0.42 * cl((f - 0.1) / 0.4, 0, 1));
+        for (let k = 0; k < nk; k++) { const f = k / (nk - 1), m = mids[k], K = 3.2 + 60 * (1 - f) ** 4, pull = k ? 1 : 0, tight = girth(f) * (1 - g.gather * 0.42 * cl((f - 0.1) / 0.4, 0, 1));
           for (let a = 0; a < nu; a++) {
-            const [u, ex, ey, ez, un] = uv[a], n = at + k * nu + a, R = S * (g.wide * (1 + (0.94 - 1) * Math.min(1, f * 5)) * un * tight + (pull ? sin(13 * u + sin(f * 4 + 2 * u)) * 0.05 * Math.min(1, f * 4) : 0)), x = m[0] + ex * R, y = m[1] + ey * R, z = m[2] + ez * R;
+            const [u, ex, ey, ez, un, fo] = uv[a], fw = fo * (1 - f) ** 3, n = at + k * nu + a, R = S * (g.wide * (1 + (0.94 - 1) * Math.min(1, f * 5)) * un * tight + (pull ? sin(13 * u + sin(f * 4 + 2 * u)) * 0.05 * Math.min(1, f * 4) : 0)), x = m[0] + ex * R + g.Z[0] * fw, y = m[1] + ey * R + g.Z[1] * fw, z = m[2] + ez * R + g.Z[2] * fw;
             if (!k || first) { data[n * 4] = x; data[n * 4 + 1] = y; data[n * 4 + 2] = z; if (first) v[n * 3] = v[n * 3 + 1] = v[n * 3 + 2] = 0; continue; }
             // The sleeve pumps: swellings of water run down it from the rim to the hem, and the open sea rolls slowly past outside.
             const puff = (sin(3 * u + 7 * f - t * 1.35) * 0.1 + sin(2 * u - 4.3 * f + t * 0.8) * 0.07 + cos(6.5 * f - t * 1.01) * 0.09) * (0.25 + f), roll = 0.05 * sin(x * 0.9 + t * 0.37) + 0.03 * sin(z * 1.7 - t * 0.6), rise = 0.045 * sin(z * 1.1 + x * 0.6 + t * 0.43) - 0.02;
@@ -63,7 +63,7 @@ export function createCloth({ rings, gates, ropes, feelers = 0, chains = 0 }) {
         if (first) break;
         const down = (S * 2.8) / (nk - 1);
         for (let it = 0; it < 5; it++) {
-          for (let k = 1; k < nk; k++) { const f = k / (nk - 1), L = (TAU * S * (1 - 0.2 * f) * 1.05) / nu; for (let a = 0; a < nu; a++) { const n = at + k * nu + a, e = at + k * nu + ((a + 1) % nu); tie(n - nu, n, down, k === 1 ? 0 : 1, 1, 0.9, 0.3); tie(n, e, L, 1, 1, 0.8, 0.16); if (it === 0) { tie(e - nu, n, Math.hypot(down, L), k === 1 ? 0 : 1, 1, 0.3, 0); if (k > 1) tie(n - 2 * nu, n, down * 2, k === 2 ? 0 : 1, 1, 0.3, 1); tie(n, at + k * nu + ((a + 2) % nu), L * 1.94, 1, 1, 0.22 + 0.2 * f, 1); } } }
+          for (let k = 1; k < nk; k++) { const f = k / (nk - 1), L = (TAU * S * girth(f) * 1.08) / nu; for (let a = 0; a < nu; a++) { const n = at + k * nu + a, e = at + k * nu + ((a + 1) % nu); tie(n - nu, n, down, k === 1 ? 0 : 1, 1, 0.9, 0.3); tie(n, e, L, 1, 1, 0.8, 0.16); if (it === 0) { tie(e - nu, n, Math.hypot(down, L), k === 1 ? 0 : 1, 1, 0.3, 0); if (k > 1) tie(n - 2 * nu, n, down * 2, k === 2 ? 0 : 1, 1, 0.3, 1); tie(n, at + k * nu + ((a + 2) % nu), L * 1.94, 1, 1, 0.22 + 0.2 * f, 1); } } }
         }
         for (const [sx, sy, sz, sr] of spheres) for (let n = at + nu; n < at + nV; n++) { const x = data[n * 4] - sx, y = data[n * 4 + 1] - sy, z = data[n * 4 + 2] - sz, d2 = x * x + y * y + z * z; if (d2 < sr * sr) { const d = Math.sqrt(d2) || 1e-6, f = ((sr - d) / d) * 0.5; data[n * 4] += x * f; data[n * 4 + 1] += y * f; data[n * 4 + 2] += z * f; } }
         for (let n = at + nu; n < at + nV; n++) { P[0] = data[n * 4]; P[1] = data[n * 4 + 1]; P[2] = data[n * 4 + 2]; keep(P); data[n * 4] = P[0]; data[n * 4 + 1] = P[1]; data[n * 4 + 2] = P[2]; }
