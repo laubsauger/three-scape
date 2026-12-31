@@ -9,7 +9,7 @@ export const TANKS = {
   tide: { name: 'Low Tide', mood: 'warm, drowsy', ready: true, load: () => import('./tide.js') },
   far: { name: 'Far From Here', mood: 'strange, tender', ready: true, load: () => import('./far.js') },
 };
-const query = new URLSearchParams(globalThis.location?.search ?? ''), asked = query.get('tank');
+const query = new URLSearchParams(globalThis.location?.search ?? ''), asked = query.get('tank') ?? globalThis.document?.documentElement.dataset.tank; // each tank also has a page of its own, /tea/, see vite.config.js
 let last; try { last = localStorage.dioTank; } catch { /* storage is off */ }
 const has = (id) => id != null && Object.hasOwn(TANKS, id);
 /** The tank in the address wins, then the last one chosen here, then the first.
