@@ -1,5 +1,6 @@
 // The parts every animal shares: traits and needs, utility choice, the swimming motor, fear, eating, and writing to the rig.
 import { HALF, WATER_Y, FILTER } from '../config.js';
+import { face } from './face.js';
 import { STRIDE } from './rig.js';
 import { own } from './motion.js';
 
@@ -29,7 +30,7 @@ export function makeAgent(M, species, i, slot, len, rand) {
     state: 'idle', stateT: 0, until: 0, score: 0, nextThink: rand(), nextSteer: rand() * 0.08,
     wx: 1, wy: 0, wz: 0, ws: 0.4, face: null, hover: false, nose: 0, // steering output
     phase: rand(), freq: 1, amp: 0, bend: 0, kick: 0, kt: rand(), peak: 0, pec: rand() * 6, pecBeat: 0.5, pecOpen: 0.2, spread: 0.6, spreadT: 0.6,
-    ex: 0, ey: 0, etx: 0, ety: 0, et: 0, mouth: 0, gill: 0, bite: 0, breath: rand() * 6, breathRate: 1.6 + rand() * 1.3,
+    ex: 0, ey: 0, etx: 0, ety: 0, et: 0, mouth: 0, gill: 0, bite: 0, puff: 0, deepT: 0.8, deepB: 0.8, munch: 0, yawn: 0, breath: rand() * 6, breathRate: 1.6 + rand() * 1.3,
     esc: 0, pend: 0, pendX: 0, pendZ: 0, freeze: 0, light: 1, pattern: 0, patternT: 0, belly: 0, qw: 1, qx: 0, qy: 0, qz: 0, blend: 1, fq: [0, 0, 0, 1],
     food: null, foodT: 0, carry: null, carryT: 0, away: 0, dead: false,
     me: null, hesT: -1e9, hesTo: 0, tyOld: 0, glance: 0, lookTo: 0, snap: 0, snapW: 0, beatHz: 3, stroke: 0, push: 0, wagT: 0, digging: false, again: 0.6, shove: 0, stop: 0, steep: 0, pk: null, shimmy: false, escV: 0, esc0: 0, esc4: 0, // the motor
@@ -222,14 +223,7 @@ function body(M, a, dt) {
 /** Eyes, gills, mouth, fins, light adaptation. */
 export function small(M, a, dt, still) {
   const sp = a.gait;
-  if (M.t > a.et) { a.et = M.t + 0.4 + a.rand() ** 2 * 2.6; const w = a.rand() < 0.3 ? 0.15 : 1; a.etx = (a.rand() - 0.5) * 0.85 * w; a.ety = (a.rand() - 0.55) * 0.65 * w; }
-  const turn = clamp((a.lookTo || 0) * 0.45 + a.yr * 0.08, -0.5, 0.5), lead = a.glance > 0 ? turn * 1.3 + a.etx : turn; let ety = a.ety;
-  if (sp.blink) { if (!(a.blinkT > M.t - 30)) a.blinkT = M.t + a.rand() * sp.blink[1]; if (M.t > a.blinkT) { ety = -1.15; if (M.t > a.blinkT + 0.13) a.blinkT = M.t + (a.rand() < 0.15 ? 0.2 : sp.blink[0] + a.rand() * (sp.blink[1] - sp.blink[0])); } } // corydoras roll the eye down for a moment
-  a.ex += (a.etx - lead - a.ex) * ease(24, dt); a.ey += (ety - a.pitch * 0.5 - a.ey) * ease(ety < -1 ? 45 : 24, dt);
-  a.breath += dt * a.breathRate * (1 + a.fear * 0.9 + a.speed * 0.15) * 6.283;
-  a.bite = Math.max(0, a.bite - dt * 4.5);
-  const b = Math.sin(a.breath);
-  a.mouth = Math.max(0.1 + b * 0.09, Math.sin(Math.min(1, a.bite) * Math.PI)) + (a.chew ? 0.25 + 0.25 * Math.sin(a.breath * 2.3) : 0); a.gill = 0.45 - b * 0.45 + a.bite * 0.5 + (a.flare || 0) * 0.9; a.mouth += (a.flare || 0) * 0.25; a.wide = (a.wide || 0) + ((a.gape || 0) - (a.wide || 0)) * ease(a.gape ? 14 : 30, dt); a.mouth = Math.max(a.mouth, a.wide * 1.7);
+  face(M, a, dt);
   const slowK = clamp(1 - a.speed / 0.9, 0, 1), pecT = a.esc > 0 ? 0 : a.flut ?? Math.max(slowK, still ? 0.9 : 0) * sp.scullFin;
   a.pecBeat += (pecT - a.pecBeat) * ease(5, dt);
   a.pec = (a.pec + dt * 6.283 * sp.pecHz * (0.75 + 0.4 * a.pecBeat + a.fear * 0.4)) % 6283.185;
