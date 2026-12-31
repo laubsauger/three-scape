@@ -318,7 +318,7 @@ function pick(M, a, R) {
   for (let i = 0; i < (into ? 24 : 12); i++) {
     const t = homeward(M, a) + (a.rand() - 0.5) * (i < 8 ? 2.4 : 6), r = 0.25 + a.rand() * R, x = clamp(a.x + Math.cos(t) * r, -HALF.x + 0.45, HALF.x - 0.45), z = clamp(a.z + Math.sin(t) * r, -HALF.z + 0.6, HALF.z - 0.6), y = M.nav.bedAt(x, z);
     if (M.nav.hard(x, y + 0.2, z) < 0.22) continue; const roof = M.nav.roofAt(x, z); if (roof < 0.12) continue; // wood, stone and what lies flat on the ground
-    let s = (M.nav.sandAt(x, z) < 0 && !into ? 0.9 : 0) + (into ? 1.6 * Math.min(1, M.nav.leaf(x, y + 0.12, z) * 2) : -1.5 * M.nav.leaf(x, y + 0.2, z)) - Math.max(0, 0.32 - roof) * (into ? 1 : 4) - Math.max(0, Math.hypot(x - G.p[0], z - G.p[2]) - 1.3) * 0.5 * (0.5 + a.social) + a.rand() * 0.6 + Math.min(0.3, M.scent(x, z));
+    let s = (M.nav.sandAt(x, z) < 0 && !into ? 0.9 : 0) + (into ? 1.6 * Math.min(1, M.nav.leaf(x, y + 0.12, z) * 2) : -2.2 * M.nav.leaf(x, y + 0.2, z)) - Math.max(0, 0.32 - roof) * (into ? 1 : 4) - Math.max(0, Math.hypot(x - G.p[0], z - G.p[2]) - 1.3) * 0.5 * (0.5 + a.social) + a.rand() * 0.6 + Math.min(0.3, M.scent(x, z));
     s -= 0.9 * searched(M, a, x, z); for (const b of M.by.cory) if (b !== a && Math.hypot((b.pit || b).x - x, (b.pit || b).z - z) < 0.5) s -= 0.7; // not where another one is at it
     if (s > bs) { bs = s; best = [x, 0, z]; }
   }

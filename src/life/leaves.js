@@ -56,10 +56,22 @@ export function createLeaves(world) {
     for (const t of [0.36, 0, -0.36]) { const d = (t ? 0.07 : 0.12) * a.len - nav.roofAt(a.x + f * a.len * t, a.z + g * a.len * t); if (d > hit.d) { hit.d = d; at = t; } }
     if (hit.d > -SKIN && !roofOut(a.x + f * a.len * at, a.z + g * a.len * at)) hit.d = -1; return hit;
   }
+  /** Caught among low leaves for several seconds although it wants to get on: it puts its head down and shoves through to the nearest open place. The leaves give way, see core/touch.js. */
+  function struggle(a, dt) {
+    if (a.wriggle > 0) { a.wriggle -= dt; if (Math.hypot(a.exit[0] - a.x, a.exit[1] - a.z) < 0.2) a.wriggle = 0; if (a.wriggle <= 0) { a.caught = 0; a.goal = null; } return; }
+    const h = (a.held ||= [a.x, a.z]); if (a.ws < 0.12 || Math.hypot(a.x - h[0], a.z - h[1]) > 0.22) { h[0] = a.x; h[1] = a.z; a.caught = 0; return; }
+    if ((a.caught = (a.caught || 0) + dt) < 5 + 4 * a.seed) return; a.caught = 0; let bs = 0.1; a.exit ||= [0, 0];
+    for (let i = 0; i < 48; i++) {
+      const t = a.yaw + i * 0.7854 * a.hand, R = 0.45 + 0.2 * (i >> 3), x = a.x + Math.cos(t) * R, z = a.z + Math.sin(t) * R; if (Math.abs(x) > HALF.x - 0.45 || Math.abs(z) > HALF.z - 0.45) continue; const y = nav.bedAt(x, z) + 0.2;
+      if (nav.hard(x, y, z) < 0.25 || nav.hard((x + a.x) / 2, (y + a.y) / 2, (z + a.z) / 2) < 0.12) continue; const v = Math.min(0.5, nav.roofAt(x, z)) - 0.5 * nav.leaf(x, y, z) - 0.12 * R; if (v > bs) { bs = v; a.exit[0] = x; a.exit[1] = z; }
+    }
+    if (bs > 0.1) a.wriggle = 3.5;
+  }
   return {
     count: ids.length, gather,
     /** Bends the wish round the leaves ahead. Call it a few times a second; it also remembers which ones are near. */
     steer(a) {
+      if (a.wriggle > 0) { const x = a.exit[0] - a.x, z = a.exit[1] - a.z, l = Math.hypot(x, z) || 1; a.wx = x / l; a.wz = z / l; a.wy = 0; a.ws = 0.9; a.hover = false; a.face = null; return; }
       if (a.low && nav) {
         const f = Math.cos(a.yaw), g = Math.sin(a.yaw), v = a.speed * a.len; let top = 0, X = 0, Z = 0;
         for (const t of [0.5, 1]) { const r = (0.12 + a.len * 0.5 + v * 0.5) * t, x = a.x + f * r, z = a.z + g * r, w = clamp((0.2 - nav.roofAt(x, z)) / 0.2, 0, 1.5); if (!w || !roofOut(x, z)) continue; let px = hit.x, pz = hit.z; const into = px * f + pz * g; if (into < -0.6) { const s = -g * (a.wx || 0) + f * (a.wz || 0) > 0 ? 1 : -1; px += -g * s * 0.9; pz += f * s * 0.9; } X += px * w; Z += pz * w; top = Math.max(top, w); }
@@ -78,12 +90,13 @@ export function createLeaves(world) {
     },
     /** Moves a body out of the leaves, softly over a few frames. */
     push(a, dt) {
-      const w = (a.shift ||= [0, 0, 0]); let x = 0, y = 0, z = 0, d = -1, v = 0;
+      if (a.low && nav) struggle(a, dt); const w = (a.shift ||= [0, 0, 0]); let x = 0, y = 0, z = 0, d = -1, v = 0;
       if (a.low && nav) { ({ d, x, y, z } = below(a)); if (d > -SKIN) v = Math.min((d + SKIN) * 14, Math.max(0.6, a.speed * a.len * 1.5)); }
       if (!v && a.leafs?.length) {
         pose(a); ({ d, x, y, z } = contact(a));
         if (d > -SKIN) { if (a.low) { y = 0; const l = Math.hypot(x, z); if (l < 0.35) { x = -Math.sin(a.yaw) * a.hand; z = Math.cos(a.yaw) * a.hand; } else { x /= l; z /= l; } } v = Math.min((d + SKIN) * 16, Math.max(1.2, a.speed * a.len * 1.1)); }
       }
+      if (a.wriggle > 0) { v *= 0.12; d = -1; }
       if (!v && !w[0] && !w[1] && !w[2]) return;
       const k = 1 - Math.exp(-dt * (v ? 22 : 14)); w[0] += (x * v - w[0]) * k; w[1] += (y * v - w[1]) * k; w[2] += (z * v - w[2]) * k; if (!v && Math.abs(w[0]) + Math.abs(w[1]) + Math.abs(w[2]) < 1e-3) w[0] = w[1] = w[2] = 0;
       a.x += w[0] * dt; a.y += w[1] * dt; a.z += w[2] * dt;
