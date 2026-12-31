@@ -1,7 +1,7 @@
 // Bed, land terrace and the layered cross-section behind the glass. Grains are a baked tile marched with parallax
 // occlusion; real instanced stones sit on the path, along its edge and behind the front pane.
 import { BufferGeometry, BufferAttribute, DataTexture, DataUtils, RGFormat, RGBAFormat, InstancedBufferAttribute, HalfFloatType, LinearFilter, Matrix4, Mesh, Quaternion, Vector3, Euler } from 'three/webgpu';
-import { Fn, If, vec2, vec3, vec4, float, uniform, uv, attribute, positionWorld, positionLocal, positionGeometry, normalWorldGeometry, mix, smoothstep, abs, normalize, color, texture, max, min, dot, dFdx, dFdy, exp, fract, floor, length, select, sin, cos, step, varying, mat4 } from 'three/tsl';
+import { Fn, If, cameraPosition, vec2, vec3, vec4, float, uniform, uv, attribute, positionWorld, positionLocal, positionGeometry, normalWorldGeometry, mix, smoothstep, abs, normalize, color, texture, max, min, dot, dFdx, dFdy, exp, fract, floor, length, select, sin, cos, step, varying, mat4 } from 'three/tsl';
 import { rng, noise3, hash1, hash2 } from '../core/noise.js';
 import { bake } from '../core/bake.js';
 import { tankMaterial, path } from '../core/material.js';
@@ -230,7 +230,7 @@ function materials(renderer, dug, groundSkin) {
     // In the evening the sand behind lies in long shadows, so the face steps back a little too.
     const even = max(smoothstep(1, 11, dot(U.keyColor, vec3(0.3, 0.6, 0.1))).mul(0.45).add(0.55), U.moon.mul(1.5)).toVar();
     const lit = lamp.mul(layout0.sand && layout0.litter > 20 ? 0.3 : 1).mul(U.gi).mul(face.glow).mul(m0.y.mul(0.88).add(0.12)).mul(mix(exp(below.max(0).mul(-2.2)), 1, U.moon.mul(0.4).add(0.2))).mul(even), rim = exp(below.max(0).mul(-14)).mul(m0.y).mul(layout0.sand ? 0.35 : 1).toVar();
-    return tankMaterial({ name: 'section', solid: true, emissive: c.mul(lit).mul(tm.z.mul(0.7).add(0.3)), mask: P2.y.sub(g.z).lessThan(sand.c(P2).w.sub(0.62).max(-0.2).mul(0.09)) /* the top row stands up grain by grain */, color: c, normal: normalize(N.add(across.mul(nn.x)).add(vec3(0, nn.y.add(rim.mul(2.2)), 0))), ao: tm.z.mul(mix(face.room.add(U.moon.mul(0.35)), 1, rim)), roughness: mix(float(0.92), 0.6, deep), specular: mix(float(0.1), 0.35, deep) });
+    return tankMaterial({ name: 'section', solid: true, emissive: c.mul(lit).mul(tm.z.mul(0.7).add(0.3)), mask: P2.y.sub(g.z).lessThan(sand.c(P2).w.sub(0.62).max(-0.2).mul(groundSkin ? select(dot(normalWorldGeometry, cameraPosition.sub(positionWorld)).greaterThan(0), 0.09, -0.02) : 0.09)) /* the top row stands up grain by grain */, color: c, normal: normalize(N.add(across.mul(nn.x)).add(vec3(0, nn.y.add(rim.mul(2.2)), 0))), ao: tm.z.mul(mix(face.room.add(U.moon.mul(0.35)), 1, rim)), roughness: mix(float(0.92), 0.6, deep), specular: mix(float(0.1), 0.35, deep) });
   })();
 
   // ---- the bank behind the rear and left panes: aS = (u along the pane, height, top of the ground, depth behind the glass) ----
