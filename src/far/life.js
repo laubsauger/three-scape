@@ -47,7 +47,7 @@ export function buildLife(world) {
   if (world.sand) for (const [x, z, s] of layout.breathers) for (let i = 0; i < 9; i++) { const w = (i / 9) * TAU + x; world.sand.fill(x / 10 + Math.cos(w) * s / 10 * 1.15, z / 10 + Math.sin(w) * s / 10 * 0.95, 0.12, 0.03 + 0.03 * rand()); } // sand has banked up against them
   const say = (a) => { if (a && a.say < 0) a.say = 0; };
 
-  const roomy = (x, y, z) => Math.min(wetRoom(x, y, z), stems(x, y, z)), routes = createRoutes({ roomy, walkers: (w, x, z) => (w > 9 ? cast.soft(x, z) : walkRoom(stilts[w], x, z)) });
+  const roomy = (x, y, z) => Math.min(wetRoom(x, y, z), stems(x, y, z)), routes = createRoutes({ roomy, walkers: (w, x, z) => (w === 11 ? cast.weave(x, z) : w > 9 ? cast.soft(x, z) : walkRoom(stilts[w], x, z)) });
   /** The next place on its way to a.to, for one that is at p. The way is worked out when the goal is new. */
   const follow = (a, p, need, near = 0.9) => { if (a.planned !== a.to || M.t - (a.planAt ?? 0) > 6) { a.planned = a.to; a.planAt = M.t; /* it may have been carried off its way since */ a.route = routes.swim(p.slice(), a.to, need); } while (a.route.length > 1 && gap(a.route[0], p) < near) a.route.shift(); return a.route[0]; };
   const cloth = createCloth({ rings: 6, gates: 1, ropes: 2, feelers: 15, chains: CHAINS });
@@ -365,7 +365,7 @@ export function buildLife(world) {
 
   let shown = null, shownT = -99;
   const life = world.life = {
-    glade, test: (x, y, z) => Math.min(horn(x, y, z), stems(x, y, z)), agents, M, sim, step, rig, trains, gate, gas, stilts, pennies, moorings, breathers, grains, cast,
+    horn, glade, test: (x, y, z) => Math.min(horn(x, y, z), stems(x, y, z)), agents, M, sim, step, rig, trains, gate, gas, stilts, pennies, moorings, breathers, grains, cast,
     feed(x, z) { if (++feeds) for (let i = 0, n = 0; i < GR && n < 9; i++) if (!grains[i].live) { const g = grains[i]; Object.assign(g, { live: true, drift: false, ph: undefined, in: 0, by: null, x: cl(x + rnd(-0.5, 0.5), -11.6, 11.6), z: cl(z + rnd(-0.4, 0.4), -4.2, 4.2), y: WATER_Y + 1.2 + rand() * 1.4, vy: -0.5, s: rnd(0.022, 0.042), age: 0, seed: rand() }); foods.push(g); n++; } M.log('Seeds are sinking through the sea'); M.highlight(() => { const f = foods[0]; return f ? [f.x, Math.min(f.y, WATER_Y - 0.4), f.z] : [x, 4.5, z]; }, 1.6, 'Feeding time', 1.1, 20); },
     startle(p, strength = 1) { const R = 1.4 + strength * 2.6, at = [p.x, p.y, p.z]; for (const t of trains) { const e = gap(t.p, at); if (e < R && t.mode !== 'gate') { const v = unit([t.p[0] - at[0], (t.p[1] - at[1]) * 0.5, t.p[2] - at[2]]); t.set('dart', 1.3); t.aim([0, 1, 2].map((i) => t.p[i] + v[i] * 4), 0.1); t.pass = null; t.rings.slice().sort((a, b) => a.o - b.o).forEach((r, i) => { r.rank = i; }); } } for (const a of stilts) if (gap([a.x, a.y, a.z], at) < R + a.size) flatten(a); for (const b of breathers) if (gap([b.x, b.y, b.z], at) < R) shut(b, rnd(8, 14)); for (const q of pennies) if (gap([q.x, q.y, q.z], at) < R * 0.8) wake(q, Math.atan2(q.z - p.z, q.x - p.x)); for (const m of moorings) if (gap([m.x, m.y, m.z], at) < R) { const v = unit([m.x - p.x, 0, m.z - p.z]); m.vx += v[0] * 0.25; m.vz += v[2] * 0.25; } cast.startle({ x: p.x, y: p.y, z: p.z }, R); M.log('Something startled them'); },
     get events() { return log; },
