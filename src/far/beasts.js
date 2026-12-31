@@ -216,3 +216,48 @@ export const lookoutSurface = (rig, base) => () => {
     emissive: JADE.mul(s2.z.mul(dark())).mul(select(ruff, smoothstep(0.8, 1, u).mul(0.5), 0)).add(select(orb, vec3(0.95, 0.5, 0.08).mul(iris).mul(pupil.oneMinus()).mul(fib.mul(0.7).add(0.15)).mul(0.35), select(ruff, blue.mul(smoothstep(0.78, 0.98, u).mul(barb).mul(pulse.mul(0.9).add(0.1))), select(stalk, blue.mul(smoothstep(0.3, 0.5, nz)).mul(0.25), 0))).mul(night).mul(s2.x).mul(s2.y.mul(0.8).add(0.2))) };
 };
 void vec4; void Fn; void min; void mod; void rng; void dot; void eye;
+
+// ---- tenders: soft slabs that comb the plants and set out young ones. They carry their nursery on their backs ----
+const YOUNG = 11, COMB = 12;
+export function tenderGeo() {
+  const g = new Geo(SPEC), half = (u) => 0.27 * Math.sin(Math.PI * (0.07 + 0.88 * u)) ** 0.6;
+  g.grid(70, 40, (u, v) => { const y = v * 2 - 1, k = Math.min(1, Math.abs(y) / 0.72), w = half(u); return { position: [0.5 - u, 0.05 + 0.12 * Math.sqrt(Math.max(0, 1 - k * k)) * Math.sin(Math.PI * (0.06 + 0.9 * u)) ** 0.5 + (k >= 1 ? 0.025 * Math.sin(u * 40) : 0), y * w * 1.3], normal: [0, 1, 0], aP: [u, y, 0, 0] }; });
+  g.grid(40, 8, (u, v) => ({ position: [0.5 - u, 0.012 + 0.012 * Math.sin(u * 30), (v * 2 - 1) * half(u) * 1.2], normal: [0, -1, 0], aP: [u, v * 2 - 1, 1, 0] }));
+  for (let i = 0; i < YOUNG; i++) g.grid(18, 7, (t, v) => { const b = v * TAU, a = t * Math.PI, X = 0.27 - i * 0.055, s = i % 2 ? 1 : -1, r = 0.011; return { position: [X + (Math.cos(a) * (0.05 + r * Math.cos(b))), 0.15 + Math.sin(a) * (0.18 + r * Math.cos(b)), s * 0.09 + r * Math.sin(b)], normal: [Math.cos(a) * Math.cos(b), Math.sin(a) * Math.cos(b), Math.sin(b)], aP: [t, b, 2, i] }; });
+  for (let i = 0; i < COMB; i++) g.grid(14, 7, (t, v) => { const b = v * TAU, a = (i / (COMB - 1) - 0.5) * 2.1; return { position: [0.42 + Math.cos(a) * (0.03 + t * 0.2) + 0.012 * Math.cos(b), 0.05 + 0.012 * Math.sin(b), Math.sin(a) * (0.12 + t * 0.2)], normal: [Math.cos(b), Math.sin(b), 0], aP: [t, b, 3, i] }; });
+  return done(g, 0.2, 0.08, 0.5);
+}
+/** 2: the wave in its foot, how far the front is raised, light, seed. 3: clock, how it bends to the side, combing, how many young it still carries. */
+export const tenderPose = (st) => {
+  const A = aP(), s2 = st(2).toVar(), s3 = st(3).toVar(), t = s3.x, raise = s2.y;
+  const half = (u) => sin(u.clamp(0, 1).mul(0.88).add(0.07).mul(Math.PI)).max(0.001).pow(0.6).mul(0.27);
+  // All of it is laid along one soft line: it bends to the side when it turns, and the front half can stand up against a stem.
+  const lay = (X, H, z) => { const k = X.add(0.12).max(0).div(0.62), up = k.pow(1.7).mul(raise), a = up.mul(1.15), side = X.mul(X).mul(s3.y).mul(0.55).mul(sign(X)); return vec3(X.sub(up.mul(0.2)).sub(sin(a).mul(H)), up.mul(0.44).add(cos(a).mul(H)), z.add(side)); };
+  const wave = (u) => sin(u.mul(15).add(s2.x)), swellAt = (u) => wave(u).mul(0.06).add(sin(t.mul(0.55).add(u.mul(3))).mul(0.03)).add(1);
+  const top = (u, y) => { const q = abs(y), k = q.div(0.72).min(1), hem = smoothstep(0.7, 1, q), lobes = exp(pow(q.sub(0.5).div(0.26), 2).negate()).mul(smoothstep(0.2, 0, u)).mul(0.09), w = half(u).mul(swellAt(u)), frill = sin(u.mul(34).add(sin(u.mul(9)).mul(1.4)).add(s2.x.mul(0.8)).add(sign(y).mul(0.9))).mul(0.034).add(sin(u.mul(13).sub(t.mul(0.8))).mul(0.018)); return lay(float(0.5).sub(u).add(lobes), k.mul(k).oneMinus().max(0.0001).sqrt().mul(sin(u.clamp(0, 1).mul(0.9).add(0.06).mul(Math.PI)).max(0.001).pow(0.5)).mul(0.125).mul(wave(u.add(0.1)).mul(-0.07).add(1)).add(0.03).add(frill.mul(hem)).max(0.008), y.mul(w.mul(hem.mul(0.12).add(1.12)))); };
+  const S = bent(top, A.x, A.y.clamp(-0.99, 0.99), 0.012, 0.03), belly = lay(float(0.5).sub(A.x), float(0.008), A.y.mul(half(A.x)).mul(1.12));
+  const i = A.w, s = mod(i, 2).mul(2).sub(1), X0 = float(0.27).sub(i.mul(0.055)), here = smoothstep(i, i.add(1), s3.w), big = here.mul(sin(i.mul(2.7).add(s2.w.mul(20))).mul(0.3).add(0.8)), a = A.x.mul(Math.PI), nod = sin(t.mul(0.9).add(i.mul(1.3))).mul(0.045).sub(wave(X0.negate().add(0.5)).mul(0.02));
+  const loop = (q, b) => { const e = q.mul(Math.PI), r = sin(e).mul(-0.003).add(0.012).mul(here), h = sin(e).mul(0.17).mul(big); return lay(X0.add(cos(e).mul(big.mul(0.045))).add(cos(e).mul(cos(b)).mul(r)).add(h.mul(sin(i.mul(5))).mul(0.3)), h.add(sin(e).mul(cos(b)).mul(r)).add(0.115), s.mul(0.085).add(sin(i.mul(3.1)).mul(0.03)).add(h.mul(nod.mul(5).add(s.mul(0.3)))).add(sin(b).mul(r))); }, Lo = bent(loop, A.x, A.y, 0.03, 0.2); void a;
+  const f = A.w.div(COMB - 1).sub(0.5).mul(2.1), stroke = sin(t.mul(2.4).sub(abs(f).mul(1.6)).add(sign(f).mul(0.5))).mul(s3.z), finger = (q, b) => { const long = sin(A.w.mul(2.3)).mul(0.02).add(0.13).mul(s3.z.mul(0.45).add(0.75)), r = mix(0.014, 0.005, q).mul(smoothstep(1.02, 0.9, q)); return lay(float(0.4).add(cos(f).mul(q.mul(long).add(0.05))).add(q.mul(q).mul(stroke).mul(0.03)).add(cos(b).mul(r).mul(sin(f).abs())), float(0.035).add(sin(b).mul(r)).add(q.mul(q).mul(stroke.mul(0.1).add(0.015))).add(sin(t.mul(1.1).add(A.w.mul(1.9))).mul(q).mul(0.012)), sin(f).mul(q.mul(long).add(0.13)).add(cos(b).mul(r).mul(cos(f)))); }, Fi = bent(finger, A.x, A.y, 0.04, 0.2);
+  return put(st, select(is(A, 0), S.p, select(is(A, 1), belly, select(is(A, 2), Lo.p, Fi.p))), select(is(A, 0), S.n, select(is(A, 1), S.n.negate(), select(is(A, 2), Lo.n, Fi.n))));
+};
+export const tenderSurface = (rig, base) => () => {
+  const st = rig.state(base), s2 = st(2), A = aP(), u = A.x, y = A.y, back = is(A, 0), young = is(A, 2), comb = is(A, 3), seed = s2.w.mul(31), q = abs(y), N = normalize(normalWorldGeometry);
+  const T = grain(rig, y.mul(0.8).add(seed), u.mul(1.6)), nz = noiseIf(true, vec3(u.mul(6), y.mul(2.4), seed)).toVar(), fine = noiseIf(true, vec3(u.mul(21), y.mul(8), seed)).toVar();
+  // Moss and ochre velvet with pale warts, a violet hem that light comes through, the young in garnet and amber.
+  const wart = smoothstep(0.24, 0.42, fine).mul(smoothstep(0.75, 0.5, q)).toVar(), hem = smoothstep(0.66, 0.95, q.add(nz.mul(0.08))).toVar(), pleat = thread(u.mul(27).add(nz.mul(0.9)), 0.14).mul(smoothstep(0.55, 0.8, q)), band = smoothstep(0.08, 0.02, abs(q.sub(0.5).add(nz.mul(0.16)))).mul(0.7);
+  let c = mix(color(0x23291a), color(0x6b6a34), smoothstep(0.15, 0.85, T.w.add(nz.mul(0.6)))); c = mix(c, color(0x91602c), smoothstep(0.05, 0.45, nz).mul(0.55)); c = mix(c, color(0xd8c795), wart.mul(0.75)); c = mix(c, color(0x1a1712), band.mul(0.6)); c = mix(c, color(0x8d6a86).mul(T.x.mul(0.5).add(0.7)), hem); c = c.mul(pleat.mul(-0.35).add(1));
+  const loopC = mix(mix(color(0x4a1622), color(0xb8643a), sin(u.mul(Math.PI)).max(0)), color(0xe0b070), thread(u.mul(13).add(A.w), 0.18).mul(0.4)), fingerC = mix(color(0x6b4a62), color(0xe2c8b0), smoothstep(0.2, 1, u));
+  const night = awake(0.45), run = exp(pow(fract(u.mul(1.3).add(U.time.mul(0.11)).add(seed)).sub(0.5).div(0.13), 2).negate());
+  return { color: select(back, c, select(young, loopC, select(comb, fingerC, color(0xa88a80)))), roughness: select(back, mix(float(0.62), float(0.36), hem).add(T.w.oneMinus().mul(0.14)).sub(wart.mul(0.15)), float(0.42)), specular: float(0.55), clearcoat: select(back, hem.mul(0.3).add(0.12), float(0.2)), clearcoatRoughness: float(0.28), translucency: select(back, vec3(0.34, 0.16, 0.24).mul(hem).add(0.012), select(young, vec3(0.3, 0.1, 0.04), vec3(0.25, 0.14, 0.12))), ao: select(back, pleat.mul(-0.2).add(1), float(0.85)), normal: select(back, bumpNormal(wart.mul(0.008).add(T.w.mul(0.004)).sub(pleat.mul(0.004))), N), emissive: select(back, vec3(0.95, 0.5, 0.12).mul(hem).mul(run.mul(0.55).add(0.04)).add(vec3(0.95, 0.62, 0.2).mul(wart).mul(0.12)), select(young, vec3(1, 0.42, 0.1).mul(smoothstep(0.35, 0.5, u).mul(smoothstep(0.65, 0.5, u))).mul(0.5), select(comb, vec3(1, 0.6, 0.2).mul(smoothstep(0.75, 1, u)).mul(s2.z.add(0.15)), vec3(0)))).mul(night) };
+};
+
+// ---- seedlings: what the tenders set out. A loop that comes up out of the sand, opens, and one day is gone ----
+export function seedlingGeo() {
+  const g = new Geo(SPEC);
+  for (let i = 0; i < 3; i++) g.grid(26, 7, (t, v) => { const b = v * TAU, a = t * Math.PI, r = 0.03, w = i * 2.2, R = 0.22 - i * 0.04, H = 1 - i * 0.28, X = Math.cos(a) * (R + r * Math.cos(b)), z = r * Math.sin(b) + (i - 1) * 0.07; return { position: [X * Math.cos(w) - z * Math.sin(w), Math.sin(a) * (H + r * Math.cos(b)), X * Math.sin(w) + z * Math.cos(w)], normal: [Math.cos(a) * Math.cos(b), Math.sin(a), Math.sin(b)], aP: [t, b, i, 0] }; });
+  return done(g, 0.3, 0.1, 0.5);
+}
+/** 2: grown, clock, how bright, seed. */
+export const seedlingPose = (st) => { const A = aP(), P = attribute('position', 'vec3'), s2 = st(2).toVar(), g = smoothstep(A.z.mul(0.2), A.z.mul(0.2).add(0.6), s2.x), h = P.y.max(0), sway = sin(s2.y.mul(0.8).add(A.z).add(s2.w.mul(20))).mul(0.07).mul(h.mul(h)); return put(st, vec3(P.x.mul(g).add(sway), P.y.mul(g).sub(0.03), P.z.mul(g).add(sway.mul(0.6))), attribute('normal', 'vec3')); };
+export const seedlingSurface = (rig, base) => () => { const s2 = rig.state(base)(2), A = aP(), top = sin(A.x.mul(Math.PI)).max(0), ringed = thread(A.x.mul(24), 0.2).mul(0.35); return { color: mix(mix(color(0x3a1420), color(0xc06a3c), top), color(0xe8c890), ringed), roughness: float(0.42), specular: float(0.5), translucency: vec3(0.32, 0.12, 0.05), emissive: vec3(1, 0.45, 0.12).mul(top.pow(4)).mul(s2.z).mul(awake(0.45)).mul(0.6) }; };

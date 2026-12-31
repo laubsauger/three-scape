@@ -42,10 +42,16 @@
 - Both wings strike down together: the body is thrown up and forward, and that runs back through the spine into the streamers. One to four strokes, then the kite sails with its wings held out and slows down.
 - They lean into every turn, and the outer wing works harder. They plan a way round wood and tall plants before they set out.
 
-**Shingles** (5; 3–5 cm)
+**Shingles** (4; 3–5 cm)
 - Nine plates that slide over each other. They plough the sand with their front edge and leave a furrow.
 - They crawl out from under a walker that stands over them.
 - When a foot comes down close by they close to a ball, and the skin between the plates glows.
+
+**Tenders** (2; 6–8 cm)
+- Soft slabs with a pleated hem, that creep along on one foot at half a centimetre to a centimetre a second and leave a smooth trail.
+- They stand up against the stems and comb them for 16 to 32 s. The grass gives way and lights up. What comes off takes root on their backs.
+- When there is enough of it they carry it out to bare sand, set out up to four young loops and press the sand to. A seedling opens within three minutes, stands for about a quarter of an hour and is gone.
+- They wait when a foot comes down beside them, and feel their way round when they run into something.
 
 **Lookouts** (12, in three groups; 4–8 cm)
 - One eye in a cup with a lid, and round it a basket of feathers that sieves the water. Each watches whatever moves nearest, and sometimes you.
