@@ -190,15 +190,15 @@ export function createUI({ rig, world, lights, camera, canvas, sound, tierName, 
 
   // ---- hidden stays hidden: H, a long press or a double tap brings it back, and one line says so ----
   const say = (text, must = false) => { const c = $('#caption'); c.textContent = text; c.classList.toggle('must', must); c.classList.add('on'); saidAt = performance.now(); };
-  function hide(on) {
-    hidden = on; store('sessionStorage', 'dioHidden', on ? '1' : ''); if (feeding) feed(false);
+  function hide(on, own = true) { // what a link asks for ends with it, only a hand's choice stays for the session
+    hidden = on; if (own) store('sessionStorage', 'dioHidden', on ? '1' : ''); if (feeding) feed(false);
     if (on) open(false);
     cls.toggle('bare', on);
     if (on) { cls.add('idle'); say(coarse.matches ? 'Hold the picture to bring the controls back' : 'Press Escape to bring the controls back', true); } else { $('#caption').classList.remove('on', 'must'); saidAt = 0; wake(); }
   }
   if (hidden) cls.add('bare', 'idle');
   /** The controls as a link asks for them, once the glass has cleared. Hidden ones say how to bring them back. */
-  const show = (menu) => { if (hidden !== (menu === 'hidden')) hide(!hidden); if (menu === 'open') { open(true); byKey = true; /* it waits for a hand before it may close by itself */ } else if (menu === 'tanks' && !$('#tank').hidden) $('#tank').click(); };
+  const show = (menu) => { if (hidden !== (menu === 'hidden')) hide(!hidden, false); if (menu === 'open') { open(true); byKey = true; /* it waits for a hand before it may close by itself */ } else if (menu === 'tanks' && !$('#tank').hidden) $('#tank').click(); };
   let hold = 0, tapAt = 0, spot = [0, 0];
   canvas.addEventListener('pointerdown', (e) => {
     const far = Math.hypot(e.clientX - spot[0], e.clientY - spot[1]) > 30; spot = [e.clientX, e.clientY]; clearTimeout(hold);
