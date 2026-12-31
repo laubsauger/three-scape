@@ -147,9 +147,9 @@ export function swim(M, a, dt) {
     if (a.snap > 0) { // the C: head round, tail still where it was, then the stroke that takes it away
       a.snap -= dt; ampT = 0.12; freqT = 2; if (a.snap <= 0) { a.snapW = 0.5 + r(); bout(a, Math.max(want, 0.9) + Math.min(Math.max(want, 0.9), 1.5) * (0.3 + 0.4 * r()), 2 + r()); a.phase = a.yr > 0 ? 0.55 : 0.05; }
     } else if (a.kick > 0) { a.kick -= dt; a.speed += (a.push + a.speed / (sp.tau * me.tau)) * dt; ampT = a.stroke; freqT = a.beatHz; if (a.kick <= 0) { const q = r(); a.kt = (want > 2 ? 0.05 : 0.1) + r() * 0.25 * me.pace; a.again = (sp.again[0] + r() * (sp.again[1] - sp.again[0])) * (q < 0.15 ? 0.55 : 1); if (q > 0.85) { a.kt = 0.05; a.again = 1.1; } /* mostly even, now and then a long glide or two bouts in a row */ } }
-    else if (still) { a.speed += (sp.hold * me.hold * (Math.sin(t * 1.35 + me.t0) + 0.7 * Math.sin(t * 3.3 + me.t1)) - a.speed) * ease(2.2, dt); } // holds its place, never quite
+    else if (still) { a.speed += (sp.hold * me.hold * (Math.sin(t * 1.35 + me.t0) + 0.7 * Math.sin(t * 3.3 + me.t1)) - a.speed) * ease(2.2, dt); ampT = sp.idle[0] * me.amp * (a.resting ? 0.5 : 1) * (0.65 + 0.35 * Math.sin(t * 0.47 + me.t0 * 2)); freqT = sp.idle[1] * me.beat * (1 + 0.2 * Math.sin(t * 0.31 + me.t1)); } // holds its place, never quite, and the tail sculls on, now more, now less
     else if (row) { // each stroke of the pectorals shoves a little
-      const p = Math.max(0, Math.sin(a.pec)), go = want * (0.85 + 0.25 * Math.sin(t * 0.7 + me.t1)); a.speed += ((go / (sp.tau * me.tau)) * (0.2 + 3.2 * p * p) + Math.max(0, go - a.speed) * 0.8) * dt; ampT = sp.glide * (0.5 + 1.4 * clamp(a.speed, 0, 1.2)); freqT = 0.9 + a.speed * 1.1; // the tail joins in, the more the faster
+      const p = Math.max(0, Math.sin(a.pec)), go = want * (0.85 + 0.25 * Math.sin(t * 0.7 + me.t1)); a.speed += ((go / (sp.tau * me.tau)) * (0.2 + 3.2 * p * p) + Math.max(0, go - a.speed) * 0.8) * dt; ampT = sp.glide * (0.85 + 1.05 * clamp(a.speed, 0, 1.2)) * me.amp; freqT = (0.8 + a.speed * 1.05) * me.beat; // the tail joins in, the more the faster
     } else if (a.even && want > 0.05) { // glides along evenly: the tail wriggles just as much as the pace needs, and the pace wanders
       const e = sp.even; if (M.t > a.evenT) { a.evenT = M.t + e.every[0] + r() * (e.every[1] - e.every[0]); a.evenTo = e.pace[0] + r() * (e.pace[1] - e.pace[0]); }
       a.evenK += (a.evenTo - a.evenK) * ease(1.6, dt); const go = want * a.evenK; a.speed += ((go - a.speed) * e.pull + a.speed / (sp.tau * me.tau)) * dt; ampT = (e.amp[0] + e.amp[1] * go) * me.amp; freqT = (e.hz[0] + e.hz[1] * go) * me.beat; a.kt = 0.2; a.again = 0.6;
@@ -174,7 +174,7 @@ export function swim(M, a, dt) {
   a.yaw = wrap(a.yaw + a.yr * dt);
   a.amp += (ampT - a.amp) * ease(ampT > a.amp ? 18 : 5.5, dt); a.freq += (freqT - a.freq) * ease(ampT > a.amp ? 14 : 5, dt); a.phase = (a.phase + a.freq * dt) % 1;
   if (!a.shimmy) a.speed += (a.speed / sp.tau) * 0.9 * clamp(a.amp * 1.6, 0, 1) * Math.cos(12.566 * (0.8 - a.phase)) * dt; // two pushes a beat, when the tail crosses the middle
-  body(a, dt);
+  body(M, a, dt);
   // It tips only as far as it climbs or dives, and swings past a little.
   const climb = Math.asin(clamp(a.wy, -1, 1)), tp = (a.low ? 0 : a.steep ? clamp(climb, -a.steep, a.steep) * clamp(a.speed * 2 - 0.2, 0, 1) : still ? 0 : clamp(climb * clamp(a.speed * 0.6, 0, 1), -sp.pitch, sp.pitch)) + a.nose + (a.low ? a.tilt || 0 : 0) + (a.low ? 0 : 0.012 * Math.sin(t * 1.9 + me.t1)), pw = sp.pitchHz * (a.steep ? 1.25 : 1);
   a.pr += (pw * pw * clamp((a.low ? clamp(tp, -0.72, 0.5) : tp) - a.pitch, -0.45, 0.45) - 2 * sp.pitchDamp * pw * a.pr) * dt; a.pitch += a.pr * dt;
@@ -206,11 +206,14 @@ export function swim(M, a, dt) {
   small(M, a, dt, still);
 }
 /** The body follows its head: each half takes over the heading of the one in front a little later, and the tail end swings past on a spring. */
-function body(a, dt) {
+function body(M, a, dt) {
   const sp = a.gait, lag = a.esc > 0 || a.snap > 0 ? sp.lag * 0.8 : sp.lag * clamp(1.7 / (0.7 + Math.max(0, a.speed)), 0.55, 1.5), F = sp.flex, w = sp.tail[0], z = sp.tail[1];
   if (a.h1 === 1e9) a.h1 = a.h2 = a.yaw;
   a.h1 += wrap(a.yaw - a.h1) * ease(1 / lag, dt); let p = wrap(a.yaw - a.h1); if (Math.abs(p) > F) { p = Math.sign(p) * F; a.h1 = a.yaw - p; }
   a.h2v += (w * w * wrap(a.h1 - a.h2) - 2 * z * w * a.h2v) * dt; a.h2 = wrap(a.h2 + a.h2v * dt); let q = wrap(a.h1 - a.h2); if (Math.abs(q) > F) { q = Math.sign(q) * F; a.h2 = a.h1 - q; a.h2v = a.yr; }
+  // And of its own accord: the rear bends slowly to one side and the other, the tail a little later, each fish in its own time. Less at speed, in a turn and between narrow walls.
+  const u = a.me.pace * M.t, ease1 = a.esc > 0 || a.snap > 0 ? 0 : sp.curl * a.me.amp * (0.35 + 0.65 * clamp(1.5 - a.speed, 0, 1)) * (1 - 0.75 * clamp(Math.abs(a.yr) * 1.2, 0, 1)) * (a.tight ? 0.4 : a.resting ? 0.6 : 1); a.curl = (a.curl || 0) + (ease1 - (a.curl || 0)) * ease(3, dt);
+  p = clamp(p + a.curl * 0.3 * (Math.sin(u * 0.9 + a.me.t0) + 0.6 * Math.sin(u * 1.57 + a.me.t1)), -F, F); q = clamp(q + a.curl * (Math.sin(u * 0.9 + a.me.t0 - 0.9) + 0.6 * Math.sin(u * 1.57 + a.me.t1 - 1.1)), -F, F);
   // The heading behind the pivot runs as bend * x - bendB * x^2 through both halves (0.29 and 0.64 lengths back), see spine() in fishpose.js.
   a.bendB = ((p + q) / 0.64 - p / 0.29) / 0.35; a.bend = p / 0.29 - a.bendB * 0.29;
   const fw = sp.fins[0], fz = sp.fins[1]; a.swayV += (fw * fw * (clamp(a.yr * 0.16, -0.8, 0.8) - a.sway) - 2 * fz * fw * a.swayV) * dt; a.sway += a.swayV * dt; // loose fin edges
