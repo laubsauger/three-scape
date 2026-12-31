@@ -32,7 +32,7 @@ class Kit {
       }
     }
     // Simplified by measure a hoop turns into a gable. Leaving out every other step keeps its curve.
-    const keep = []; if (m < 9) keep.push(...pts.keys()); else { const k = m > 24 ? 3 : 2; for (let i = 0; i < m - 1; i += k) keep.push(i); keep.push(m - 1); }
+    const keep = []; if (m < 9) keep.push(...pts.keys()); else { const k = m > 40 ? 3 : 2; for (let i = 0; i < m - 1; i += k) keep.push(i); keep.push(m - 1); }
     for (let q = 0; q < keep.length - 1; q++) for (let j = 0; j < row - 1; j++) { const a = s + keep[q] * row + j, b = s + keep[q + 1] * row + j; this.f.push(a, b, a + 1, a + 1, b, b + 1); }
   }
   /** A film in a rim: c centre, a and b its half axes (vectors), cup: how far the middle lies back. */

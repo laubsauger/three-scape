@@ -283,7 +283,7 @@ export function buildLife(world) {
   // ---------------------------------------------------------------- draw
   const air = { roughness: 0 }; void air;
   rig.draw({ name: 'threaders', geometry: B.threaderGeo(), base: thBase, count: TRAINS * PER, pose: B.threaderPose(cloth), surface: B.threaderSurface(rig, thBase), order: 2, organs: true, slow: true });
-  rig.draw({ name: 'gate', geometry: B.gateGeo(), base: gate.slot, count: 1, pose: B.gatePose(cloth), surface: B.gateSurface(rig, gate.slot), order: 3, slow: true });
+  for (const side of [0, 1, 2]) rig.draw({ name: ['gate', 'gate far wall', 'gate near wall'][side], geometry: B.gateGeo(side > 0), base: gate.slot, count: 1, pose: B.gatePose(cloth), surface: B.gateSurface(rig, gate.slot, side), order: 3 + side * 0.1, slow: true, shadow: !side });
   rig.draw({ name: 'stilts', geometry: B.stiltGeo(), base: stBase, count: STI.length, pose: B.stiltPose, surface: B.stiltSurface(rig, stBase) });
   rig.draw({ name: 'pennies', geometry: B.pennyGeo(), base: peBase, count: PEN, pose: B.pennyPose, surface: B.pennySurface(rig, peBase) });
   rig.draw({ name: 'moorings', geometry: B.mooringGeo(), base: moBase, count: MOOR.length, where: 'both', pose: B.mooringPose(cloth), surface: B.mooringSurface(rig, moBase), order: 3, shadow: false, slow: true });

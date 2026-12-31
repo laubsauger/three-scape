@@ -41,6 +41,7 @@ class TankNodeMaterial extends MeshPhysicalNodeMaterial {
  * o.ao           float node, cavity occlusion for ambient light
  * o.solid        true for closed hard bodies (rock, wood, soil): normals are never flipped
  * o.mask         bool node, false discards (also in shadows)
+ * o.shadowMask  bool node, the same for shadows only, where they differ (thin cloth would only shade itself)
  * o.specular, o.metalness, o.clearcoat, o.clearcoatRoughness, o.iridescence, o.iridescenceThickness, o.emissive: nodes
  */
 export function tankMaterial(o = {}) {
@@ -79,7 +80,7 @@ export function tankMaterial(o = {}) {
 
   m.vertexNode = refractedClip;
   m.maskNode = o.mask ? o.mask.and(pathMask()) : pathMask();
-  m.maskShadowNode = o.mask || bool(true);
+  m.maskShadowNode = o.shadowMask || o.mask || bool(true);
   m.outputNode = vec4(throughWater(output.rgb), 1);
   if (o.prevWorld) m.mrtNode = mrt({ velocity: vec4(velocityFrom(o.prevWorld), 0, 1), normal: vec4(normalView.mul(0.5).add(0.5), o.alive ? 0 : 0.25) }); // alpha: 0 an animal, 0.15 the fringe of a slow animal, 0.25 a swaying plant, 1 what stands still. See the temporal pass in frame.js
   return m;

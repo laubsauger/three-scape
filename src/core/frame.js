@@ -203,7 +203,7 @@ export function createFrame({ renderer, scene, camera, tier, water, lights, cull
     }
     const v = tVel.sample(screenUV.add(best.xy)).level(0).xy.toVar();
     // Nothing was drawn here, so nobody wrote a motion. What shows is the void or a mirror image: that stands still behind its mirror, and only the camera moves.
-    If(best.z.greaterThan(0.99999), () => {
+    If(best.z.greaterThan(0.99999).and(fringe.lessThan(0.5)), () => { // a veil before the void has brought its own
       const p = vec4(worldAt(screenUV, tMirrorDepth.sample(screenUV).level(0).x), 1).toVar(), a = U.viewProj.mul(p).toVar(), b = uPrevVP.mul(p).toVar();
       v.assign(select(b.w.greaterThan(0.01), a.xy.div(a.w).sub(b.xy.div(b.w)), vec2(0)));
     });
