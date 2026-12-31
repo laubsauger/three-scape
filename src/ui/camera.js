@@ -125,8 +125,15 @@ export function createRig({ camera, canvas, world, layout, frame, veil }) {
     for (let i = 0; i <= 40; i++) { v.lerpVectors(a, b, i / 40); if (Math.abs(v.x) < HALF.x + 1 && Math.abs(v.z) < HALF.z + 1 && v.y < TANK.h + 1) return false; }
     return true;
   }
+  /** A slow small move that starts where the camera stands: how a shared view that was drifting goes on. */
+  function breath() {
+    const a = pos.clone(), t = tgt.clone(), b = orbit({ p: a, t }, inTank(a) ? 2 : 3, 0.985); keepClear(b);
+    return { name: 'shared', a, b: inTank(a) === inTank(b) ? b : a.clone(), ta: t, tb: t.clone(), mm, dur: 60 };
+  }
   const begin = (s, cut) => { shot = s; t = 0; if (cut) { jump({ p: s.a.clone(), t: s.ta.clone(), mm: s.mm }); wantFocus = focus = s.follow ? pos.distanceTo(tgt) : pickFocus(); } };
+  let held = false;
   function nextShot() {
+    if (held) { held = false; begin(breath()); return; }
     if (!begun) { begun = true; sinceSurface = 0; recent.length = 0; recent.push('home'); begin({ ...OPENING, a: home.p.clone() }, true); return; }
     const s = compose(); keepClear(s.a); keepClear(s.b);
     // A slow walk to the next view where the way is free, else a soft dip through the dark.
@@ -318,6 +325,8 @@ export function createRig({ camera, canvas, world, layout, frame, veil }) {
     lens(x) { wantMm = x; },
     /** Where the camera stands, to stand there again: see share.js. A drift or a chase is caught as it is at this moment. */
     where: () => (mode === 'window' ? 'window' : { p: pos.toArray(), t: tgt.toArray(), mm }),
+    /** Drifts on from here, without a cut. */
+    wander() { held = true; api.setMode('drift'); held = false; },
     /** Stands there at once and stays. A later drift goes on from here. */
     place({ p, t, mm }) { if (mode !== 'still') api.setMode('still'); cancel(); chase = null; begun = true; jump({ p: new Vector3(...p), t: new Vector3(...t), mm }); wantFocus = focus = pickFocus(); },
     /** For stills: focus without moving. */

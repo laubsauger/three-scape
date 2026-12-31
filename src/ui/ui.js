@@ -18,7 +18,7 @@ export function createUI({ rig, world, lights, camera, canvas, sound, tierName, 
   const set = look;
   const eye = () => frame ?? window.__dio?.frame, coarse = matchMedia('(pointer: coarse)');
   if (!Object.hasOwn(MOODS, set.mood ?? '')) set.mood = null;
-  let link = set.mood ? 'mood' : shared.hour !== null ? 'hand' : recall('localStorage', 'dioLink') === 'lapse' ? 'lapse' : 'clock', hour = MOODS[set.mood] ?? shared.hour ?? nowHour(), plant = 0, hideAt = performance.now() + 5000, feeding = 0, saidAt = 0, applied = false, byKey = false, tracked = false, wentFull = false, hidden = !!recall('sessionStorage', 'dioHidden');
+  let link = set.mood ? 'mood' : shared.hour !== null ? (shared.lapse ? 'lapse' : 'hand') : recall('localStorage', 'dioLink') === 'lapse' ? 'lapse' : 'clock', hour = MOODS[set.mood] ?? shared.hour ?? nowHour(), plant = 0, hideAt = performance.now() + 5000, feeding = 0, saidAt = 0, applied = false, byKey = false, tracked = false, wentFull = false, hidden = !!recall('sessionStorage', 'dioHidden');
   function nowHour() { const d = new Date(); return d.getHours() + d.getMinutes() / 60 + d.getSeconds() / 3600; }
 
   for (const b of all('.i')) {
@@ -108,9 +108,9 @@ export function createUI({ rig, world, lights, camera, canvas, sound, tierName, 
   // A phone offers its own ways to send something, everything else gets a copy. The icon itself says that it worked.
   let done = 0; const answer = (name, label) => { const b = $('#share'); face(b, name, label); b.classList.add('named'); clearTimeout(done); done = setTimeout(() => { b.classList.remove('named'); face(b, 'link', 'Copy a link to this view'); }, 2600); hideAt = Math.max(hideAt, performance.now() + 3000); };
   async function share() {
-    const url = writeView({ cam: rig.where(), hour, set, defaults: DEFAULTS });
+    const url = writeView({ cam: rig.where(), hour, set, defaults: DEFAULTS, now: { menu: hidden ? 'hidden' : cls.contains('open') ? 'open' : cls.contains('choosing') ? 'tanks' : null, drift: rig.mode === 'drift', lapse: link === 'lapse' } });
     if (coarse.matches && navigator.share) { try { await navigator.share({ title: document.title, url }); return; } catch (e) { if (e.name === 'AbortError') return; } }
-    try { await navigator.clipboard.writeText(url); answer('check', 'Link copied'); } catch { window.history.replaceState(null, '', url); answer('link', 'The link is in the address bar'); }
+    try { await navigator.clipboard.writeText(url); answer('check', 'Link copied'); if (hidden) say('Link copied', true); } catch { window.history.replaceState(null, '', url); answer('link', 'The link is in the address bar'); }
   }
   $('#share').addEventListener('click', share);
 
@@ -197,6 +197,8 @@ export function createUI({ rig, world, lights, camera, canvas, sound, tierName, 
     if (on) { cls.add('idle'); say(coarse.matches ? 'Hold the picture to bring the controls back' : 'Press Escape to bring the controls back', true); } else { $('#caption').classList.remove('on', 'must'); saidAt = 0; wake(); }
   }
   if (hidden) cls.add('bare', 'idle');
+  /** The controls as a link asks for them, once the glass has cleared. Hidden ones say how to bring them back. */
+  const show = (menu) => { if (hidden !== (menu === 'hidden')) hide(!hidden); if (menu === 'open') { open(true); byKey = true; /* it waits for a hand before it may close by itself */ } else if (menu === 'tanks' && !$('#tank').hidden) $('#tank').click(); };
   let hold = 0, tapAt = 0, spot = [0, 0];
   canvas.addEventListener('pointerdown', (e) => {
     const far = Math.hypot(e.clientX - spot[0], e.clientY - spot[1]) > 30; spot = [e.clientX, e.clientY]; clearTimeout(hold);
@@ -268,7 +270,7 @@ export function createUI({ rig, world, lights, camera, canvas, sound, tierName, 
     update(dt, now) {
       gauge.update(now); explain(now); names.update(now); hints.update(now);
       if (!applied) { applied = true; apply(); paint(); }
-      if (cls.contains('opening')) wake(); else if (!asked) { asked = true; if (sound.on) needle(); } // the icons show themselves once when the glass has cleared, and the volume with them
+      if (cls.contains('opening')) wake(); else if (!asked) { asked = true; if (sound.on) needle(); if (shared.menu) show(shared.menu); } // the icons show themselves once when the glass has cleared, and the volume with them
       if (link === 'clock' || link === 'mood') { // glide to real time, then keep up with it; or to the hour of the mood
         const d = (((MOODS[set.mood] ?? nowHour()) - hour + 36) % 24) - 12; hour = (hour + d * Math.min(1, dt * 1.5) + 24) % 24;
       } else if (link === 'lapse') hour = (hour + dt / 60) % 24; // a day in 24 minutes

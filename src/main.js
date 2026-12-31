@@ -144,7 +144,7 @@ renderer.setAnimationLoop((now) => {
   // The first frames ask for every pipeline. Then wait for them, and only then show the tank.
   if (still === 0 && n >= 8) { if (!asked) { asked = pipelines.waiting || 1; stage('shaders'); }
     if (pipelines.waiting) { const x = 1 - pipelines.waiting / asked; if (x > told + 0.08) { told = x; stage('shaders', x); } return; }
-    opening.progress(1, 0.3); if (shared.cam === 'window') rig.setMode('window'); else if (!shotMode && !q.has('still') && !shared.cam) rig.setMode('drift'); still = n; frame.reset(); }
+    opening.progress(1, 0.3); if (shared.cam === 'window') rig.setMode('window'); else if (shared.cam && shared.drift) rig.wander(); else if (!shotMode && !q.has('still') && !shared.cam) rig.setMode('drift'); still = n; frame.reset(); }
   U.time.value += dt; U.dt.value = dt;
   if (!manual) { ui.update(dt, now); rig.update(dt); } else rig.settle(dt);
   water.update(dt * (layout.pace ?? 1)); // a heavy liquid on a small world takes its time
