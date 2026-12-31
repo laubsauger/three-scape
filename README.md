@@ -135,6 +135,12 @@ The reed eel lives in the grass. When it hunts, it raises its neck between the s
   </tr>
 </table>
 
+<p align="center">
+  <img src="docs/media/far-walker-night.jpg" width="100%" alt="A tall walker at night, with small lights along its legs, violet lit grass behind it and glowing worms above.">
+</p>
+
+The walkers stand on five feet and look out from under their shell with seven eyes. They cross the whole floor and step over whatever is low enough. At night the light comes from the animals and plants themselves, in small patches that soon fade.
+
 How it all fits together is written down in [`docs/far/world.md`](docs/far/world.md).
 
 ## Things to try
