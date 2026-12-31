@@ -3,6 +3,7 @@ import { FISH, S } from './species.js';
 import { PIVOT } from './fishmesh.js';
 import { HALF } from '../config.js';
 import { clamp } from './brain.js';
+import { waveSize, waveAt } from './motion.js';
 import { spineAt, RIDE } from './loach.js';
 import { felt } from './walkers.js';
 
@@ -33,7 +34,7 @@ export function pose(a) {
   let cx = 0, cz = 0, at = 0; const turned = (x) => (x > 0 ? a.bend * x * 0.25 : a.bend * x - (a.bendB || 0) * x * x);
   for (let o = 0; o < n; o++) { const i = ORDER[o], to = shape[i].x; if (o === AHEAD) cx = cz = at = 0; const st = (to - at) / 2; for (let j = 0.5; j < 2; j++) { const h = turned(at + st * j); cx += Math.cos(h) * st; cz += Math.sin(h) * st; } at = to; const h = turned(to); TURN[i * 4] = cx; TURN[i * 4 + 1] = cz; TURN[i * 4 + 2] = Math.cos(h); TURN[i * 4 + 3] = Math.sin(h); }
   for (let i = 0; i < n; i++) {
-    const k = shape[i], s = (PIVOT - k.x) / 1.25, A = (s * s * 0.1625 - s * 0.0825 + 0.02) * a.amp * 1.25, wave = A * Math.sin((s - a.phase) * TAU), side = (TURN[i * 4 + 1] + TURN[i * 4 + 2] * wave) * L, u = (TURN[i * 4] - TURN[i * 4 + 3] * wave) * L, v = k.y * L;
+    const k = shape[i], s = (PIVOT - k.x) / 1.25, wave = waveSize(s) * a.amp * Math.sin((waveAt(s) - a.phase) * TAU), side = (TURN[i * 4 + 1] + TURN[i * 4 + 2] * wave) * L, u = (TURN[i * 4] - TURN[i * 4 + 3] * wave) * L, v = k.y * L;
     B[i * 3] = ox + X[0] * u + X[3] * v + X[6] * side; B[i * 3 + 1] = oy + X[1] * u + X[4] * v + X[7] * side; B[i * 3 + 2] = oz + X[2] * u + X[5] * v + X[8] * side;
   }
 }
@@ -54,7 +55,7 @@ function contact(a, b, na = N, nb = N, wide = 0.03) { // two fins may brush each
 const walks = (a) => a.anim || a.species === 'snail', tailed = (a) => a.swims && !a.trail; // a fish is steered from a point well ahead of its middle: towards a walker it is measured from the middle, or its tail would sweep through unseen
 /** How fast the ball i of a fish moves: its way, its turn and the beat of its tail. */
 function moving(a, i, out) {
-  const X = a.axes, k = SHAPE[a.species][i], s = (PIVOT - k.x) / 1.25, A = (s * s * 0.1625 - s * 0.0825 + 0.02) * a.amp * 1.25, L = a.len, side = L * (a.yr * k.x - A * TAU * a.freq * Math.cos((s - a.phase) * TAU)), on = a.speed * L;
+  const X = a.axes, k = SHAPE[a.species][i], s = (PIVOT - k.x) / 1.25, A = waveSize(s) * a.amp, L = a.len, side = L * (a.yr * k.x - A * TAU * a.freq * Math.cos((waveAt(s) - a.phase) * TAU)), on = a.speed * L;
   out[0] = X[0] * on + X[6] * side; out[1] = X[1] * on + X[7] * side; out[2] = X[2] * on + X[8] * side; return out;
 }
 const pairs = (M, fn) => {

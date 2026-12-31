@@ -27,7 +27,7 @@ for (const k of Object.keys(LEN)) {
     const gap = kicks.slice(1).map((t, i) => t - kicks[i]); if (gap.length > 3) { o.every.push(mean(gap)); o.cv.push(sd(gap) / mean(gap)); } phases.push(a.phase);
     for (let f = 1; f <= 160; f++) { const hz = f / 16, c = yr.slice(0, 960); let p = 0, q = 0; c.forEach((u, i) => { p += u * Math.cos((6.2832 * hz * i) / 60); q += u * Math.sin((6.2832 * hz * i) / 60); }); band[hz < 0.5 ? 0 : hz < 2 ? 1 : hz < 5 ? 2 : 3] += p * p + q * q; }
     for (const ang of [0.7, 2]) { // a calm turn and a wide one
-      a = fish(k, n); a.ws = CALM[k]; a.wx = 1; a.wz = a.wy = 0; go(a, 4); const y0 = a.yaw; let h = 0, tl = 0, th = 0, top = -9, bend = 0; a.wx = Math.cos(y0 + ang); a.wz = Math.sin(y0 + ang); let y = y0, last = a.yaw;
+      a = fish(k, n); a.gait = { ...a.gait, curl: 0 }; /* the slow bending of its own accord is no answer to the turn */ a.ws = CALM[k]; a.wx = 1; a.wz = a.wy = 0; go(a, 4); const y0 = a.yaw; let h = 0, tl = 0, th = 0, top = -9, bend = 0; a.wx = Math.cos(y0 + ang); a.wz = Math.sin(y0 + ang); let y = y0, last = a.yaw;
       go(a, 5, (t) => { y += B.wrap(a.yaw - last); last = a.yaw; if (!th && y - y0 > ang / 2) th = t; if (!tl && tailOf(a, y) - y0 > ang / 2) tl = t; top = Math.max(top, tailOf(a, y) - y0); bend = Math.max(bend, Math.abs(y - tailOf(a, y))); });
       (ang < 1 ? o.lag : o.lagBig).push((tl - th) * 1000); if (ang < 1) o.over.push(((top - ang) / ang) * 100); else o.cbend.push(bend * DEG);
     }
