@@ -11,7 +11,7 @@ import { DYING, FILM, dusty, living, natural, shaded, through as lit } from './n
 import { bake } from '../core/bake.js';
 import { skin } from './skin.js';
 import { currentAt } from '../core/medium.js';
-import { touchAt } from '../core/touch.js';
+import { pushed } from '../core/touch.js';
 import { hash1, hash2 } from '../core/noise.js';
 
 // ---- Movement in the slow air under the lamps ----
@@ -48,7 +48,7 @@ const moved = (at, push, room, swell = null) => {
 };
 /**
  * m (option `move` of plantMaterial): lean, bob, nod, turn in units per unit of flex or of scale; swing: a hanging thread; round: disc leaf;
- * give, most: how far animals push it, flex * give up to most; vine: instances carry iHang, the flex of the stem they hang on;
+ * give, most: how much of an animal's push it takes, flex * give up to most (without a word 5, up to a half); vine: instances carry iHang, the flex of the stem they hang on;
  * stems: merged stems with their own flex, whose hanging roots (part 2) follow the water.
  */
 const motion = (m, swell) => {
@@ -56,19 +56,19 @@ const motion = (m, swell) => {
   if (m.stems) {
     const deep = float(WATER_Y).sub(positionLocal.y).max(0), wet = select(B.y.sub(2).abs().lessThan(0.5), deep.mul(deep).mul(0.045).min(0.26), 0);
     const s = { phase: B.z, open: float(1), flex: A.z, swing: A.z, pace: float(0.7) };
-    return moved((t) => drift(s, t).add(currentAt(positionLocal, t.sub(deep.mul(0.42))).mul(wet)), touchAt(positionLocal).mul(A.z.mul(1.2).add(wet.mul(2)).min(0.9)), restRoom(), swell);
+    return moved((t) => drift(s, t).add(currentAt(positionLocal, t.sub(deep.mul(0.42))).mul(wet)), pushed(positionLocal, A.z.mul(1.2).add(wet.mul(2)).min(0.9)), restRoom(), swell);
   }
   const flex = A.z.mul(S.w), hang = m.vine ? attribute('iHang', 'float') : 0, leaf = select(B.y.lessThan(0.5), S.w, 0), u = A.x.mul(Math.PI);
   const nod = m.nod && (m.round ? [sin(u).mul(A.y).mul(leaf).mul(m.nod), cos(u).mul(A.y).mul(leaf).mul(m.nod)] : [A.y.mul(A.y).mul(leaf).mul(m.nod), A.x.mul(A.y).mul(leaf).mul(m.turn)]);
   const s = { phase: fract(S.x), open: floor(S.z).div(8), flex, lean: m.lean, bob: m.bob, swing: m.swing ? flex.mul(floor(S.z).div(8)) : hang, pace: m.swing ? mix(float(1.25), float(0.6), fract(S.z)) : float(0.7), nod, axis: normalize(normalLocal), rnd: B.z };
-  let give = flex.mul(m.give || 0).min(m.most ?? 0.5); if (m.vine) give = give.add(hang.mul(1.2)).min(0.9);
-  return moved((t) => drift(s, t), m.give ? touchAt(positionLocal).mul(give) : null, rootRoom(), swell);
+  let give = flex.mul(m.give ?? 5).min(m.most ?? 0.5); if (m.vine) give = give.add(hang.mul(1.2)).min(0.9);
+  return moved((t) => drift(s, t), pushed(positionLocal, give), rootRoom(), swell);
 };
 /** The same movement for a water drop: everything its leaf does at that spot, stored per drop. */
 export const dropMotion = () => {
   const S = attribute('iSeed', 'vec4'), W = attribute('iSway', 'vec4'), N = attribute('iNod', 'vec4');
   const s = { phase: fract(S.x), open: S.y, flex: S.w, lean: W.x, bob: W.y, swing: S.z, pace: W.z, nod: [N.x, N.y], rnd: N.z, axis: attribute('iAxis', 'vec3') };
-  return moved((t) => drift(s, t), touchAt(positionLocal).mul(N.w), rootRoom());
+  return moved((t) => drift(s, t), pushed(positionLocal, N.w), rootRoom());
 };
 /** Room to the glass (pane.js): plants carry that of their root in the whole part of the phase, in steps of 0.01; merged meshes use the resting place. */
 export const packRoom = (phase, x, z) => Math.floor(roomOf(x, z) * 100) + Math.min(0.99, phase % 1);

@@ -9,13 +9,16 @@ import { felt } from './walkers.js';
 const NEAR = 0.13; // how far off a shrimp's feelers and the hairs on its legs notice a fish
 const AT = [0.06, 0.22, 0.38, 0.54, 0.72, 0.92], N = AT.length, LONG = 0.1, TAU = Math.PI * 2;
 const at = (t, s) => { let i = 0; while (i < S.length - 2 && S[i + 1] < s) i++; const k = (s - S[i]) / (S[i + 1] - S[i]); return t[i] + (t[i + 1] - t[i]) * k; };
-const SHAPE = {}; for (const [n, sp] of Object.entries(FISH)) SHAPE[n] = AT.map((s) => { const u = at(sp.U, s), d = at(sp.D, s); return { x: PIVOT - s, y: (u - d) / 2, h: (u + d) / 2, w: at(sp.W, s) }; }).concat({ x: PIVOT - 1 - sp.caudal.len * 0.42, y: 0, h: sp.caudal.len * 0.36, w: 0.02 }); // and the tail fin, FIN, which only the walkers feel
+const SHAPE = {}, WIDEST = {}, fit = () => { for (const [n, sp] of Object.entries(FISH)) SHAPE[n] = AT.map((s) => { const u = at(sp.U, s), d = at(sp.D, s); return { x: PIVOT - s, y: (u - d) / 2, h: (u + d) / 2, w: at(sp.W, s) }; }).concat({ x: PIVOT - 1 - sp.caudal.len * 0.42, y: 0, h: sp.caudal.len * 0.36, w: 0.02 }); }; // and the tail fin, FIN, which only the walkers feel
 const row = (x, y, h, w) => x.map((v, i) => ({ x: v, y: y[i], h: h[i], w: w[i] })); // the walkers, by hand: along the body, above its axis, half height, half width
 SHAPE.amano = SHAPE.cherry = row([0.33, 0.2, 0.06, -0.1, -0.25, -0.4], [0.02, 0, 0, 0.01, 0, -0.03], [0.05, 0.08, 0.085, 0.08, 0.065, 0.045], [0.045, 0.065, 0.065, 0.06, 0.05, 0.06]);
 SHAPE.snail = row([0.36, 0.2, 0.06, -0.08, -0.22, -0.36], [0.05, 0.12, 0.17, 0.17, 0.12, 0.05], [0.06, 0.13, 0.18, 0.18, 0.12, 0.05], [0.13, 0.17, 0.2, 0.2, 0.17, 0.12]);
 const FIN = N, ORDER = [1, 0, 2, 3, 4, 5, FIN], AHEAD = 2, TURN = new Float64Array((N + 1) * 4); // from the pivot forward, then from the pivot back
-const WIDEST = {}; for (const n in SHAPE) WIDEST[n] = Math.max(LONG, ...SHAPE[n].map((k) => Math.max(k.h, k.w)));
-WIDEST.kuhli = RIDE; const tmp = [0, 0, 0], span = (a) => (a.trail ? a.len * 1.7 : a.len);
+const widest = () => { for (const n in SHAPE) WIDEST[n] = Math.max(LONG, ...SHAPE[n].map((k) => Math.max(k.h, k.w))); WIDEST.kuhli = RIDE; };
+fit(); widest();
+/** Measures the bodies again, once a tank has cast its own fish. */
+export const remeasure = () => { fit(); widest(); };
+const tmp = [0, 0, 0], span = (a) => (a.trail ? a.len * 1.7 : a.len);
 
 /** World positions of the balls, and the three axes of the body. The same curve as spine() in fishpose.js. */
 export function pose(a) {
