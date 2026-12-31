@@ -94,15 +94,15 @@ export function litterOf(world) {
         for (const f of loose) {
           const x = f.p.x - a.x, y = f.p.y - a.y, z = f.p.z - a.z, R = f.s.x * 0.5 + a.len * 0.6; if (Math.abs(x) > R + 0.3 || Math.abs(z) > R + 0.3) continue; const d = Math.hypot(x, y, z);
           // The water a body drags along, felt more by a small leaf.
-          if (v > 0.7 && !walks && d < R + 0.25) { const s = k * cl((v - 0.7) / 2, 0, 1) * (1 - d / (R + 0.25)) * dt * 9; if (s > 0.004 && wake(f)) { f.vx += Math.cos(a.yaw) * v * s * 0.4; f.vz += Math.sin(a.yaw) * v * s * 0.4; f.vy += v * s * 0.45; f.wx += Math.sin(f.id * 7.1) * s * 5; f.wz += Math.cos(f.id * 3.3) * s * 5; } }
+          if (v > 0.7 && !walks && d < R + 0.25) { const s = k * cl((v - 0.7) / 2, 0, 1) * (1 - d / (R + 0.25)) * dt * 9; if (s > 0.004 && wake(f)) { f.vx += Math.cos(a.yaw) * v * s * 0.4; f.vz += Math.sin(a.yaw) * v * s * 0.4; f.vy += v * s * 0.1; f.wx += Math.sin(f.id * 7.1) * s * 1.6; f.wz += Math.cos(f.id * 3.3) * s * 1.6; } }
           if (d > R || walks) continue; if (!posed) { pose(a); posed = true; }
           const m = meet(f, a); if (m < 0.012) continue; if (f.up || (k > 0.1 && wake(f))) { const w = (f.by ||= []); if (!w.includes(a)) w.push(a); }
         }
       }
       for (const f of awake) {
         f.px = f.p.x; f.py = f.p.y; f.pz = f.p.z; f.dx = f.dy = f.dz = 0; axes(f);
-        // Sinking broadside is slow, edge on it slips sideways: that alone makes it swing.
-        f.vy -= 1.1 * dt; const vn = f.vx * Y.x + f.vy * Y.y + f.vz * Y.z, kn = 1 - Math.exp(-dt * 4.2), kt = Math.exp(-dt * 1.1), c = M.flowAt(f.p.x, f.p.y, f.p.z);
+        // Sinking broadside is slow, edge on it slips sideways: that alone makes it swing. The leaves are soaked: they lie heavy, and what is lifted comes down soon.
+        f.vy -= 2.2 * dt; const vn = f.vx * Y.x + f.vy * Y.y + f.vz * Y.z, kn = 1 - Math.exp(-dt * 4.2), kt = Math.exp(-dt * 1.1), c = M.flowAt(f.p.x, f.p.y, f.p.z);
         f.vx = (f.vx - Y.x * vn * kn) * kt + c[0] * 0.03 * dt; f.vy = (f.vy - Y.y * vn * kn) * kt; f.vz = (f.vz - Y.z * vn * kn) * kt + c[2] * 0.03 * dt;
         t1.set(f.vx, f.vy, f.vz); t2.crossVectors(Y, t1).multiplyScalar(vn * 9 * dt); const air = f.touch ? 0 : 1, damp = Math.exp(-dt * (f.touch ? 7 : 2.2)), g = air * dt * 1.6;
         f.wx = (f.wx + t2.x + X.x * Math.sin(t * 2.1 + f.id) * g) * damp; f.wy = (f.wy + t2.y) * damp; f.wz = (f.wz + t2.z + Z.z * Math.sin(t * 1.7 + f.id * 2.3) * g) * damp;
@@ -110,7 +110,7 @@ export function litterOf(world) {
         if (f.by) for (const a of f.by) {
           const m = meet(f, a); if (m <= 0) continue; const k = weight(a); f.calm = 0;
           if (f.touch && dir.y < -0.5 && !meet.rim) { const s = Math.min(m, 0.05) * k * 0.3, v = Math.max(0.05, a.speed * a.len); f.p.x += Math.cos(a.yaw) * s * Math.min(1, v); f.p.z += Math.sin(a.yaw) * s * Math.min(1, v); } // pressed down on: it can only slip away under the belly
-          else push(f, Math.min(m * 0.7, 1.5 * dt) * k);
+          else push(f, Math.min(m * 0.7, 1.5 * dt) * k * (dir.y > 0.3 && !meet.rim ? 0.6 : 1));
         }
         f.touch = 0; axes(f); const low = Y.y < 0 ? 0.1 * f.s.y : 0;
         for (const [u, v] of [[0, 0], [0.43, 0], [-0.43, 0], [0, 0.8], [0, -0.8]]) {
@@ -119,7 +119,7 @@ export function litterOf(world) {
           const wx = 11.88 - Math.abs(x), wz = 4.42 - Math.abs(z); if (wx < 0) { dir.set(-Math.sign(x), 0, 0); push(f, -wx); } if (wz < 0) { dir.set(0, 0, -Math.sign(z)); push(f, -wz); }
           if (u || !v) { const h = M.nav.hard(x, y, z); if (h < 0.02) { M.nav.grad(x, y, z, L.out ||= [0, 0, 0], M.nav.hard); dir.set(...L.out); push(f, Math.min(0.02 - h, 0.8 * dt)); } }
         }
-        const q = 1 / Math.max(dt, 1e-3), hold = f.touch ? Math.exp(-dt * 9) : 1; f.vx = (f.p.x - f.px) * q * hold; f.vy = Math.min(1.2, (f.p.y - f.py) * q); f.vz = (f.p.z - f.pz) * q * hold; f.wx = cl(f.dx * q, -5, 5); f.wy = cl(f.dy * q, -5, 5); f.wz = cl(f.dz * q, -5, 5);
+        const q = 1 / Math.max(dt, 1e-3), hold = f.touch ? Math.exp(-dt * 9) : 1; f.vx = (f.p.x - f.px) * q * hold; f.vy = (f.p.y - f.py) * q; if (f.vy > 0) f.vy = Math.min(0.25, f.vy * 0.3); /* nothing throws it: it is lifted as far as the body goes, no further */ f.vz = (f.p.z - f.pz) * q * hold; f.wx = cl(f.dx * q, -2, 2) * 0.8; f.wy = cl(f.dy * q, -2, 2); f.wz = cl(f.dz * q, -2, 2) * 0.8;
         const v = Math.hypot(f.vx, f.vy, f.vz) + Math.hypot(f.wx, f.wy, f.wz) * f.s.x * 0.3;
         if (v > 0.45 && f.touch && t > (f.dust || 0)) { f.dust = t + 1.5; world.silt?.puff?.(f.p.x, f.p.y, f.p.z, 0.07, f.vx * 0.3, f.vz * 0.3); } // the fine stuff between the leaves
         f.calm = v < 0.05 && f.touch ? f.calm + dt : 0; f.by = null; write(f, false);

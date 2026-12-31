@@ -32,7 +32,7 @@ export function thinkRam(M, a) {
   if (a.state === 'court' && M.den) { setState(M, a, a.female ? 'tend' : 'look in', a.female ? 16 : 12); return; } // she shows him the cave
   if (!a.female && !night && stage !== 'spawn' && a.state !== 'court' && M.t > (a.rounds ??= M.t + 40 + a.rand() * 90)) {
     const pts = [], R = 2.1 + a.rand() * 0.9, from = Math.atan2(a.z - h[2], a.x - h[0]); // along his borders, as far as there is water to swim in
-    for (let i = 0; i < 10; i++) { const t = from + a.hand * i * 0.63; for (const q of [1, 0.8, 0.6]) { const x = clamp(h[0] + Math.cos(t) * R * q, -HALF.x + 0.6, HALF.x - 0.6), z = clamp(h[2] + Math.sin(t) * R * q, -HALF.z + 0.6, HALF.z - 0.6), y = M.nav.bedAt(x, z) + 0.45 + 0.35 * a.rand(); if (M.nav.clear(x, y, z) > 0.26 && M.nav.reachable(x, y, z) && M.nav.leaf(x, y, z) < 0.3) { pts.push([x, y, z]); break; } } }
+    for (let i = 0; i < 10; i++) { const t = from + a.hand * i * 0.63; for (const q of [1, 0.8, 0.6]) { const x = clamp(h[0] + Math.cos(t) * R * q, -HALF.x + 0.6, HALF.x - 0.6), z = clamp(h[2] + Math.sin(t) * R * q, -HALF.z + 0.6, HALF.z - 0.6), y = M.nav.bedAt(x, z) + 0.45 + 0.35 * a.rand(); if (M.nav.clear(x, y, z) > 0.26 && M.nav.reachable(x, y, z) && M.nav.leaf(x, y, z) < 0.6) { pts.push([x, y, z]); break; } } }
     if (pts.length > 3) { a.round = { pts, i: 0, R, left: 1 + ((a.rand() * 2.4) | 0) }; a.hand = -a.hand; setState(M, a, 'border', 90); M.log(`${a.name} is going round his borders`); M.highlight(() => [a.x, a.y, a.z], 1.1, 'The cichlid patrols his territory', 0.85, 16); return; }
   }
   const near = mate && dist(a, mate) < 2.5 ? 1 : 0.6;
@@ -47,8 +47,8 @@ export function thinkRam(M, a) {
   ]);
   const r = a.rand, ang = r() * 6.28, rad = 0.6 + r() * (a.female ? 1.8 : care ? 1.6 : 4.6), by = M.brood?.out ? w : h; // with young about he stays within sight of them
   a.route = null;
-  a.goal = null;
-  for (let i = 0; i < 14 && !a.goal; i++) { const x = clamp(by[0] + Math.cos(ang + i) * rad, -HALF.x + 0.6, HALF.x - 0.6), z = clamp(by[2] + Math.sin(ang + i) * rad, -HALF.z + 0.6, HALF.z - 0.5), y = M.nav.bedAt(x, z) + (a.state === 'sift' ? 0.28 : 0.4 + r() * 1.1); if (M.nav.clear(x, y, z) > 0.24 && M.nav.reachable(x, y + 0.15, z) && (a.state !== 'sift' || M.nav.sandAt(x, z) < 0)) a.goal = [x, y, z]; }
+  a.goal = null; const among = a.state === 'patrol' && !M.brood?.out && r() < 0.45; // now and then his way leads through the plants
+  for (let i = 0; i < 14 && !a.goal; i++) { const x = clamp(by[0] + Math.cos(ang + i) * rad, -HALF.x + 0.6, HALF.x - 0.6), z = clamp(by[2] + Math.sin(ang + i) * rad, -HALF.z + 0.6, HALF.z - 0.5), y = M.nav.bedAt(x, z) + (a.state === 'sift' ? 0.28 : 0.4 + r() * 1.1); if (M.nav.clear(x, y, z) > 0.24 && M.nav.reachable(x, y + 0.15, z) && (a.state !== 'sift' || M.nav.sandAt(x, z) < 0) && (!among || i > 11 || M.nav.leaf(x, y, z) > 0.25)) a.goal = [x, y, z]; }
   if (!a.female && !care && a.state === 'patrol' && M.stations && r() < 0.35) { const l = M.stations.filter((q) => q.p[1] < 3.6 && Math.hypot(q.p[0] - h[0], q.p[2] - h[2]) < 9), q = l[(r() * l.length) | 0]; if (q) { q.f ||= M.nav.flood(q.p); a.route = q; a.goal = q.p; a.until = M.t + 30; } } // he makes the rounds, she stays with the home
   a.goal = a.goal || [h[0], h[1] + 0.5, h[2]]; a.pausing = 0;
   if (a.state === 'court' && mate) { setState(M, mate, 'court', a.until - M.t); mate.goal = null; M.courtT = M.t + 60 + r() * 160; a.role = 0; mate.role = 1; M.log(`The cichlid pair is courting at ${M.den ? 'the cave' : 'the home stone'}`); M.highlight(() => [(a.x + mate.x) / 2, (a.y + mate.y) / 2, (a.z + mate.z) / 2], 1.1, 'The cichlid pair courting', 0.95, a.until - M.t); }
@@ -307,10 +307,11 @@ const homeward = (M, a) => { if (!a.drawn) return a.yaw; M.gang.way.dir(a.x, a.z
 /** The next patch to try: mostly ahead, on open sand, near the gang, and not where it has just been. */
 function pick(M, a, R) {
   const G = M.gang; let best = null, bs = -99; a.searched ||= new Float32Array(MX * MZ).fill(-9999);
-  for (let i = 0; i < 12; i++) {
+  const into = a.draw ? 1 : 0; if (into) R = Math.max(R, 2.4); // in the mood to rummage among the plants
+  for (let i = 0; i < (into ? 24 : 12); i++) {
     const t = homeward(M, a) + (a.rand() - 0.5) * (i < 8 ? 2.4 : 6), r = 0.25 + a.rand() * R, x = clamp(a.x + Math.cos(t) * r, -HALF.x + 0.45, HALF.x - 0.45), z = clamp(a.z + Math.sin(t) * r, -HALF.z + 0.6, HALF.z - 0.6), y = M.nav.bedAt(x, z);
     if (M.nav.hard(x, y + 0.2, z) < 0.3 || M.nav.roofAt(x, z) < 0.32) continue;
-    let s = (M.nav.sandAt(x, z) < 0 ? 0.9 : 0) - M.nav.leaf(x, y + 0.2, z) * 1.5 - Math.max(0, Math.hypot(x - G.p[0], z - G.p[2]) - 1.3) * 0.5 * (0.5 + a.social) + a.rand() * 0.6 + Math.min(0.3, M.scent(x, z));
+    let s = (M.nav.sandAt(x, z) < 0 && !into ? 0.9 : 0) + (into ? 1.6 * Math.min(1, M.nav.leaf(x, y + 0.12, z) * 2) : -1.5 * M.nav.leaf(x, y + 0.2, z)) - Math.max(0, Math.hypot(x - G.p[0], z - G.p[2]) - 1.3) * 0.5 * (0.5 + a.social) + a.rand() * 0.6 + Math.min(0.3, M.scent(x, z));
     s -= 0.9 * searched(M, a, x, z); for (const b of M.by.cory) if (b !== a && Math.hypot((b.pit || b).x - x, (b.pit || b).z - z) < 0.5) s -= 0.7; // not where another one is at it
     if (s > bs) { bs = s; best = [x, 0, z]; }
   }

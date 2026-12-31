@@ -183,7 +183,7 @@ export function createNav(world) {
   const floor = { free: new Uint8Array(NX * NZ), low: new Uint8Array(NX * NZ), even: new Float32Array(NX * NZ), cost: new Float32Array(NX * NZ), h: new Float32Array(NX * NZ) };
   for (let k = 1; k < NZ - 1; k++) for (let i = 1; i < NX - 1; i++) {
     const x = i * C - HALF.x, z = k * C - HALF.z, y = bedAt(x, z), q = i + NX * k; floor.h[q] = y;
-    floor.free[q] = !ground.isLand(x, z) && Math.min(hard(x, y + 0.15, z), hard(x, y + 0.3, z)) > 0.15 ? 1 : 0; floor.low[q] = !ground.isLand(x, z) && hard(x, y + 0.06, z) > 0.07 ? 1 : 0; floor.even[q] = 1 + (sandAt(x, z) < 0 ? 0.4 : 0); /* thin ones slip under stones and through grass */ floor.cost[q] = 1 + leaf(x, y + 0.2, z) * 2.5 + clamp(0.22 - roofAt(x, z), 0, 0.36) * 80 + (sandAt(x, z) > 0 ? 0.35 : 0);
+    floor.free[q] = !ground.isLand(x, z) && Math.min(hard(x, y + 0.15, z), hard(x, y + 0.3, z)) > 0.15 ? 1 : 0; floor.low[q] = !ground.isLand(x, z) && hard(x, y + 0.06, z) > 0.07 ? 1 : 0; floor.even[q] = 1 + (sandAt(x, z) < 0 ? 0.4 : 0); /* thin ones slip under stones and through grass */ floor.cost[q] = 1 + leaf(x, y + 0.2, z) * 1.3 /* grass is a little slower, no wall */ + clamp(0.22 - roofAt(x, z), 0, 0.36) * 80 + (sandAt(x, z) > 0 ? 0.35 : 0);
   }
 
   // Walkers live on top of the carpet and the moss, not among their stems.
