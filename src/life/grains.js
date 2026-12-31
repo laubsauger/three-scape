@@ -11,7 +11,7 @@ const tone = (id) => { if (id < 0.012) return DARK; if (id < 0.09) return GREY; 
 export function createGrains(M, base, count) {
   const nav = M.nav, r = M.rand, open = (x, z) => nav.sandAt(x, z) < -0.06 && Math.abs(x) < HALF.x - 0.1 && Math.abs(z) < HALF.z - 0.1 && nav.hard(x, nav.bedAt(x, z) + 0.05, z) > 0.05;
   const list = Array.from({ length: count }, (_, i) => {
-    const rad = 0.007 + 0.012 * r() ** 2, shade = (0.8 + r() * 0.35) * 0.7; let x = 3, z = 2;
+    const r = i < 320 ? M.rand : Math.random, rad = i < 320 ? 0.007 + 0.012 * r() ** 2 : 0.0055 + 0.004 * r(), /* the last ones are fine, like the bed itself */ shade = (0.8 + r() * 0.35) * 0.7; let x = 3, z = 2;
     for (let t = 0; t < 200; t++) { x = -HALF.x + r() * 2 * HALF.x; z = (r() * 2 - 1) * HALF.z; if (open(x, z) && Math.hypot(x - 3, z - 1.4) < 1 + r() * 6) break; }
     return { slot: base + i, x, y: 0, z, vx: 0, vy: 0, vz: 0, s: rad * 2, yaw: r() * 6.28, pitch: (r() - 0.5) * 0.5, roll: 0, turn: 0, awake: false, c: tone(0.08 + 0.9 * r()).map((v, i) => (v * 0.75 + MEAN[i] * 0.25) * shade), sunk: 1, q: [0, 0, 0, 1], seed: r() };
   });
@@ -37,6 +37,9 @@ export function createGrains(M, base, count) {
         const g = list[turn = (turn + 1) % count]; if (g.awake) continue;
         if (g.sunk < 1) { const flat = Math.round(g.pitch / Math.PI) * Math.PI; g.sunk = Math.min(1, g.sunk + 0.05); g.pitch += (flat - g.pitch) * 0.2; quat(g.yaw, g.pitch, 0, g.q); }
         g.y += (floor(g) - g.y) * 0.4;
+        // Where the ground was dug away beside it, it rolls down the flank.
+        const E = 0.05, sx = nav.bedTop(g.x - E, g.z) - nav.bedTop(g.x + E, g.z), sz = nav.bedTop(g.x, g.z - E) - nav.bedTop(g.x, g.z + E), l = Math.hypot(sx, sz);
+        if (l > 0.055 && Math.random() < 0.3) { const v = 0.1 + 0.15 * Math.random(); g.vx = (sx / l) * v; g.vz = (sz / l) * v; g.vy = 0.05; g.turn = 8; g.awake = true; g.sunk = 0; }
       }
       for (const g of list) if (g.awake) {
         const f = floor(g), drag = Math.exp(-dt * 2.6); g.vy = g.vy * drag - 1.9 * dt; g.vx *= drag; g.vz *= drag;

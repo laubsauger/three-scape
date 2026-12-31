@@ -233,7 +233,7 @@ const snout = (a, o) => { const k = a.len * 0.36 * Math.cos(a.pitch); o[0] = a.x
 function digAt(M, x, z, dx, dz, r, deep, stones) {
   if (M.nav.sandAt(x, z) > -0.05) return;
   M.world.sand?.dig?.(x, z, r, deep); M.world.sand?.push?.(x, z, dx, dz, r, deep * 0.6);
-  M.grains.push(x, z, r * 0.5, 0.35); M.grains.toss(x, z, dx, dz, stones); M.puff(x, z, 2);
+  M.grains.push(x, z, r * 0.5, 0.35); M.grains.toss(x, z, dx, dz, stones); M.grains.toss(x, z, dx, dz, Math.round(deep * 120 + Math.random() * 2), 0.28); M.puff(x, z, 2); // a few fly, more just tumble aside
 }
 /** Something shoots off close above the ground: a puff, a few stones and a shallow furrow behind it. */
 export function stir(M, a, k) { // k 0 to 1: how hard
