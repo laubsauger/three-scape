@@ -12,7 +12,7 @@
 
 **Who eats whom.** Plants and sea microbes catch the light. Harps let spores go; splinters, kites and threaders take them from the water. The reed eel takes splinters. Stilts crop the meadow and drop crumbs. Shingles plough the sand for whatever has sunk. Lookouts strain what the others stir up, and warn everybody. The dead are bone rings, and the shingles turn those over too.
 
-**Living light.** The sea swallows green, so green is private: it only reaches those close by. Nothing shines for show. Grass lights up along the strand where it is brushed, and fades in two seconds. A strike or a sudden shadow sends a shiver of light through the whole meadow. An eel is easiest to find at night, by the light that follows it.
+**Living light.** By day it is hardly seen. With the dark each kind wakes in its turn, in its own colour: first the harps and the grass, last the wood and the lookouts. It is never lit all at once. A few pockets of light wander slowly over the landscape, and most of it stays dark. Grass that is brushed lights up along the strand and fades in about a second. A strike or a sudden shadow sends a shiver of light through the whole meadow. An eel is easiest to find at night, by the light that follows it.
 
 **Two bloodlines and a stranger.**
 - *Swimmers:* a threader ages, lays down bone, sinks and becomes a penny. A dead penny is a bone ring in the sand. One threader in a generation grows into the gate.
@@ -28,21 +28,25 @@
 **Reed eels** (3; 19–35 cm)
 - They live in the meadow and weave through it. Two long fins, above and below, carry a wave from head to tail.
 - One stops, lays its body on the ground and raises its neck among the stalks. It sways as they do, for 15–30 s.
+- Four eyes on each side sit in sockets. Six whiskers grow from the gaps between its jaws. At night faint broken marks glow on its back.
 - When a splinter passes within reach it strikes: three petals of a beak open, and it is over in half a second. Then it sinks back.
 
 **Splinters** (46; 2–3 cm)
+- Two strands wound about each other round a single eye, each with a frill. They have no tail: they turn, and screw themselves through the sea.
 - One shoal. Fright runs from one to the next, and so does a playful turn right over, which shows as a wave of light.
 - They go for spores and fan out round the legs of a stilt.
 
 **Kites** (3; 10–16 cm across)
-- Winged, unhurried. A few strokes, then a long glide. Two scoops beside the mouth lead spores into it.
+- Three wings round one body, that beat one after the other. There is no upper side, and they turn slowly as they fly. Three hooks lead spores into the mouth, and three streamers trail behind.
+- They fly round tall plants, not through them.
 
 **Shingles** (8; 3–5 cm)
 - Nine plates that slide over each other. They plough the sand with their front edge and leave a furrow.
 - When a foot comes down close by they close to a ball, and the skin between the plates glows.
 
-**Lookouts** (15, in three groups; 4–8 cm)
-- One eye on a stalk, with a ruff. Each watches whatever moves nearest, and sometimes you.
+**Lookouts** (12, in three groups; 4–8 cm)
+- One eye in a cup with a lid, and round it a basket of feathers that sieves the water. Each watches whatever moves nearest, and sometimes you.
+- The eye goes first, in small quick glances, up to 30 degrees in its socket. The head follows slowly, and only when it has to.
 - They duck into the sand, and the fright runs through the group. They come up again one by one.
 
 **Threaders** (15, in three trains of five; 4.5 cm, 3 narrow, 6.5 wide)
@@ -67,9 +71,9 @@
 - At night it hangs under the great arch with its sleeve gathered.
 
 **Stilts** (3; 22 cm wide, 20 high)
-- They carry a ribbed shell, like a limpet, on one cord that runs down into five feet and up again under it. The cord is sheathed in overlapping plates, near black at the feet and bone at the shoulder. Eyes sit all round the rim.
+- They carry a ribbed shell, like a limpet, on one cord that runs down into five feet and up again under it. The cord is made of long bones with soft pleated joints, near black at the feet and bone at the shoulder. A single band of dark glass runs round under the rim, with seven eyes in it.
 - Five feelers hang from under the shell. They pat about, take hold of something and carry it up to the mouth.
-- They feel tremors through their feet. One foot moves at a time, taking 1.6 s, and the body sways 0.4 s later.
+- They feel tremors through their feet. The steps run round the feet like a wave, never more than two in the air, and the shell glides on almost level.
 - To graze, the cord sinks between two feet for 25 s and crops hoops. Hoops they tread in take root.
 - To hunt, one steps over a grazing penny and lowers itself into a cage for 15 s. The penny nearly always rolls out between two feet.
 - Under a shadow lasting 2 s, the crown opens flat into a ring on the sand for 20 s, then rises in 6 s.
