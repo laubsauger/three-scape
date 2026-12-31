@@ -96,7 +96,7 @@ function skin(name, { stand = 0, dark, lit, glow, glow2, rough = 0.42, film = nu
     const g = givesWay(p, loose, last, 0, 0.008).toVar(); // a blade leans, it never goes far aside for its height: a short one would be torn from its foot and pressed flat
     return vec3(d.x, dot(d.xz, d.xz).div(loose.add(0.3)).mul(-0.4), d.z).add(g.mul(loose.mul(0.6).div(g.xz.length().add(1e-4)).min(1)));
   });
-  const touched = () => varying(smoothstep(0.03, 0.22, touchAt(farRest).length()).mul(U.moon)); // at night whatever is touched lights up from within for as long as it swings
+  const touched = () => varying(smoothstep(0.02, 0.15, touchAt(farRest).length()).mul(U.moon)); // at night whatever is touched lights up from within for as long as it swings
   // Both leans are asked for at the place where the plant stands. Asked for where it has already leant to, the movement comes out wrong and the picture smears.
   const moved = Fn(() => { farRest.assign(positionLocal); farMoved.assign(off(farRest, U.time, false)); return farRest.add(farMoved); })(), slip = Fn(() => off(farRest, U.time.sub(U.dt), true).sub(farMoved))();
   const N = normalize(normalWorldGeometry), isFilm = v.w.greaterThan(0.5).and(v.w.lessThan(1.5)), nz = noiseIf(true, positionWorld.mul(3.1).add(sv.x.mul(9))), T = tissue(renderer).a.sample(felt ? select(abs(N.y).greaterThan(0.62), positionWorld.xz, vec2(positionWorld.x.add(positionWorld.z), positionWorld.y)).mul(2.3) : isFilm.select(uvv.mul(vec2(2, 5)), vec2(uvv.x.mul(9).add(v.z.mul(7)).add(sv.x), uvv.y.add(sv.y)))).toVar(), fine = T.w.sub(0.45).mul(1.6).toVar();

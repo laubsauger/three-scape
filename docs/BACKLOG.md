@@ -21,6 +21,7 @@ What the owner asked for, in their order of weight. Tick only after it is on the
 - [ ] Moss and other plants keep their look when zoomed out; no visible switch
 - [ ] Moss and small plants cast shadows on wood and stone
 - [ ] Sway by leaf area, shelter behind stone; leaves give way to animals
+  - 31 December: leaves used to tremble and jump around every fish, even one that only passed. They now yield slowly, by no more than the animal is wide, and come back without swinging; a tetra or shrimp hardly moves them. Numbers in `GIVE` (`src/core/touch.js`), checked by `scripts/touchtest.mjs`; to be looked at on the live page
 - [ ] Grass tips without jitter
 
 ## Ground
