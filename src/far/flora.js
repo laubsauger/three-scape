@@ -178,6 +178,8 @@ export function buildFlora(world) {
     const p = V(0, 0, 0), near = padAt.map(([x, z, s]) => [x, z, 0.41 * s + 0.02, bed(x, z) + 0.2 * s]), through = (g, o, far) => { const e = o.m.elements, some = near.filter((d) => hyp(d[0] - e[12], d[1] - e[14]) < d[2] + far); if (!some.length) return false; const P = g.attributes.position; for (let k = 0; k < P.count; k += 2) { p.fromBufferAttribute(P, k).applyMatrix4(o.m); if (some.some((d) => p.y < d[3] && hyp(d[0] - p.x, d[1] - p.z) < d[2])) return true; } return false; };
     tufts.forEach((g, i) => { L[i] = L[i].filter((o) => !through(g, o, 1.6)); }); low.forEach((g, i) => { S[i] = S[i].filter((o) => !through(g, o, 0.7)); });
   }
+  // Where stems really come out of the ground and pass at knee height: x, z, height over the ground.
+  world.stems = []; { const seen = new Set(); for (const [kind, geos, lists] of [[0, tufts, L], [1, olds, O], [2, straps, ST]]) geos.forEach((g, i) => { const P = g.attributes.position; g.computeBoundingBox(); for (const o of lists[i]) for (let tall = g.boundingBox.max.y * Math.hypot(o.m.elements[4], o.m.elements[5], o.m.elements[6]), k = 0; k < P.count; k += 2) { at.fromBufferAttribute(P, k).applyMatrix4(o.m); const h = at.y - bed(at.x, at.z); if (h < 0 || h > 0.36) continue; const key = `${Math.round(at.x * 14)},${Math.round(at.z * 14)},${h < 0.14 ? 0 : 1}`; if (seen.has(key)) continue; seen.add(key); world.stems.push([at.x, at.z, h, tall, kind]); } }); }
   send(tufts, wet, L, 'wet', { mirror: true }); send(low, wet, S, 'wet', { mirror: false });
 
   // Harps, in families, tallest at the back of each.
