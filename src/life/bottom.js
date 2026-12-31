@@ -2,6 +2,8 @@
 import { WATER_Y, HALF } from '../config.js';
 import { startle, peck, clamp, setState, choose, toward, avoid, feed, dist, wrap } from './brain.js';
 import { denWay } from './den.js';
+import { pose, clearOf } from './collide.js';
+import { PIVOT } from './fishmesh.js';
 
 // ---- rams ----
 /** What the pair defends: the young wherever they are, else the entrance of the cave, else the home stone. */
@@ -87,31 +89,35 @@ function give(M, a, b, hard) { // how the other one takes it
   if (b.species === 'cory') { if (hard > 0.8 && a.rand() < 0.4 && M.t > (M.shooT || 0)) shoo(M, b); else { leave(b); const w = guarded(M); let best = null, bs = -9; for (let i = 0; i < 12; i++) { const t = Math.atan2(b.z - w[2], b.x - w[0]) + (b.rand() - 0.5) * 2.2, r = 1 + b.rand() * 1.2, x = clamp(b.x + Math.cos(t) * r, -HALF.x + 0.5, HALF.x - 0.5), z = clamp(b.z + Math.sin(t) * r, -HALF.z + 0.5, HALF.z - 0.5), v = Math.hypot(x - w[0], z - w[2]) + 0.3 * Math.cos(t - c); if (v > bs && M.nav.hard(x, M.nav.bedAt(x, z) + 0.2, z) > 0.24 && M.nav.roofAt(x, z) > 0.14) { bs = v; best = [x, 0, z]; } } setState(M, b, 'scurry', 2 + b.rand() * 2.5); b.settleT = M.t; b.goal = best || pick(M, b, 2.6); } }
   else if (hard > 0.8) startle(M, b, a.x, a.z, 0.3); else { b.wx = Math.cos(c); b.wz = Math.sin(c); b.ws = Math.max(b.ws, 1.6); b.hover = false; b.nextSteer = M.t + 0.35 + b.rand() * 0.4; }
 }
+const bitten = [0, 0, 0];
 function press(M, a) {
   const b = a.target, t = M.t, w = guarded(M), dt = 1 / 12, done = (say) => { a.act = null; a.presses = null; a.until = 0; if (say) M.log(`${a.name} ${say} ${b.species === 'cory' ? b.name : 'an intruder'}`); };
-  if (!b || a.fear > 0.6) return done(); const home = a.round ? 9 : Math.hypot(b.x - w[0], b.z - w[2]), dx = b.x - a.x, dz = b.z - a.z, r = Math.hypot(dx, dz) || 1, off = Math.hypot(r, b.y - a.y), n = a.len * 0.5, to = Math.atan2(dz, dx), R = M.brood?.out ? 1.75 : 1.45, armour = b.species === 'cory', going = b.esc > 0 || b.state === 'scurry' || (b.speed * b.len > 0.35 && Math.cos(b.yaw - to) > 0.3);
+  if (!b || a.fear > 0.6) return done(); const home = a.round ? 9 : Math.hypot(b.x - w[0], b.z - w[2]), dx = b.x - a.x, dz = b.z - a.z, r = Math.hypot(dx, dz) || 1, off = Math.hypot(r, b.y - a.y), n = a.len * PIVOT, to = Math.atan2(dz, dx), R = M.brood?.out ? 1.75 : 1.45, armour = b.species === 'cory', going = b.esc > 0 || b.state === 'scurry' || (b.speed * b.len > 0.35 && Math.cos(b.yaw - to) > 0.3);
   a.heat = clamp(a.heat + dt * (going ? -0.3 : (a.round ? 0.05 : 0.09 + 0.1 * clamp(1.4 - home, 0, 1))), 0, 1);
   if (off > 2.6 || (going && a.stateT > 1.2 && (home > R || (a.round && off > 0.9))) || a.stateT > 20 || (going && a.touched && off > 1)) return done(a.touched ? (armour ? 'pushed' : 'nipped') : 'saw off');
   if (!a.act || t > a.actT) { // what next?
-    const h = a.heat, q = (k, v) => (v * (a.last === k ? 0.35 : 1)) + a.rand() * 0.35, near = off < 1.4 ? 1 : 0.4, U = { side: q('side', 0.55 - h * 0.45), front: q('front', 0.35 + 0.3 * h - h * h * 0.4), dash: q('dash', (armour ? 0.1 : 0.3) + h * 0.35) * (off > 0.7 ? 1 : 0.5), push: q('push', (armour ? 0.42 : 0.15) + h * (armour ? 0.95 : 0.5)) * near, nip: q('nip', (armour ? 0.05 : 0.22) + h * (armour ? 0.55 : 0.9)) * near };
-    if (home < 0.7 && caring(M) && !a.round) { U.push += 0.3; U.nip += 0.2; U.side -= 0.3; } let k = 'side'; for (const p in U) if (U[p] > U[k]) k = p; a.act = k; a.last = k; a.met2 = false; a.actT = t + { side: 1.1 + a.rand() * 1.6, front: 0.8 + a.rand() * 1.3, dash: 0.7 + a.rand() * 0.4, push: 2.2 + a.rand() * 1.4, nip: 1.9 }[k]; a.aim = a.rand() < 0.65 ? -0.3 : 0.05; a.hand = a.rand() < 0.5 ? -a.hand : a.hand;
+    const h = a.heat, q = (k, v) => (v * (a.last === k ? 0.35 : 1)) + a.rand() * 0.35, near = off < 1.4 ? 1 : 0.4, U = { side: q('side', 0.55 - h * 0.45), front: q('front', 0.35 + 0.3 * h - h * h * 0.4), dash: q('dash', (armour ? 0.1 : 0.3) + h * 0.35) * (off > 0.7 ? 1 : 0.5), push: q('push', (armour ? 0.42 : 0.15) + h * (armour ? 0.95 : 0.5)) * near, nip: q('nip', (armour ? 0.05 : 0.22) + h * (armour ? 0.55 : 0.9)) * (off < 1 ? 1 : 0.3) };
+    if (home < 0.7 && caring(M) && !a.round) { U.push += 0.3; U.nip += 0.2; U.side -= 0.3; } let k = 'side'; for (const p in U) if (U[p] > U[k]) k = p; a.act = k; a.last = k; a.met2 = false; a.nipT = 0; a.actT = t + { side: 1.1 + a.rand() * 1.6, front: 0.8 + a.rand() * 1.3, dash: 0.7 + a.rand() * 0.4, push: 2.2 + a.rand() * 1.4, nip: 2.6 }[k]; a.aim = k === 'nip' ? PIVOT - (a.rand() < 0.75 ? 0.92 : 0.72) : a.rand() < 0.65 ? -0.3 : 0.05; a.hand = a.rand() < 0.5 ? -a.hand : a.hand;
   }
   // The place his mouth goes for: the root of the tail or the flank.
-  const u = a.aim * b.len, v = b.speed * b.len * Math.min(0.35, r * 0.4), gx = b.x + Math.cos(b.yaw) * (u + v), gz = b.z + Math.sin(b.yaw) * (u + v), gy = b.y + (armour ? b.len * 0.13 : 0), mx = a.x + Math.cos(a.yaw) * n, mz = a.z + Math.sin(a.yaw) * n, my = a.y + Math.sin(a.pitch) * n, gap = Math.hypot(gx - mx, gy - my, gz - mz), hit = 0.065 + b.len * (armour ? 0.17 : 0.13);
-  const aim = Math.atan2(gz - a.z, gx - a.x), flat = Math.hypot(gx - a.x, gz - a.z), go = (v) => { toward(a, gx, gy + clamp(flat - n, 0, 0.3) * 0.3 + (armour ? 0.07 : 0), gz, v); a.face = aim; if (flat < 1) a.nose = clamp(Math.atan2(gy - a.y, Math.max(flat, 0.2)), -0.75, 0.4); }; // comes from a little above, nose first
+  const u = a.aim * b.len, v = b.speed * b.len * Math.min(0.35, r * 0.4), gx = b.x + Math.cos(b.yaw) * (u + v), gz = b.z + Math.sin(b.yaw) * (u + v), gy = b.y + (armour ? b.len * (a.act === 'nip' ? 0.05 : 0.13) : 0), mx = a.x + Math.cos(a.yaw) * n, mz = a.z + Math.sin(a.yaw) * n, my = a.y + Math.sin(a.pitch) * n, gap = Math.hypot(gx - mx, gy - my, gz - mz), hit = 0.065 + b.len * (armour ? 0.17 : 0.13);
+  const aim = Math.atan2(gz - a.z, gx - a.x), flat = Math.hypot(gx - a.x, gz - a.z), go = (v) => { toward(a, gx, gy + clamp(flat - n, 0, 0.3) * 0.3 + (armour ? (a.act === 'nip' ? clamp(flat - n - 0.1, 0, 0.07) : 0.07) : 0), gz, v); a.face = aim; if (flat < 1) a.nose = clamp(Math.atan2(gy - a.y, Math.max(flat, 0.2)), -0.75, 0.4); }; // comes from a little above, nose first
   switch (a.act) {
     case 'side': a.hover = true; toward(a, b.x, b.y + 0.1, b.z, 0.35); if (off > 1.1) { a.hover = false; a.ws = 1.1; break; } a.face = to + a.hand * 1.2; a.shimmy = Math.sin(t * 5 + a.seed * 9) > 0.3; a.flare = 0.3; break;
     case 'front': toward(a, b.x, b.y + 0.06, b.z, off > 1 ? 1 : 0.4); a.hover = off < 1; a.face = to; a.nose = -0.16; a.flare = 1; if (gap < hit + 0.05) a.ws = 0; break; // head down, gills out, a little nearer
     case 'dash': if (a.met2 || gap < 0.28) { a.met2 = true; a.hover = true; a.face = to; a.ws = 0; a.flare = 0.8; } else go(2.6); break; // a rush that stops short
     case 'push': go(gap < 0.25 ? 0.6 : 1.05); a.presses = b; a.flare = 0.15; if (gap < hit) { if (!a.met2) { a.met2 = true; a.bite = 0.5; a.touched++; a.actT = t + 0.5 + a.rand() * 1.1; } a.ws = 0.75; a.hover = false; a.heat = Math.max(0, a.heat - 0.02); if (t > a.actT - 0.12) { give(M, a, b, armour ? 0.5 : 0.6); a.act = null; } } break; // closed mouth, and leans in
-    case 'nip': if (a.met2) { a.hover = true; a.face = to; toward(a, a.x * 2 - b.x, a.y, a.z * 2 - b.z, 0.5); } else { a.presses = null; go(gap < 0.6 ? 2.7 : 1.7); if (gap < hit + 0.02) { a.met2 = true; a.bite = 1; a.touched++; a.heat *= 0.7; a.actT = t + 0.35 + a.rand() * 0.5; give(M, a, b, 1); } } break; // and backs off
+    case 'nip': // open mouth on the way in, shut on the skin, a tug, and backs off
+      if (a.met2) { a.hover = true; a.face = to; if (t < a.nipT) { a.ws = 0; a.presses = b; break; } a.presses = null; if (a.nipT) { a.nipT = 0; give(M, a, b, 1); } toward(a, a.x * 2 - b.x, a.y, a.z * 2 - b.z, 0.5); break; }
+      go(gap < 0.35 ? 1.5 : gap < 0.7 ? 2.4 : 1.7); a.gape = clamp((0.42 - gap) / 0.2, 0, 1); a.presses = gap < 0.3 ? b : null; pose(b); a.nipT = clearOf(b, mx, my, mz, 0.09, bitten) > 0 ? (a.nipT || 0) + dt : 0; /* how long he has been at it */
+      if (clearOf(b, mx, my, mz, 0.03 + Math.min(0.025, a.nipT * 0.05), bitten) > 0) { a.met2 = true; a.nipT = t + 0.16; a.gape = 0; a.touched++; a.heat *= 0.7; a.actT = t + 0.6 + a.rand() * 0.5; } break;
   }
   if (off > 0.95 || (off > 0.6 && a.act !== 'push' && a.act !== 'nip')) avoid(M, a, 0.3, 0.3); else if (M.nav.hard(a.x, a.y, a.z) < 0.2) avoid(M, a, 0.2, 0.2);
 }
 export function steerRam(M, a) {
   const h = M.ramHome, mate = a.mate, t = M.t; fins(M, a, mate);
   a.hover = false; a.face = null; a.nose = 0; a.steep = 0; a.shimmy = false; a.chew = false; a.over = 0; a.flut = undefined; if (a.pk && !['clean stone', 'sift'].includes(a.state)) a.pk = null;
-  a.goal ||= [h[0], h[1] + 0.5, h[2]]; a.flare = 0; a.presses = null;
+  a.goal ||= [h[0], h[1] + 0.5, h[2]]; a.flare = 0; a.presses = null; a.gape = 0;
   a.patternT = a.fear > 0.3 ? 0.9 : a.brood ? a.brood : a.state === 'court' || a.state === 'clean stone' ? -0.8 : a.state === 'drive' || a.state === 'chase' ? 0.25 : 0;
   a.spreadT = { court: 1, drive: 0.9, border: 0.8, chase: 0.3, 'look in': 0.7, bolt: 0.2, sleep: 0.3, rest: 0.45 }[a.state] ?? 0.55;
   const d = M.den, cave = d && (a.state === 'look in' || a.state === 'tend' || a.state === 'hide' || (a.state === 'fetch' && M.brood?.held.length && a.homing) || (a.female && (a.state === 'sleep' || (a.state === 'guard' && !M.brood?.out))));
@@ -347,6 +353,12 @@ export function steerCory(M, a) {
     for (const b of M.near(a.x, a.y, a.z, a.len * 0.75)) if (b !== a && b.species === 'cory' && b.low) { const p = a.x - b.x, q = a.z - b.z, d = Math.hypot(p, q) + 1e-3, w = 1.2 - d / (a.len * 0.75); x += (p / d) * w; z += (q / d) * w; }
     const l = Math.hypot(x, z); if (l < 0.25) return; a.wx = x / l; a.wz = z / l; a.ws = 0.4; a.even = true; avoid(M, a, 0.3, 0.3); a.wy = 0;
   };
+  // A gap too short for its body: it backs out, or turns, to where it last had room.
+  const width = M.nav.hard(a.x, a.y, a.z); if (width > a.len * 0.5) { (a.open ||= [0, 0])[0] = a.x; a.open[1] = a.z; a.wedged = 0; }
+  else if (a.open && a.state !== 'squeeze' && (width < a.len * (a.state === 'dig' ? 0.24 : 0.32) || a.wedged > 0.6)) {
+    a.wedged = (a.wedged || 0) + 1 / 12; if (a.wedged > 9) { a.hopT = 1.4; a.wedged = 0; }
+    else if (a.wedged > 0.6 && !(a.hopT > 0)) { a.pit = null; const x = a.open[0] - a.x, z = a.open[1] - a.z, l = Math.hypot(x, z) || 1; a.goal = null; a.probe = 0; a.settleT = 0; a.wx = x / l; a.wz = z / l; a.wy = 0; a.ws = 0.8; if ((x * f + z * h) / l < 0.3) { a.hover = true; a.face = a.yaw; a.ws = 0.5; } a.spreadT = 0.3; if (l < 0.1) { a.until = 0; a.wedged = 0; } return; }
+  } else a.wedged = 0;
   if (M.t < a.settleT) { stay(); a.spreadT = 1; return; } // sits for a moment
   if (a.hopT > 0) { // over whatever keeps it from going on
     a.hopT -= 1 / 12; a.low = false; if (!M.nav.wayOut(a.x, a.y, a.z, hop)) { M.gang.way.dir(a.x, a.z, step2); const l = Math.hypot(step2[0], step2[1]) || 1; hop[0] = step2[0] / l; hop[1] = a.hopT > 0.7 ? 0.45 : 0; hop[2] = step2[1] / l; }
