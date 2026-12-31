@@ -118,18 +118,24 @@ The icon with the small tank, or `T`, brings up the others. Each has its own wat
 
 ### And one from far away
 
-<img src="docs/media/tank-far.jpg" width="100%" alt="A violet sea under a great arch, with red and orange grass, a drifting ring and a tall walker with a ribbed shell.">
+<img src="docs/media/tank-far.jpg" width="100%" alt="A violet sea under a great arch, with red and orange grass, walkers on the sand and a drifting ring in the middle.">
 
 [Far From Here](https://laubsauger.github.io/three-scape/?tank=far) is a shallow sea on the moon of another planet. The oldest things in it have no beginning and no end: the grass grows in loops, and the old animals are rings. The others came later and grew a head, because speed needs one.
 
+<p align="center">
+  <img src="docs/media/far-eel.jpg" width="100%" alt="An orange and blue eel with four eyes in a row on the side of its head, lying in a bow at the edge of the red grass.">
+</p>
+
+The reed eel lives in the grass. When it hunts, it raises its neck between the stalks, sways as they do, and waits. The kites sail round the tall plants on two wings. The large ring is the gate, one of the old ones, and small rings swim through it to be cleaned.
+
 <table>
   <tr>
-    <td width="50%"><img src="docs/media/far-eel.jpg" alt="A pale eel with its neck raised between red and grey loops of grass."></td>
-    <td width="50%"><img src="docs/media/far-night.jpg" alt="A walker at night, with small lights along its legs and eyes under the rim of its shell."></td>
+    <td width="50%"><img src="docs/media/far-kite.jpg" alt="The head and wing of a kite, with a yellow eye and pale rings on its skin."></td>
+    <td width="50%"><img src="docs/media/far-gate.jpg" alt="The gate, a soft wavy ring with a clear film inside, floating over the meadow."></td>
   </tr>
 </table>
 
-The reed eel hides in the meadow with its neck up, swaying like the stalks, and waits. The walkers on five legs crop the grass. When it gets dark, one kind after another begins to glow. How it all fits together is written down in [`docs/far/world.md`](docs/far/world.md).
+How it all fits together is written down in [`docs/far/world.md`](docs/far/world.md).
 
 ## Things to try
 
