@@ -16,6 +16,7 @@ import { createSand, SIZE } from './sand.js';
 import { vertexNormals, placeSplit, fb, sstep, toEye, march } from './meshkit.js';
 
 const SOIL = 1.28, SAND = 1.2, GRAINS = 104, GRAVEL = 6.8; // tile sizes, world units. The drainage gravel is the sand tile, larger.
+const LAYER = 0.0115; // one grain of sand thick
 const DEPTH = 0.044; // relief of the soil tile
 
 const TONE = vec3(...(layout0.sandTone ?? [1, 1, 1])); // a tank with ground of another mineral
@@ -105,16 +106,20 @@ function materials(renderer, dug, groundSkin) {
     const sorted = cloud.sample(xz.mul(0.37).add(0.7)).toVar(), sort = sorted.x.add(sorted.z.sub(0.5).mul(0.16)).add(cloud.sample(xz.mul(1.9)).z.sub(0.5).mul(0.08)).add(smoothstep(-0.6, -0.1, g.x).mul(0.06)).toVar();
     const sand = tile(sandT, select(sort.lessThan(0.46), 0.6, select(sort.greaterThan(0.585), 1.5, 1)).mul(SAND).toVar()), blur = blurred(px).toVar();
     const wob = cloud.sample(xz.mul(0.31)).y.sub(0.5).mul(0.5).add(cloud.sample(xz.mul(0.9)).z.sub(0.5).mul(0.22)), e = g.x.add(wob).toVar();
+    // The sand lies in layers one grain thick. Between two levels single grains of the upper layer are still there or gone already, each by its own number:
+    // dug ground is carried off grain by grain, a heap grows the same way, and no patch ever sinks as a sheet. Level ground is layer 0, just as it was baked.
+    const own = dug(P.xz).toVar(), level = own.x.mul(g.z.oneMinus()).div(LAYER).toVar(), lower = floor(level).toVar(), part = level.sub(lower).toVar(), mostly = step(0.5, part).toVar();
+    const layerAt = (k) => vec2(k.mul(0.447), k.mul(-0.861)), lie = layerAt(lower.add(mostly)).toVar();
     // Whatever stands higher shows: single pellets and stones interlock along the border.
     const soilThere = (hs, hn) => smoothstep(-0.07, 0.07, e.add(hs.sub(hn).mul(0.45)));
     const heightAt = (p) => {
       const h = float(0).toVar();
-      If(e.greaterThan(0.3), () => { h.assign(soil.c(p).w); }).ElseIf(e.lessThan(-0.3), () => { h.assign(sand.c(p).w.mul(0.2).add(0.8)); })
-        .Else(() => { const hs = soil.c(p).w.toVar(), hn = sand.c(p).w.toVar(); h.assign(mix(hn.mul(0.2).add(0.8), hs, soilThere(hs, hn))); });
+      If(e.greaterThan(0.3), () => { h.assign(soil.c(p).w); }).ElseIf(e.lessThan(-0.3), () => { h.assign(sand.c(p.add(lie)).w.mul(0.2).add(0.8)); })
+        .Else(() => { const hs = soil.c(p).w.toVar(), hn = sand.c(p.add(lie)).w.toVar(); h.assign(mix(hn.mul(0.2).add(0.8), hs, soilThere(hs, hn))); });
       return h;
     };
     // Turned ground is clean: its mulm went off with the current. Sand comes up pale, soil dark.
-    const land = g.z, bed = land.oneMinus(), own = dug(P.xz).toVar(), tx = 0.09, [e4, w4, s4, n4] = [[tx, 0], [-tx, 0], [0, tx], [0, -tx]].map(([a, b]) => dug(P.xz.add(vec2(a, b))).toVar()), east = e4.x, west = w4.x, south = s4.x, north = n4.x;
+    const land = g.z, bed = land.oneMinus(), tx = 0.09, [e4, w4, s4, n4] = [[tx, 0], [-tx, 0], [0, tx], [0, -tx]].map(([a, b]) => dug(P.xz.add(vec2(a, b))).toVar()), east = e4.x, west = w4.x, south = s4.x, north = n4.x;
     const stirred = own.y.mul(2).add(e4.y).add(w4.y).add(s4.y).add(n4.y).div(6).mul(bed).toVar(); // over the neighbours, or the cells of the map would show
     const lean = vec3(west.sub(east), 0, north.sub(south)).mul(bed).mul(mix(float(1.5), 1, smoothstep(0.02, 0.1, abs(own.x))).div(2 * tx)).toVar(); // shallow marks are drawn a little bolder than they are
     const nook = east.add(west).add(south).add(north).mul(0.25).sub(own.x).mul(bed).mul(6).clamp(0, 0.45).oneMinus().toVar(); // what lies lower than all around it
@@ -124,7 +129,15 @@ function materials(renderer, dug, groundSkin) {
     // Away from the border only one of the two tiles is read.
     const p = xz.add(hit.xy).toVar(), both = Fn(() => {
       const q = p.toVar(), o = [vec4(0.5), vec4(0.5), vec4(0.5), vec4(0.5)].map((v) => v.toVar());
-      If(e.greaterThan(-0.4), () => { o[0].assign(soil.c(q)); o[2].assign(soil.m(q)); }); If(e.lessThan(0.4), () => { o[1].assign(sand.c(q)); o[3].assign(sand.m(q)); });
+      If(e.greaterThan(-0.4), () => { o[0].assign(soil.c(q)); o[2].assign(soil.m(q)); }); If(e.lessThan(0.4), () => {
+        o[1].assign(sand.c(q.add(lie))); o[3].assign(sand.m(q.add(lie)));
+        If(part.greaterThan(0.004).and(part.lessThan(0.996)), () => {
+          const id = o[3].w.toVar(); If(mostly.greaterThan(0.5), () => { id.assign(sand.m(q.add(layerAt(lower))).w); });
+          const below = step(part, id).toVar(), wrong = abs(below.sub(mostly.oneMinus())).greaterThan(0.5); // below: here a grain of the lower layer is seen
+          If(wrong, () => { const w = q.add(layerAt(lower.add(below.oneMinus()))).toVar(); o[1].assign(sand.c(w)); o[3].assign(sand.m(w)); });
+          o[3].z.mulAssign(below.mul(part).mul(-0.35).add(1)); // it lies in the shade of those around it
+        });
+      });
       return mat4(...o);
     })().toVar(), [s, n, sm, nm] = [0, 1, 2, 3].map((i) => both.element(i).toVar());
     const isSoil = soilThere(s.w, n.w).toVar();
@@ -345,12 +358,12 @@ export function buildSubstrate(world) {
       const f = (get) => (get(k[0]) * (1 - a) + get(k[1]) * a) * (1 - b) + (get(k[2]) * (1 - a) + get(k[3]) * a) * b;
       const land = f((q) => inland[q]); return { y: land > 0.5 ? 1 : f((q) => P[q * 3 + 1]), edge: f((q) => A[q * 4]), gap: f((q) => A[q * 4 + 1]), land };
     };
-    const live = createSand(look), rest = G.bed; let since = 1;
+    const live = createSand(look, true), rest = G.bed; let since = 1;
     world.sand = Object.assign(live, { texture: map, data, face: M.face });
     G.restingBed = rest; G.bed = (x, z) => rest(x, z) + live.offset(x, z);
     world.onUpdate((dt) => {
       live.step(Math.min(dt, 0.05)); since += dt;
-      if (since >= (live.urgent ? 0.05 : 1) && live.flush((c, h, f, x, z) => { const i = c * 4; data[i] = DataUtils.toHalfFloat(h); data[i + 1] = DataUtils.toHalfFloat(f); data[i + 2] = DataUtils.toHalfFloat(x); data[i + 3] = DataUtils.toHalfFloat(z); })) { map.needsUpdate = true; since = 0; }
+      if (since >= (live.urgent ? 0.03 : 1) && live.flush((c, h, f, x, z) => { const i = c * 4; data[i] = DataUtils.toHalfFloat(h); data[i + 1] = DataUtils.toHalfFloat(f); data[i + 2] = DataUtils.toHalfFloat(x); data[i + 3] = DataUtils.toHalfFloat(z); })) { map.needsUpdate = true; since = 0; }
     });
   }
   { // What the feet of stone and wood stand in: x distance to the sand, y height of the resting ground.
