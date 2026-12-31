@@ -56,16 +56,16 @@ The two cichlids keep a cave under the stones. She lays about eighty eggs under 
   </tr>
 </table>
 
-He takes care of everybody else. When a corydoras comes too close, he spreads his fins and dances in front of it. If it doesn't understand, he chases it off.
+He takes care of everybody else. When a corydoras comes too close, he spreads his fins, and if it doesn't understand, he pushes it off the sand with his mouth.
 
 <p align="center">
-  <img src="docs/media/defend.webp" width="100%" alt="The male cichlid with his red fins spread, turning in front of a corydoras until it swims away.">
+  <img src="docs/media/defend.webp" width="100%" alt="The male cichlid swims round a digging corydoras, puts his mouth to its side and pushes until it turns away.">
 </p>
 
 A few of the young stay until they are half grown, and then they go their own way too.
 
 <p align="center">
-  <img src="docs/media/half.jpg" width="100%" alt="The yellow mother, the green father and eleven half grown young, looking for food on the sand and between small plants.">
+  <img src="docs/media/half.jpg" width="100%" alt="The father swimming over the sand with his half grown young below him, and the yellow mother looking out from the stones.">
 </p>
 
 One round takes about two hours, and it goes on while you are away. If you want to look in right now, open the tank [with eggs](https://laubsauger.github.io/three-scape/?tank=bank&brood=eggs), [with tiny young](https://laubsauger.github.io/three-scape/?tank=bank&brood=fry) or [with half grown ones](https://laubsauger.github.io/three-scape/?tank=bank&brood=young).
