@@ -3,7 +3,7 @@
 import { clamp } from './brain.js';
 
 // How often a kind is in the mood for it, for how long (seconds), and how much a stand of plants draws it in then.
-const TASTE = { cory: [0.5, 14, 0.35], ram: [0.35, 12, 0.1], cardinal: [0.07, 9, 0.6], rummynose: [0.03, 7, 0.3] };
+const TASTE = { cory: [0.5, 14, 0.35], ram: [0.35, 12, 0.1], cardinal: [0.14, 10, 0.7], rummynose: [0.05, 8, 0.4] };
 const PUSHES = { chase: 1, drive: 1, bolt: 1, border: 0.8, patrol: 0.6, scurry: 0.9 }; // who has somewhere to be does not go round the grass
 
 /** Called with every thought, about once a second. */

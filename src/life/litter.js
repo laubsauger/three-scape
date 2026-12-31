@@ -18,9 +18,9 @@ export function litterOf(world) {
     /** A leaf lies down: f {b, v, p, q, s, w}, cells as [index, height, ...]. */
     put(f, cells) { const id = leaves.push(f) - 1; f.cells = cells; for (let i = 0; i < cells.length; i += 2) { const k = cells[i]; if (cells[i + 1] > H[k]) { H[k] = cells[i + 1]; owner[k] = id; } } },
     /** Once everything has fallen: which leaves are free to move, and what the ground is for whoever walks on it. */
-    lay(limit = 260) {
+    lay(limit = 300) { // the large ones that lie open come first: they are what a fish runs into
       const seen = new Uint16Array(leaves.length); for (const o of owner) if (o >= 0) seen[o]++;
-      const free = leaves.map((f, i) => [f, (Math.sin(i * 91.7) * 9973) % 1, seen[i] / Math.max(1, f.cells.length / 2)]).filter(([f, , part]) => f.b.loose && part > 0.6 && f.s.x > 0.2 && f.p.y < 7 && world.solid(f.p.x, f.p.y + 0.05, f.p.z) > 0.1 + f.s.x * 0.2).sort((a, b) => a[1] - b[1]).slice(0, limit);
+      const free = leaves.map((f, i) => [f, (Math.sin(i * 91.7) * 9973) % 1, seen[i] / Math.max(1, f.cells.length / 2)]).filter(([f, , part]) => f.b.loose && part > (f.s.x > 0.8 ? 0.35 : 0.6) && f.s.x > 0.2 && f.p.y < 7 && world.solid(f.p.x, f.p.y + 0.05, f.p.z) > 0.1 + f.s.x * 0.2).sort((a, b) => a[1] - 1.6 * a[0].s.x - b[1] + 1.6 * b[0].s.x).slice(0, limit);
       for (const [f] of free) { f.free = true; f.id = loose.push(f) - 1; }
       still = ground.slice(); for (const f of leaves) if (!f.free) for (let i = 0; i < f.cells.length; i += 2) still[f.cells[i]] = Math.max(still[f.cells[i]], f.cells[i + 1]);
       soft = still.slice(); // nobody trips over the edge of a leaf
@@ -85,6 +85,7 @@ export function litterOf(world) {
       arm.set(ax, ay, az); dir.set(qx, qy, qz); meet.rim = rim; return best;
     };
     const weight = (a) => cl(a.len ** 3 / 0.1, 0.02, 1), near = [];
+    const heft = (f) => cl(1.25 - 0.55 * f.s.x, 0.3, 1); // a large soaked leaf gives way slowly, and whoever leans on it slides along it
     L.awake = awake; L.wake = wake;
     return L.step = (dt) => {
       t += dt; near.length = 0;
@@ -108,7 +109,8 @@ export function litterOf(world) {
         f.wx = (f.wx + t2.x + X.x * Math.sin(t * 2.1 + f.id) * g) * damp; f.wy = (f.wy + t2.y) * damp; f.wz = (f.wz + t2.z + Z.z * Math.sin(t * 1.7 + f.id * 2.3) * g) * damp;
         f.p.x += f.vx * dt; f.p.y += f.vy * dt; f.p.z += f.vz * dt; spin(f, f.wx * dt, f.wy * dt, f.wz * dt);
         if (f.by) for (const a of f.by) {
-          const m = meet(f, a); if (m <= 0) continue; const k = weight(a); f.calm = 0;
+          const m = meet(f, a); if (m <= 0) continue; const k = weight(a) * heft(f); f.calm = 0;
+          if (a.swims && !a.attached && !a.tight && f.s.x > 0.45) { const s = Math.min(m * 0.5, 0.9 * dt) * (1 - heft(f) * 0.8); a.x -= dir.x * s; a.z -= dir.z * s; if (!a.low || dir.y < 0) a.y -= dir.y * s; }
           if (f.touch && dir.y < -0.5 && !meet.rim) { const s = Math.min(m, 0.05) * k * 0.3, v = Math.max(0.05, a.speed * a.len); f.p.x += Math.cos(a.yaw) * s * Math.min(1, v); f.p.z += Math.sin(a.yaw) * s * Math.min(1, v); } // pressed down on: it can only slip away under the belly
           else push(f, Math.min(m * 0.7, 1.5 * dt) * k * (dir.y > 0.3 && !meet.rim ? 0.6 : 1));
         }

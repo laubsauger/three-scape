@@ -48,7 +48,7 @@ export function thinkRam(M, a) {
   const r = a.rand, ang = r() * 6.28, rad = 0.6 + r() * (a.female ? 1.8 : care ? 1.6 : 4.6), by = M.brood?.out ? w : h; // with young about he stays within sight of them
   a.route = null;
   a.goal = null; const among = a.state === 'patrol' && !M.brood?.out && r() < 0.45; // now and then his way leads through the plants
-  for (let i = 0; i < 14 && !a.goal; i++) { const x = clamp(by[0] + Math.cos(ang + i) * rad, -HALF.x + 0.6, HALF.x - 0.6), z = clamp(by[2] + Math.sin(ang + i) * rad, -HALF.z + 0.6, HALF.z - 0.5), y = M.nav.bedAt(x, z) + (a.state === 'sift' ? 0.28 : 0.4 + r() * 1.1); if (M.nav.clear(x, y, z) > 0.24 && M.nav.reachable(x, y + 0.15, z) && (a.state !== 'sift' || M.nav.sandAt(x, z) < 0) && (!among || i > 11 || M.nav.leaf(x, y, z) > 0.25)) a.goal = [x, y, z]; }
+  for (let i = 0; i < (among ? 40 : 14) && !a.goal; i++) { const far = among && i < 26 ? 1 + r() * 4 : rad, x = clamp(by[0] + Math.cos(ang + i) * far, -HALF.x + 0.6, HALF.x - 0.6), z = clamp(by[2] + Math.sin(ang + i) * far, -HALF.z + 0.6, HALF.z - 0.5), y = M.nav.bedAt(x, z) + (a.state === 'sift' ? 0.28 : 0.4 + r() * 1.1); if (M.nav.clear(x, y, z) > 0.24 && M.nav.reachable(x, y + 0.15, z) && (a.state !== 'sift' || M.nav.sandAt(x, z) < 0) && (!among || i > 25 || M.nav.leaf(x, y, z) > 0.25)) a.goal = [x, y, z]; }
   if (!a.female && !care && a.state === 'patrol' && M.stations && r() < 0.35) { const l = M.stations.filter((q) => q.p[1] < 3.6 && Math.hypot(q.p[0] - h[0], q.p[2] - h[2]) < 9), q = l[(r() * l.length) | 0]; if (q) { q.f ||= M.nav.flood(q.p); a.route = q; a.goal = q.p; a.until = M.t + 30; } } // he makes the rounds, she stays with the home
   a.goal = a.goal || [h[0], h[1] + 0.5, h[2]]; a.pausing = 0;
   if (a.state === 'court' && mate) { setState(M, mate, 'court', a.until - M.t); mate.goal = null; M.courtT = M.t + 60 + r() * 160; a.role = 0; mate.role = 1; M.log(`The cichlid pair is courting at ${M.den ? 'the cave' : 'the home stone'}`); M.highlight(() => [(a.x + mate.x) / 2, (a.y + mate.y) / 2, (a.z + mate.z) / 2], 1.1, 'The cichlid pair courting', 0.95, a.until - M.t); }
@@ -255,10 +255,11 @@ export function makeGang(M) {
 }
 export function thinkGang(M) {
   const G = M.gang; if (M.t < G.until || !G.spots.length || !M.by.cory.length) return;
-  let best = null, bs = -1e9; const h = M.hour, night = M.day < 0.12;
-  for (const s of G.spots) { const d = Math.hypot(s.p[0] - G.p[0], s.p[2] - G.p[2]); if (d < 1.5) continue; const v = Math.min(d, 9) * 0.12 + Math.min(1.5, (M.t - s.seen) / 500) + M.rand() * 0.9 + s.room * 0.8 - (M.t - (G.shooed ?? -999) < 200 && Math.hypot(s.p[0] - M.ramHome[0], s.p[2] - M.ramHome[2]) < 2.4 ? 2 : 0); if (v > bs) { bs = v; best = s; } }
+  let best = null, bs = -1e9; const h = M.hour, night = M.day < 0.12, wild = [];
+  for (let i = 0; i < 40 && wild.length < 5; i++) { const x = (M.rand() * 2 - 1) * (HALF.x - 0.8), z = (M.rand() * 2 - 1) * (HALF.z - 0.7); if (G.way.dist(x, z) > 1e5 || M.nav.hard(x, M.nav.bedAt(x, z) + 0.2, z) < 0.3) continue; const old = (G.been ||= []).filter((b) => Math.hypot(b[0] - x, b[1] - z) < 1.6).reduce((t, b) => Math.max(t, b[2]), -999); wild.push({ name: 'a corner they do not know well', p: [x, M.nav.bedAt(x, z), z], seen: old, room: 0.55 - 0.5 * M.nav.leaf(x, M.nav.bedAt(x, z) + 0.2, z) }); } // the whole floor is theirs, not only the places with a name
+  for (const s of G.spots.concat(wild)) { const d = Math.hypot(s.p[0] - G.p[0], s.p[2] - G.p[2]); if (d < 1.5) continue; const v = Math.min(d, 9) * 0.12 + Math.min(1.5, (M.t - s.seen) / 500) + M.rand() * 0.9 + s.room * 0.8 - (M.t - (G.shooed ?? -999) < 200 && Math.hypot(s.p[0] - M.ramHome[0], s.p[2] - M.ramHome[2]) < 2.4 ? 2 : 0); if (v > bs) { bs = v; best = s; } }
   if (!best) return;
-  best.seen = M.t; G.p = best.p; M.coryPile = best.p; G.way = M.nav.floorTo(best.p[0], best.p[2]); G.t0 = M.t; G.rest = M.rand() < (h > 11.5 && h < 15.5 ? 0.5 : 0.18);
+  best.seen = M.t; (G.been ||= []).push([best.p[0], best.p[2], M.t]); if (G.been.length > 24) G.been.shift(); G.p = best.p; M.coryPile = best.p; G.way = M.nav.floorTo(best.p[0], best.p[2]); G.t0 = M.t; G.rest = M.rand() < (h > 11.5 && h < 15.5 ? 0.5 : 0.18);
   G.until = M.t + (night ? 500 : 300) + M.rand() * 300 + Math.min(20, ...M.by.cory.map((a) => G.way.dist(a.x, a.z))) * 2;
   M.log(`The corydoras set off for ${best.name}`); const lead = M.by.cory.reduce((a, b) => (b.bold > a.bold ? b : a)); M.highlight(() => [lead.x, lead.y, lead.z], 1.2, 'The corydoras move on', 0.85, 14);
 }
@@ -310,8 +311,8 @@ function pick(M, a, R) {
   const into = a.draw ? 1 : 0; if (into) R = Math.max(R, 2.4); // in the mood to rummage among the plants
   for (let i = 0; i < (into ? 24 : 12); i++) {
     const t = homeward(M, a) + (a.rand() - 0.5) * (i < 8 ? 2.4 : 6), r = 0.25 + a.rand() * R, x = clamp(a.x + Math.cos(t) * r, -HALF.x + 0.45, HALF.x - 0.45), z = clamp(a.z + Math.sin(t) * r, -HALF.z + 0.6, HALF.z - 0.6), y = M.nav.bedAt(x, z);
-    if (M.nav.hard(x, y + 0.2, z) < 0.3 || M.nav.roofAt(x, z) < 0.32) continue;
-    let s = (M.nav.sandAt(x, z) < 0 && !into ? 0.9 : 0) + (into ? 1.6 * Math.min(1, M.nav.leaf(x, y + 0.12, z) * 2) : -1.5 * M.nav.leaf(x, y + 0.2, z)) - Math.max(0, Math.hypot(x - G.p[0], z - G.p[2]) - 1.3) * 0.5 * (0.5 + a.social) + a.rand() * 0.6 + Math.min(0.3, M.scent(x, z));
+    if (M.nav.hard(x, y + 0.2, z) < 0.22) continue; const roof = M.nav.roofAt(x, z); if (roof < 0.12) continue; // wood, stone and what lies flat on the ground
+    let s = (M.nav.sandAt(x, z) < 0 && !into ? 0.9 : 0) + (into ? 1.6 * Math.min(1, M.nav.leaf(x, y + 0.12, z) * 2) : -1.5 * M.nav.leaf(x, y + 0.2, z)) - Math.max(0, 0.32 - roof) * (into ? 1 : 4) - Math.max(0, Math.hypot(x - G.p[0], z - G.p[2]) - 1.3) * 0.5 * (0.5 + a.social) + a.rand() * 0.6 + Math.min(0.3, M.scent(x, z));
     s -= 0.9 * searched(M, a, x, z); for (const b of M.by.cory) if (b !== a && Math.hypot((b.pit || b).x - x, (b.pit || b).z - z) < 0.5) s -= 0.7; // not where another one is at it
     if (s > bs) { bs = s; best = [x, 0, z]; }
   }
@@ -394,7 +395,7 @@ export function steerCory(M, a) {
     a.goal = a.rand() < 0.24 ? pick(M, a, 1.9) : ahead();
   }
   function ahead() {
-    const t = homeward(M, a) + (a.rand() - 0.5) * 1.8, r = 0.28 + a.rand() * 0.4, x = a.x + Math.cos(t) * r, z = a.z + Math.sin(t) * r; const free = (k) => { const u = a.x + Math.cos(t) * k, v = a.z + Math.sin(t) * k, y = M.nav.bedAt(u, v) + 0.2; return M.nav.hard(u, y, v) > 0.3 && M.nav.roofAt(u, v) > 0.32 && M.nav.leaf(u, y, v) < 0.6; };
+    const t = homeward(M, a) + (a.rand() - 0.5) * 1.8, r = 0.28 + a.rand() * 0.4, x = a.x + Math.cos(t) * r, z = a.z + Math.sin(t) * r; const free = (k) => { const u = a.x + Math.cos(t) * k, v = a.z + Math.sin(t) * k, y = M.nav.bedAt(u, v) + 0.2; return M.nav.hard(u, y, v) > 0.25 && M.nav.roofAt(u, v) > (a.dare ? 0.14 : 0.32) && a.rand() > M.nav.leaf(u, y, v) * (1 - (a.dare || 0)); }; // likely where it is open, never ruled out where it is not
     return Math.abs(x) < HALF.x - 0.5 && Math.abs(z) < HALF.z - 0.6 && free(r) && free(r * 0.5 + 0.15) && !M.by.cory.some((b) => b !== a && Math.hypot(b.x - x, b.z - z) < 0.45) ? [x, 0, z] : pick(M, a, 1.2);
   }
 }

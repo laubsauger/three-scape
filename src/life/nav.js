@@ -48,6 +48,8 @@ export function createNav(world) {
     const l = (n) => f[n] * (1 - a) + f[n + 1] * a;
     return (l(q) * (1 - b) + l(q + s) * b) * (1 - c) + (l(q + t) * (1 - b) + l(q + t + s) * b) * c;
   };
+  // Grass casts little shade, but it is there: as high as it stands, the water in it counts as planted.
+  if (world.canopy) for (let k = 0, q = 0; k < NZ; k++) for (let j = 0; j < NY; j++) for (let i = 0; i < NX; i++, q++) { const x = i * C - HALF.x, y = j * C, z = k * C - HALF.z; if (y > WATER_Y || dens[q] > 0.35) continue; const b = bedAt(x, z), c = world.tallAt?.(x, z) ?? world.canopy(x, z, b); if (c !== null && c - b > 0.22 && c - b < 1.4 && y < c && y > b - C) dens[q] = Math.max(dens[q], 0.35); }
   const hard = vol(sdf), leaf = vol(dens);
 
   // ---- surface graph ----
