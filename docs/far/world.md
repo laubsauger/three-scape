@@ -50,7 +50,7 @@
 
 **Tenders** (2; 6–8 cm)
 - Soft slabs with a pleated hem, that creep along on one foot at half a centimetre to a centimetre a second and leave a smooth trail.
-- They stay on the sand, reach into the grass, and comb the stems for half a minute to a minute. The grass gives way and lights up. What comes off takes root on their backs.
+- They stay on the sand, reach into the grass, and comb the stems for about a minute, and sometimes for a minute and a half. The grass gives way and lights up. What comes off takes root on their backs.
 - When there is enough of it they carry it out to bare sand, set out up to four young loops and press the sand to. A seedling opens within three minutes, stands for about a quarter of an hour and is gone.
 - They wait when a foot comes down beside them, and feel their way round when they run into something.
 
