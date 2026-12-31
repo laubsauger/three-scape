@@ -4,7 +4,7 @@ import { clamp, ease, wrap, quat } from './brain.js';
 import { STRIDE } from './rig.js';
 
 const STEP = 0.12, OUT = 1.15, MOUTH = 0.62; // spacing of the measured sections; where the way in begins and where the roof ends, from the middle of the cave towards the open
-export const EGGS = 80, FRY = 42;
+export const EGGS = 80, FRY = 42, YOUNG = 15; // of the young, so many stay until they are half grown
 
 /** Measures the cave with rays against the drawn stones. The coarse map the fish swim by makes the walls too thick to pass. */
 export function createDen(M, { mouth, inside, dir }) {
@@ -54,10 +54,10 @@ export function denWay(M, a, to, h, v, toward) {
 }
 const way = [0, 0, 0];
 
-/** The brood. One round lasts about an hour and a half of watching: the cave is cleaned, eggs, wrigglers on the floor, then the young out with her until they are big enough to go their own ways. */
-const ROUND = [['ready', 14], ['spawn', 4], ['eggs', 20], ['wrigglers', 8], ['fry', 44], ['leaving', 3]], WHOLE = ROUND.reduce((s, r) => s + r[1], 0) * 60; // minutes
+/** The brood. One round lasts about two hours of watching: the cave is cleaned, eggs, wrigglers on the floor, then the young out with her, and at last a few half-grown ones that forage by themselves until they go their own ways. */
+const ROUND = [['ready', 14], ['spawn', 4], ['eggs', 20], ['wrigglers', 8], ['fry', 44], ['young', 30], ['leaving', 3]], WHOLE = ROUND.reduce((s, r) => s + r[1], 0) * 60; // minutes
 export function createBrood(M, base) {
-  const d = M.den, asked = new URLSearchParams(globalThis.location?.search ?? '').get('brood'), startOf = (k) => { let t = 0; for (const [n, m] of ROUND) { if (n === k) return t + 30; t += m * 60; } return null; };
+  const d = M.den, asked = new URLSearchParams(globalThis.location?.search ?? '').get('brood'), startOf = (k) => { let t = 0; for (const [n, m] of ROUND) { if (n === k) return t + (k === 'young' ? m * 30 : 30); t += m * 60; } return null; };
   const from = startOf(asked) ?? (new URLSearchParams(globalThis.location?.search ?? '').has('shot') ? 60 : (Date.now() / 1000) % WHOLE), t0 = M.t - from; // it goes on while nobody is looking, so whoever comes back finds it further on
   const eggs = [], fry = [], n = M.nav, r = M.rand; let known = '';
   for (let t = 0; t < 900 && eggs.length < EGGS; t++) { // under the roof, close together but never on top of each other
@@ -65,49 +65,98 @@ export function createBrood(M, base) {
     if (eggs.some((o) => Math.hypot(o.x - p[0], o.y - p[1], o.z - p[2]) < 0.023)) continue; eggs.push({ x: p[0], y: p[1] - 0.005, z: p[2], size: 0.0195 + r() * 0.003, at: r(), hatch: r(), yaw: r() * 6.28, seed: r() });
   }
   eggs.sort((p, q) => Math.hypot(p.x - eggs[0].x, p.z - eggs[0].z) - Math.hypot(q.x - eggs[0].x, q.z - eggs[0].z));
-  for (let i = 0; i < FRY; i++) { const p = d.place(0.1 + (r() - 0.5) * 0.3, 0, (r() - 0.5) * 0.2, [0, 0, 0]); fry.push({ x: p[0], y: p[1] + 0.02, z: p[2], vx: 0, vy: 0, vz: 0, yaw: r() * 6.28, pitch: 0, yr: 0, phase: r(), beat: 0, next: r(), q: [0, 0, 0, 1], seed: r(), big: 0.85 + r() * 0.3, on: 0, tx: p[0], ty: p[1], tz: p[2] }); }
+  for (let i = 0; i < FRY; i++) { const p = d.place(0.1 + (r() - 0.5) * 0.3, 0, (r() - 0.5) * 0.2, [0, 0, 0]); fry.push({ x: p[0], y: p[1] + 0.02, z: p[2], vx: 0, vy: 0, vz: 0, yaw: r() * 6.28, pitch: 0, yr: 0, phase: r(), beat: 0, next: r(), sp: 0, len: 0.06, ox: 0, oy: 0.1, oz: 0, px: 0, py: 0, pz: 0, pick: false, held: 0, door: false, rest: 0, stray: 0, gone: 0, q: [0, 0, 0, 1], seed: r(), big: 0.85 + r() * 0.3, on: 0, tx: p[0], ty: p[1], tz: p[2] }); }
   const brood = {
     stage: 'ready', k: 0, eggs, fry, x: d.mouth[0], y: d.mouth[1], z: d.mouth[2], tightT: 0, t0,
     /** What the parents defend: the entrance, or the young wherever they are. */
     out: false, spread: 1,
     egg: () => 0.12,
   };
-  const o = [0, 0, 0], g = [0, 0, 0];
+  const o = [0, 0, 0], g = [0, 0, 0], parties = [0, 1, 2].map((i) => ({ x: 0, z: 0, until: 0, i }));
+  const size = () => (brood.stage === 'wrigglers' ? 0.052 : brood.stage === 'fry' ? 0.062 + 0.05 * brood.k : brood.stage === 'young' ? 0.115 + 0.2 * brood.k : 0.315);
+  const roomy = (x, z, h = 0.18) => { const y = n.live(x, z) + h; return Math.abs(x) < HALF.x - 0.4 && Math.abs(z) < HALF.z - 0.4 && n.hard(x, y, z) > 0.14 && n.leaf(x, y, z) < 0.4 && !d.holds(x, y, z, 0.1); };
+  /** One that has strayed too far, for their mother to fetch; the one that has been gone longest. */
+  brood.lost = () => { let b = null; for (const f of fry) if (f.stray && !f.held && M.t - f.stray > 5 && f.on > 0.9 && (!b || f.stray < b.stray)) b = f; return b; };
+  brood.held = []; brood.take = (f) => { f.held = M.t; f.stray = 0; brood.held.push(f); };
+  /** Swims to a place in smooth bows: it goes where its head points, turns no faster than a small body can, and slows down before it arrives. */
+  const swim = (f, x, y, z, dt, hurry, L) => {
+    const dx = x - f.x, dz = z - f.z, dy = y - f.y, l = Math.hypot(dx, dz), v = (0.2 + L * 1.35) * (0.85 + 0.3 * f.seed) * hurry, near = 0.03 + L * 0.35, far = l > near, err = far ? wrap(Math.atan2(dz, dx) - f.yaw) : 0.35 * Math.sin(M.t * (0.5 + 0.4 * f.seed) + f.seed * 40);
+    const want = far ? Math.min(v, 0.05 + (l - near) * 1.3) * (0.3 + 0.7 * Math.max(0, Math.cos(err))) * (0.88 + 0.12 * Math.sin(M.t * (1.6 + f.seed) + f.seed * 50)) : 0; f.sp += (want - f.sp) * ease(want > f.sp ? 2.6 : 1.8, dt);
+    f.yr += (clamp(err * 2.6, -3.4, 3.4) * (far ? 1 : 0.4) - f.yr) * ease(6, dt); f.yaw = wrap(f.yaw + f.yr * dt);
+    const e = Math.exp(-dt * 2.5); f.px *= e; f.py *= e; f.pz *= e; f.vx = Math.cos(f.yaw) * f.sp + f.px; f.vz = Math.sin(f.yaw) * f.sp + f.pz; f.vy += (clamp(dy * 1.3, -v * 0.6, v * 0.6) + f.py - f.vy) * ease(3.5, dt); f.x += f.vx * dt; f.y += f.vy * dt; f.z += f.vz * dt;
+    f.beat += (clamp(f.sp * 1.5 + Math.abs(f.yr) * 0.12 + 0.05, 0, 1) - f.beat) * ease(4, dt); f.phase = (f.phase + dt * (1.6 + 5.5 * f.beat)) % 1;
+    f.pitch += ((f.pick && !far && Math.abs(dy) < 0.05 ? -0.75 - 0.2 * Math.sin(M.t * 3 + f.seed * 30) : clamp(Math.atan2(f.vy, f.sp + 0.12) * 0.8, -0.5, 0.5)) - f.pitch) * ease(3.5, dt);
+  };
+  /** In or out by the entrance, never through the stones. */
+  const way2 = [0, 0, 0], lane = (f, x, y, z, inside) => {
+    const u = d.f(f.x, f.z), s = d.at(clamp(u, d.back, OUT)), mid = Math.abs(d.side(f.x, f.z) - s.e) < 0.4 && u < OUT + 0.1 && u > d.back - 0.2; way2[0] = x; way2[1] = y; way2[2] = z; if (!inside || (f.door && u > OUT + 0.9)) f.door = false;
+    if (inside) { if (mid || f.door) { const to = d.f(x, z); if (Math.abs(to - u) > 0.35) d.place(u + Math.sign(to - u) * 0.3, 0.25 + 0.2 * f.seed, (f.seed - 0.5) * 0.1, way2); } else { const q = d.gate, l = Math.hypot(q[0] - f.x, q[2] - f.z); if (l < 0.3) { f.door = true; d.place(OUT - 0.1, 0.3, 0, way2); } else if (l > 0.8 && n.along(d.far, f.x, f.y + 0.1, f.z, q, way2)) { way2[0] = f.x + way2[0] * 0.8; way2[1] = f.y + way2[1] * 0.8; way2[2] = f.z + way2[2] * 0.8; } else { way2[0] = q[0]; way2[1] = q[1] - 0.15; way2[2] = q[2]; } } }
+    else if (mid && u < OUT - 0.2 && d.holds(f.x, f.y, f.z, 0.12)) d.place(Math.min(OUT, u + 0.35), 0.25 + 0.2 * f.seed, (f.seed - 0.5) * 0.12, way2);
+    return way2;
+  };
   brood.update = (dt) => {
     let t = (M.t - t0) % WHOLE, i = 0; while (i < ROUND.length - 1 && t > ROUND[i][1] * 60) { t -= ROUND[i][1] * 60; i++; } brood.stage = ROUND[i][0]; brood.k = t / (ROUND[i][1] * 60);
-    const she = M.by.ram[1]; if (known !== brood.stage) { if (known) { if (brood.stage === 'spawn') M.log(`${she.name} is laying her eggs under the roof of the cave`); if (brood.stage === 'fry') { M.log(`${she.name} leads her young out of the cave`); M.highlight(() => [brood.x, brood.y, brood.z], 0.8, 'The young leave the cave', 1.05, 24); } } if (brood.stage === 'fry') for (const f of fry) f.on = 0; known = brood.stage; }
-    const st = brood.stage, live = st === 'wrigglers' || st === 'fry' || st === 'leaving'; if (!live) { brood.out = false; brood.x = d.mouth[0]; brood.y = d.mouth[1]; brood.z = d.mouth[2]; return; }
-    const crawl = st === 'wrigglers', night = M.day < 0.12, home = d.holds(she.x, she.y, she.z, 0.05), scared = she.fear > 0.35 || M.t < brood.tightT; brood.spread += ((scared ? 0.35 : home || night ? 0.55 : 1) - brood.spread) * ease(scared ? 2.5 : 0.5, dt);
-    // The middle of the cloud keeps close to her, a little behind and below, and needs time to follow.
-    if (!crawl) { d.place(d.f(she.x, she.z), 0.3, 0, o); const x = home ? o[0] : she.x - Math.cos(she.yaw) * 0.12, z = home ? o[2] : she.z - Math.sin(she.yaw) * 0.12, dx = x - brood.x, dz = z - brood.z, l = Math.hypot(dx, dz), f = d.f(brood.x, brood.z), hers = d.f(she.x, she.z), m = Math.min(l, clamp(l * 0.9, 0, 0.42) * dt); if (l > 1e-3) { brood.x += (dx / l) * m; brood.z += (dz / l) * m; }
-      if (f < OUT && (home || f < MOUTH) && Math.abs(hers - f) > 0.1) { const s = d.at(f), v = d.side(brood.x, brood.z) - s.e, c = -v * ease(4, dt); brood.x -= d.dir[1] * c; brood.z += d.dir[0] * c; } brood.y = n.live(brood.x, brood.z) + 0.16; brood.out = !d.holds(brood.x, brood.y, brood.z); } else { d.place(0.1, 0, 0, o); brood.x = o[0]; brood.y = o[1] + 0.05; brood.z = o[2]; brood.out = false; }
-    const fishes = brood.out || home ? M.near(brood.x, brood.y, brood.z, 1.3).filter((b) => b.swims && !b.attached) : [], R = 0.5 * brood.spread, near = she.fear > 0.5;
-    for (let i = 0; i < fry.length; i++) {
-      const f = fry[i]; f.on += ((st === 'leaving' ? clamp(1.6 - brood.k * 2 - f.seed * 0.5, 0, 1) : 1) - f.on) * ease(0.8, dt); f.next -= dt;
+    const she = M.by.ram[1], st = brood.stage; if (known !== st) {
+      if (known) { if (st === 'spawn') M.log(`${she.name} is laying her eggs under the roof of the cave`); if (st === 'fry') { M.log(`${she.name} leads her young out of the cave`); M.highlight(() => [brood.x, brood.y, brood.z], 0.8, 'The young leave the cave', 1.05, 24); } }
+      else if (st === 'young' || st === 'leaving') { const p = d.place(1.5, 0); brood.x = p[0]; brood.z = p[2]; for (const f of fry) { const a = f.seed * 60, q = 0.25 + 0.5 * r(); f.x = p[0] + Math.cos(a) * q; f.z = p[2] + Math.sin(a) * q; if (!roomy(f.x, f.z)) { f.x = p[0]; f.z = p[2]; } f.y = n.live(f.x, f.z) + 0.2; } }
+      if (st === 'wrigglers' || st === 'fry') for (const f of fry) { f.on = f.on > 0.9 && st === 'fry' ? 1 : 0; f.gone = 0; } known = st;
+    }
+    const live = st === 'wrigglers' || st === 'fry' || st === 'young' || st === 'leaving'; if (!live) { brood.out = false; brood.x = d.mouth[0]; brood.y = d.mouth[1]; brood.z = d.mouth[2]; brood.held.length = 0; return; }
+    const crawl = st === 'wrigglers', grown = st === 'young' || st === 'leaving', night = M.day < 0.12, fetching = she.state === 'fetch' || brood.held.length > 0, home = !fetching && d.holds(she.x, she.y, she.z, 0.05), scared = she.fear > 0.35 || M.t < brood.tightT, L0 = size(); brood.spread += ((scared ? 0.35 : home || night ? 0.55 : 1) - brood.spread) * ease(scared ? 2.5 : 0.5, dt);
+    if (crawl) { d.place(0.1, 0, 0, o); brood.x = o[0]; brood.y = o[1] + 0.05; brood.z = o[2]; brood.out = false; }
+    else if (grown) { // they have a neighbourhood of their own by now: it drifts after her only when she goes far, and close to the entrance at night
+      const away = home || night; if (away) d.place(0.95, 0, 0, o); else { o[0] = she.x; o[2] = she.z; } const dx = o[0] - brood.x, dz = o[2] - brood.z, l = Math.hypot(dx, dz), room = away ? 0.05 : scared ? 0.25 : 0.95; if (l > room && !fetching) { const m = Math.min(l - room, 0.3) * ease(scared ? 2.5 : 1, dt) * 1.2; brood.x += (dx / l) * m; brood.z += (dz / l) * m; } brood.y = n.live(brood.x, brood.z) + 0.2; brood.out = !night;
+    } else { // the middle of the cloud keeps close to her, a little behind and below, and needs time to follow; while she fetches a stray it stays with their father
+      if (!fetching) { d.place(d.f(she.x, she.z), 0.3, 0, o); const x = home ? o[0] : she.x - Math.cos(she.yaw) * 0.12, z = home ? o[2] : she.z - Math.sin(she.yaw) * 0.12, dx = x - brood.x, dz = z - brood.z, l = Math.hypot(dx, dz), f = d.f(brood.x, brood.z), hers = d.f(she.x, she.z), m = Math.min(l, clamp(l * 0.9, 0, 0.36) * dt); if (l > (home ? 1e-3 : 0.18)) { brood.x += (dx / l) * m; brood.z += (dz / l) * m; }
+        if (f < OUT && (home || f < MOUTH) && Math.abs(hers - f) > 0.1) { const s = d.at(f), v = d.side(brood.x, brood.z) - s.e, c = -v * ease(4, dt); brood.x -= d.dir[1] * c; brood.z += d.dir[0] * c; } }
+      brood.y = n.live(brood.x, brood.z) + 0.16; brood.out = !d.holds(brood.x, brood.y, brood.z);
+    }
+    // Set down one after another once she is in the cave, or wherever she is if something kept her too long.
+    if (brood.held.length) { const f = brood.held[0], inn = d.f(she.x, she.z) < 0.48 && d.holds(she.x, she.y, she.z), sx = she.x + Math.cos(she.yaw) * she.len * 0.5, sz = she.z + Math.sin(she.yaw) * she.len * 0.5, sy = she.y - 0.03; for (const q of brood.held) { const e = ease(9, dt); q.x += (sx - q.x) * e; q.y += (sy - q.y) * e; q.z += (sz - q.z) * e; q.on += (0 - q.on) * ease(8, dt); }
+      if ((inn && M.t > (brood.spit || 0)) || M.t - f.held > 70 || st !== 'fry') { brood.held.shift(); brood.spit = M.t + 0.5 + r() * 0.5; f.held = 0; f.x = sx; f.y = sy; f.z = sz; f.yaw = she.yaw + (r() - 0.5); f.sp = 0.3; f.yr = f.px = f.py = f.pz = f.vy = 0; f.rest = M.t + 8 + r() * 14; f.next = 0; } }
+    // Now and then one follows its nose too far.
+    if (st === 'fry' && brood.out && !night && !scared && !home && M.t > (brood.strayT ??= M.t + 12 + r() * 14)) { brood.strayT = M.t + 75 + r() * 90; const t0 = r() * 6.28; for (let j = 0; j < 14; j++) { const c = t0 + j * 0.9, q = 1.15 + r() * 0.6, x = brood.x + Math.cos(c) * q, z = brood.z + Math.sin(c) * q; if (!roomy(x, z, 0.24) || !n.reachable(x, n.live(x, z) + 0.35, z) || n.hard((x + brood.x) / 2, n.live(x, z) + 0.2, (z + brood.z) / 2) < 0.1) continue; const some = 1 + ((r() * 2.4) | 0); let k = 0; for (const f of fry) if (!f.rest && !f.stray && k < some && r() < 0.15) { k++; f.stray = M.t + r() * 2; f.sx = x + (r() - 0.5) * 0.25; f.sz = z + (r() - 0.5) * 0.25; f.next = 0; } break; } }
+    if (st === 'leaving' && !brood.away) { let b = null, bs = -9; for (let j = 0; j < 500; j++) { const x = (r() * 2 - 1) * (HALF.x - 0.8), z = (r() * 1.4 - 1) * (HALF.z - 0.7), y = n.live(x, z) + 0.4; if (!n.reachable(x, y, z)) continue; const v = Math.min(0.5, n.leaf(x, y, z)) * 2 - z * 0.2 - Math.abs(Math.hypot(x - brood.x, z - brood.z) - 4) * 0.1; if (v > bs) { bs = v; b = [x, y, z]; } } b ||= d.gate; brood.away = { p: b, f: n.flood(b) }; } else if (st !== 'leaving') brood.away = null;
+    const fishes = M.near(brood.x, brood.y, brood.z, grown ? 2.2 : 1.9).filter((b) => b.swims && !b.attached), R = (st === 'fry' ? 0.34 + 0.3 * brood.k : 0.5) * brood.spread, count = grown && !(st === 'young' && brood.k < 0.15) ? YOUNG : FRY;
+    if (grown) for (const q of parties) if (M.t > q.until || Math.hypot(q.x - brood.x, q.z - brood.z) > 1.5) { q.until = M.t + 11 + r() * 16; for (let j = 0; j < 12; j++) { const c = q.i * 2.1 + r() * 3 + j, w = (0.35 + 0.75 * r()) * brood.spread; q.x = brood.x + Math.cos(c) * w; q.z = brood.z + Math.sin(c) * w; if (roomy(q.x, q.z)) break; } }
+    for (let i = 0; i < count; i++) {
+      const f = fry[i], big = grown && i < YOUNG, L = f.len = L0 * f.big * (big || !grown ? 1 : 0.112 / L0); if (f.held) { quat(she.yaw, 0, 0, f.q); continue; }
+      const stays = st === 'young' && !big ? clamp((0.13 * (0.25 + 0.75 * f.seed) - brood.k) * 50, 0, 1) : st === 'leaving' && (f.gone || brood.k > 0.85) ? 0 : 1; f.on += (stays - f.on) * ease(stays ? 1.6 : 0.6, dt); f.next -= dt;
       if (crawl) { // a wriggling heap in a hollow of the floor
-        if (f.next <= 0) { f.next = 0.4 + r() * 2.5; const a = i * 2.4, q = 0.085 * Math.sqrt((i + 0.5) / FRY); f.tx = brood.x + Math.cos(a) * q; f.tz = brood.z + Math.sin(a) * q; f.yr = (r() - 0.5) * 3; f.beat = 1; }
-        f.yr *= Math.exp(-dt * 3); f.beat *= Math.exp(-dt * 1.2); f.yaw += f.yr * dt; f.x += (f.tx - f.x) * ease(1.5, dt); f.z += (f.tz - f.z) * ease(1.5, dt); f.y += (n.live(f.x, f.z) + 0.018 + 0.012 * f.seed - f.y) * ease(5, dt); f.pitch += (0.35 * Math.sin(i * 5.1) - f.pitch) * ease(4, dt); f.vx = f.vy = f.vz = 0; f.phase = (f.phase + dt * (3 + 5 * f.beat)) % 1; quat(f.yaw, f.pitch, 0, f.q); continue;
+        if (f.next <= 0) { f.next = 0.4 + r() * 2.5; const a = i * 2.4, q = 0.085 * Math.sqrt((i + 0.5) / FRY); f.tx = brood.x + Math.cos(a) * q; f.tz = brood.z + Math.sin(a) * q; f.wag = (r() - 0.5) * 2.4; }
+        f.yr += ((f.wag || 0) - f.yr) * ease(4, dt); f.wag = (f.wag || 0) * Math.exp(-dt * 2); f.beat += (Math.min(1, Math.abs(f.wag) * 0.8) - f.beat) * ease(4, dt); f.yaw += f.yr * dt; f.x += (f.tx - f.x) * ease(1.5, dt); f.z += (f.tz - f.z) * ease(1.5, dt); f.y += (n.live(f.x, f.z) + 0.018 + 0.012 * f.seed - f.y) * ease(5, dt); f.pitch += (0.35 * Math.sin(i * 5.1) - f.pitch) * ease(4, dt); f.vx = f.vy = f.vz = f.sp = 0; f.phase = (f.phase + dt * (2 + 4 * f.beat)) % 1; quat(f.yaw, f.pitch, 0, f.q); continue;
       }
-      if (f.next <= 0) { // a flick of the tail, a short glide, a stop to pick at something
-        const a = i * 2.39996 + 0.4 * Math.sin(M.t * 0.13 + i), q = R * Math.sqrt((i + 0.5) / FRY) * (0.75 + 0.5 * r()); let x = brood.x + Math.cos(a) * q, z = brood.z + Math.sin(a) * q; const inn = d.f(x, z) < MOUTH + 0.2 && (home || d.holds(f.x, f.y, f.z, 0.1) || d.holds(brood.x, brood.y, brood.z)); let y;
-        if (inn) { const u = clamp(d.f(x, z), d.back + 0.06, 2), s = d.at(u); d.place(u, 0, clamp(d.side(x, z) - s.e, -(s.half - 0.06), s.half - 0.06), o); x = o[0]; z = o[2]; y = o[1] + (night ? 0.02 : 0.03 + 0.16 * f.seed); } else { y = n.live(x, z) + (near ? 0.035 : 0.04 + 0.26 * brood.spread * Math.abs((f.seed * 7 + 0.3 * Math.sin(M.t * 0.2 + i)) % 1) ** 1.6); if (n.hard(x, y, z) < 0.07) { n.grad(x, y, z, g, n.hard); x += g[0] * 0.12; y += Math.max(0, g[1]) * 0.12; z += g[2] * 0.12; } }
-        let dx = x - f.x, dy = y - f.y, dz = z - f.z; const l = Math.hypot(dx, dy, dz) || 1, far = l > 0.16, v = Math.min(far ? 0.75 : 0.3, 0.14 + l * 1.6) * (0.8 + 0.4 * r()) * (scared ? 1.5 : 1); if (!far && r() < 0.5) { const t = r() * 6.28; dx = Math.cos(t) * l; dy *= 0.5; dz = Math.sin(t) * l; }
-        f.vx += (dx / l) * v; f.vy += (dy / l) * v * 0.8; f.vz += (dz / l) * v; f.beat = Math.min(1, v * 2.2); f.next = far ? 0.14 + r() * 0.3 : 0.4 + r() * (night ? 5 : 1.5);
+      if (f.rest && (M.t > f.rest || grown)) { f.rest = 0; f.next = 0; } if (f.stray && (M.t - f.stray > 55 || scared || night || home || grown)) { f.stray = 0; f.next = 0; }
+      const inn = f.rest > 0 || (!grown && (home || (night && !brood.out))); let x, y, z, hurry = scared && !f.rest ? 1.9 : night ? 0.6 : 1;
+      if (st === 'leaving') { // off into the plants one by one, each when it feels like it
+        if (brood.k > f.seed * 0.4) { const p = brood.away.p, l = Math.hypot(p[0] - f.x, p[2] - f.z); if (l < 0.5) f.gone = 1; if (n.along(brood.away.f, f.x, f.y, f.z, p, o)) { x = f.x + o[0] * 0.8; y = f.y + o[1] * 0.8; z = f.z + o[2] * 0.8; } else [x, y, z] = p; hurry = 1.4; }
       }
-      for (const b of fishes) { const c = Math.cos(b.yaw), h = Math.sin(b.yaw), u = clamp((f.x - b.x) * c + (f.z - b.z) * h, -b.len * 0.7, b.len * 0.4), x = f.x - b.x - c * u, y = f.y - b.y - Math.sin(b.pitch) * u, z = f.z - b.z - h * u, l = Math.hypot(x, y, z) || 1e-3, w = b.len * 0.2 + 0.05; if (l < w) { const k = Math.min(3 * dt, ((w - l) / l) * 6 * dt * 3); f.vx += x * k * 6; f.vy += y * k * 6; f.vz += z * k * 6; f.beat = Math.max(f.beat, 0.5); if (l < w * 0.6) { const m = (w * 0.6 - l) / l * ease(12, dt); f.x += x * m; f.y += y * m; f.z += z * m; } } } // nobody swims through the young
-      const e = Math.exp(-dt * 2.6); f.vx *= e; f.vy *= e; f.vz *= e; f.beat *= Math.exp(-dt * 2.2); f.x += f.vx * dt; f.y += f.vy * dt; f.z += f.vz * dt;
-      const lo = n.live(f.x, f.z) + 0.02; if (f.y < lo) { f.y = lo; f.vy = Math.max(0, f.vy); }
-      if (d.holds(f.x, f.y, f.z)) { f.len = 0.1; d.hold(f, 0.03, 0.012, 1); } else { const h = n.hard(f.x, f.y, f.z); if (h < 0.03) { n.grad(f.x, f.y, f.z, g, n.hard); const m = (0.03 - h) * ease(10, dt); f.x += g[0] * m; f.y += Math.max(0, g[1]) * m; f.z += g[2] * m; } }
-      f.x = clamp(f.x, -HALF.x + 0.05, HALF.x - 0.05); f.z = clamp(f.z, -HALF.z + 0.05, HALF.z - 0.05);
-      const s = Math.hypot(f.vx, f.vz); if (s > 0.03) f.yaw = wrap(f.yaw + wrap(Math.atan2(f.vz, f.vx) - f.yaw) * ease(4 + s * 22, dt)); f.pitch += (clamp(Math.atan2(f.vy, s + 0.08), -0.6, 0.6) - f.pitch) * ease(7, dt); f.phase = (f.phase + dt * (2.5 + 11 * f.beat)) % 1; quat(f.yaw, f.pitch, 0, f.q);
+      if (x === undefined && inn) { // on the floor of the cave, near her
+        if (f.next <= 0) { f.next = 4 + r() * 9; f.ox = clamp(0.12 + (r() - 0.5) * 0.4, d.back + 0.08, 0.5); f.oz = r() - 0.5; f.oy = 0.02 + (night ? 0.01 : 0.12) * r(); }
+        const s = d.at(f.ox); d.place(f.ox, 0, f.oz * 2 * Math.max(0, s.half - 0.07), o); lane(f, o[0], o[1] + f.oy, o[2], true); x = way2[0]; y = way2[1]; z = way2[2];
+      } else if (x === undefined) {
+        if (grown && night) { if (f.next <= 0) { f.next = 20 + r() * 40; const c = i * 2.4, q = 0.13 * Math.sqrt(i + 0.5) + 0.05; f.ox = Math.cos(c) * q; f.oz = Math.sin(c) * q; f.oy = L * 0.3; f.pick = false; } x = brood.x + f.ox; z = brood.z + f.oz; }
+        else if (f.stray) { if (f.next <= 0) { f.next = 3 + r() * 4; f.ox = (r() - 0.5) * 0.3; f.oz = (r() - 0.5) * 0.3; f.oy = 0.2 + r() * 0.08; f.pick = false; } x = f.sx + f.ox; z = f.sz + f.oz; }
+        else { const p = grown ? parties[i % 3] : brood, c0 = grown ? 0.16 + L * 0.9 : R; if (f.next <= 0) { // the next thing to look at: over the sand, or down at it
+            f.next = (grown ? 3 : 2) + r() * (grown ? 6 : 4.5); f.pick = r() < (grown ? 0.55 : 0.3) && !scared; for (let j = 0; j < 4; j++) { const c = r() * 6.28, q = Math.sqrt(r()) * c0 * (r() < 0.1 ? 1.7 : 1); f.ox = Math.cos(c) * q; f.oz = Math.sin(c) * q; if (n.hard(p.x + f.ox, n.live(p.x + f.ox, p.z + f.oz) + 0.1, p.z + f.oz) > 0.08) break; } f.oy = f.pick ? 0.012 + L * 0.4 : scared ? 0.04 + L * 0.3 : L * 0.3 + 0.05 + (grown ? 0.3 : 0.26) * r() ** 1.4; }
+          const tidy = scared ? 0.55 : 1; x = p.x + f.ox * tidy; z = p.z + f.oz * tidy; }
+        const l = Math.hypot(x - f.x, z - f.z); if (l > 0.9) hurry *= 1.35; y = n.live(x, z) + f.oy; lane(f, x, y, z, false); x = way2[0]; y = way2[1]; z = way2[2];
+      }
+      // Nobody swims through the young, and they keep out of each other's way.
+      for (const b of fishes) { if (b === she && she.state === 'fetch') continue; const c = Math.cos(b.yaw), h = Math.sin(b.yaw), u = clamp((f.x - b.x) * c + (f.z - b.z) * h, -b.len * 0.7, b.len * 0.45), qx = f.x - b.x - c * u, qy = f.y - b.y - Math.sin(b.pitch) * u, qz = f.z - b.z - h * u, l = Math.hypot(qx, qy, qz) || 1e-3, w = b.len * 0.2 + 0.05 + L * 0.45; if (l < w) { const k = ((w - l) / w / l) * 4.5 * dt; f.px += qx * k; f.py += qy * k; f.pz += qz * k; if (l < w * 0.6) { const m = ((w * 0.6 - l) / l) * ease(7, dt); f.x += qx * m; f.y += qy * m; f.z += qz * m; } } }
+      { const w = L * (grown ? 1.05 : 0.75); for (let j = i + 1; j < count; j++) { const b = fry[j], qx = f.x - b.x, qz = f.z - b.z, qy = f.y - b.y; if (Math.abs(qx) > w || Math.abs(qz) > w || Math.abs(qy) > w || b.held) continue; const l = Math.hypot(qx, qy, qz) || 1e-3; if (l < w) { const k = ((w - l) / w / l) * 0.7 * dt; f.px += qx * k; f.py += qy * k; f.pz += qz * k; b.px -= qx * k; b.py -= qy * k; b.pz -= qz * k; } } }
+      swim(f, x, y, z, dt, hurry, L);
+      const lo = n.live(f.x, f.z) + 0.012 + L * (f.pitch < -0.3 ? 0.34 : 0.2); if (f.y < lo) { f.y += (lo - f.y) * ease(14, dt); f.vy = Math.max(0, f.vy); }
+      if (d.holds(f.x, f.y, f.z)) d.hold(f, 0.02 + L * 0.2, 0.004 + L * 0.2, 0.5); else { const w = 0.02 + L * 0.3, h = n.hard(f.x, f.y, f.z); if (h < w) { n.grad(f.x, f.y, f.z, g, n.hard); const m = (w - h) * ease(9, dt); f.x += g[0] * m; f.y += Math.max(0, g[1]) * m; f.z += g[2] * m; } if (big && st !== 'leaving' && n.leaf(f.x, f.y, f.z) > 0.45) { n.grad(f.x, f.y, f.z, g, n.leaf); const l = Math.hypot(...g) || 1; f.px -= (g[0] / l) * 0.5 * dt; f.pz -= (g[2] / l) * 0.5 * dt; } }
+      f.x = clamp(f.x, -HALF.x + 0.05 + L * 0.5, HALF.x - 0.05 - L * 0.5); f.z = clamp(f.z, -HALF.z + 0.05 + L * 0.5, HALF.z - 0.05 - L * 0.5); quat(f.yaw, f.pitch, -f.yr * 0.06, f.q);
     }
   };
   /** Eggs first, then the young: position, size, turn; what it is, how far it has grown, beat of the tail. */
   brood.write = (D) => {
     const st = brood.stage, k = brood.k, laid = st === 'spawn' ? k * 1.15 : st === 'eggs' || (st === 'wrigglers' && k < 0.25) ? 9 : 0, age = st === 'eggs' ? k : st === 'wrigglers' ? 1 : 0;
     for (let i = 0; i < EGGS; i++) { const e = eggs[i]; let p = (base + i) * STRIDE * 4; const on = e ? clamp((laid - i / EGGS) * 12, 0, 1) * (st === 'wrigglers' ? clamp((e.hatch * 0.22 + 0.03 - k) * 60, 0, 1) : 1) : 0; D[p] = e?.x ?? 0; D[p + 1] = e?.y ?? 0; D[p + 2] = e?.z ?? 0; D[p + 3] = on ? e.size * on : 0; quat(e?.yaw ?? 0, 0, 0, o4); for (let q = 0; q < 4; q++) D[p + 4 + q] = o4[q]; D[p + 8] = 0; D[p + 9] = age; D[p + 10] = 0; D[p + 11] = 0; D[p + 23] = e?.seed ?? 0; }
-    const live = st === 'wrigglers' || st === 'fry' || st === 'leaving', big = st === 'wrigglers' ? 0.052 : st === 'fry' ? 0.062 + 0.05 * k : 0.112;
-    for (let i = 0; i < FRY; i++) { const f = fry[i]; let p = (base + EGGS + i) * STRIDE * 4; const born = st === 'wrigglers' ? clamp((k - (i / FRY) * 0.2) * 12, 0, 1) : 1; D[p] = f.x; D[p + 1] = f.y; D[p + 2] = f.z; D[p + 3] = live && f.on > 0.02 ? big * f.big * f.on * born : 0; for (let q = 0; q < 4; q++) D[p + 4 + q] = f.q[q]; D[p + 8] = f.phase; D[p + 9] = st === 'wrigglers' ? 0 : st === 'fry' ? k : 1; D[p + 10] = 0.25 + f.beat; D[p + 11] = 0; D[p + 23] = f.seed; }
+    const live = st === 'wrigglers' || st === 'fry' || st === 'young' || st === 'leaving', grown = st === 'young' || st === 'leaving', L0 = size(); brood.shows = { eggs: laid > 0, fry: st === 'wrigglers' || st === 'fry' || (st === 'young' && k < 0.15), young: grown };
+    for (let i = 0; i < FRY; i++) { const f = fry[i]; let p = (base + EGGS + i) * STRIDE * 4; const born = st === 'wrigglers' ? clamp((k - (i / FRY) * 0.2) * 12, 0, 1) : 1; D[p] = f.x; D[p + 1] = f.y; D[p + 2] = f.z; D[p + 3] = live && f.on > 0.02 ? (grown && i >= YOUNG ? 0.112 : L0) * f.big * f.on * born : 0; for (let q = 0; q < 4; q++) D[p + 4 + q] = f.q[q]; D[p + 8] = f.phase; D[p + 9] = st === 'wrigglers' ? 0 : st === 'fry' ? k : i >= YOUNG ? 1 : 2 + (st === 'young' ? k : 1); D[p + 10] = 0.2 + f.beat * 0.9; D[p + 11] = 0; D[p + 23] = f.seed; }
   };
   const o4 = [0, 0, 0, 1];
   return brood;

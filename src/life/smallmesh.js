@@ -428,7 +428,7 @@ export const fryPose = (st) => {
   const P = attribute('position', 'vec3'), N = attribute('normal', 'vec3'), A = attribute('aux', 'vec4'), w = st(2).toVar(), back = P.x.sub(0.3).negate().max(0);
   const yolk = abs(A.x.sub(2)).lessThan(0.3), c = vec3(0.17, -0.06, 0), p = select(yolk, P.sub(c).mul(smoothstep(0.16, 0, w.y)).add(c.add(vec3(0, 0.03, 0).mul(w.y))), P).toVar();
   const a = back.mul(5.2).sub(w.x.mul(6.2832)), swing = back.mul(back).mul(0.42).mul(w.z); p.z.addAssign(sin(a).mul(swing));
-  return place(st, p, N.add(vec3(cos(a).mul(swing).mul(4), 0, 0).mul(abs(N.z))));
+  const o = place(st, p, N.add(vec3(cos(a).mul(swing).mul(4), 0, 0).mul(abs(N.z)))); o.p = mix(o.p, st(0).xyz, step(1.5, w.y)); return o; // those that grew on are drawn by the next one
 };
 export const frySurface = (rig, base) => () => {
   const A = varying(attribute('aux', 'vec4')), P = varying(attribute('position', 'vec3')), s2 = varying(rig.state(base)(2)), h = varying(rig.state(base)(5)).w, { N, s } = facing(), V = normalize(cameraPosition.sub(positionWorld));
@@ -437,4 +437,39 @@ export const frySurface = (rig, base) => () => {
   const body = mix(color(0xb59a72), color(0x5c4630), spot.mul(0.5).add(line.mul(s2.y.mul(0.6).add(0.3))).min(1)).mul(rim.mul(0.35).add(0.75));
   const c = select(is(1), mix(vec3(0.003), vec3(0.16, 0.13, 0.08), smoothstep(0.75, 0.35, A.w)), select(is(2), color(0x9a7040), select(is(3), color(0xa8967a), body)));
   return { color: c, roughness: select(is(1), 0.08, 0.38), alpha: select(is(3), 0.22, select(is(0), mix(0.8, 0.96, s2.y), 1)), depthWrite: false, translucency: select(is(1), vec3(0), c.mul(0.55)), normal: N.mul(s) };
+};
+
+/** Half grown, length 1, head towards +x: already the shape of its parents, with short clear fins. aux: part (0 body, 1 eye, 2 fin on the middle line, 3 paired fin), along, up, side. */
+export function youngGeo() {
+  const g = new Geo(SPEC), top = curve([-0.3, -0.24, -0.1, 0.06, 0.2, 0.32, 0.41, 0.47, 0.5], [0.044, 0.052, 0.092, 0.132, 0.143, 0.126, 0.092, 0.05, 0.004]), low = curve([-0.3, -0.24, -0.1, 0.06, 0.2, 0.32, 0.41, 0.47, 0.5], [0.044, 0.05, 0.08, 0.112, 0.122, 0.106, 0.078, 0.046, 0.004]), wide = curve([-0.3, -0.2, -0.05, 0.1, 0.24, 0.34, 0.42, 0.47, 0.5], [0.009, 0.024, 0.046, 0.063, 0.07, 0.068, 0.054, 0.034, 0.003]);
+  patch(g, 24, 16, (u, v) => { const x = mixn(-0.3, 0.5, 1 - u ** 1.3), a = v * Math.PI * 2, c = Math.cos(a), s = Math.sin(a); return [x, (c > 0 ? top(x) : low(x)) * c, Math.sign(s) * Math.abs(s) ** 0.9 * wide(x)]; }, (u, v, p) => ({ aux: [0, u, Math.cos(v * Math.PI * 2), 0] }));
+  for (const s of [1, -1]) g.ball([0.365, 0.034, s * 0.049], [0.044, 0.044, 0.02], 12, 8, (n) => ({ aux: [1, 0, 0, n[2] * s] }));
+  const fin = (nu, nv, f) => g.grid(nu, nv, (u, v) => ({ position: [...f(u, v), 0], normal: [0, 0, 1], aux: [2, u, v, 0] }));
+  fin(12, 2, (u, v) => { const x = 0.22 - u * 0.47, h = 0.05 + 0.045 * u + 0.02 * Math.sin(u * 3.1) - 0.05 * sstep(0.9, 1, u); return [x - v * (0.03 + 0.09 * u * u), top(x) - 0.008 + v * h * sstep(-0.02, 0.12, u)]; });
+  fin(7, 2, (u, v) => { const x = -0.03 - u * 0.22, h = 0.045 + 0.055 * u - 0.045 * sstep(0.86, 1, u); return [x - v * (0.03 + 0.08 * u * u), -low(x) + 0.008 - v * h * sstep(-0.05, 0.25, u)]; });
+  fin(6, 8, (u, v) => { const w = v * 2 - 1; return [-0.285 - u * (0.2 - 0.045 * w * w), w * (0.042 + 0.075 * Math.sin(Math.min(1, u * 1.2) * 1.57))]; });
+  for (const s of [1, -1]) { // a pair under the breast and the clear pair that rows
+    g.grid(5, 2, (u, v) => ({ position: [0.17 - u * 0.17 - v * 0.02, -0.105 - u * 0.05 + (v - 0.5) * 0.035 * Math.sin(0.4 + u * 2.5), s * (0.02 + u * 0.03)], normal: [0, 0.2, s], aux: [3, u, v, 0] }));
+    g.grid(5, 4, (u, v) => ({ position: [0.21 - u * 0.13, -0.03 + (v - 0.5) * (0.03 + 0.09 * Math.sin(Math.min(1, u * 1.15) * 1.7)), s * (0.062 + u * 0.05)], normal: [0.3, 0, s], aux: [3, u, v, s] }));
+  }
+  return g.build();
+}
+export const youngPose = (st) => {
+  const P = attribute('position', 'vec3'), N = attribute('normal', 'vec3'), A = attribute('aux', 'vec4'), w = st(2).toVar(), back = P.x.sub(0.28).negate().max(0), grown = w.y.sub(2).clamp(0, 1);
+  const a = back.mul(4.6).sub(w.x.mul(6.2832)), swing = back.mul(back).mul(0.3).mul(w.z), p = P.toVar(); p.y.mulAssign(mix(0.85, 1.12, grown)); // deeper in the body as they grow
+  const row = abs(A.w).mul(select(A.x.greaterThan(2.5), 1, 0)).mul(A.y).mul(sin(w.x.mul(6.2832).add(A.z.mul(0.9))).mul(0.05)); p.z.addAssign(sin(a).mul(swing).add(row.mul(A.w))); p.x.subAssign(row.mul(0.6));
+  const o = place(st, p, N.add(vec3(cos(a).mul(swing).mul(4), 0, 0).mul(abs(N.z)))); o.p = mix(st(0).xyz, o.p, step(1.5, w.y)); return o;
+};
+export const youngSurface = (rig, base) => () => {
+  const A = varying(attribute('aux', 'vec4')), P = varying(attribute('position', 'vec3')), s2 = varying(rig.state(base)(2)), h = varying(rig.state(base)(5)).w, { N, s } = facing(), V = normalize(cameraPosition.sub(positionWorld)), grown = s2.y.sub(2).clamp(0, 1);
+  const is = (k) => abs(A.x.sub(k)).lessThan(0.3), rim = float(1).sub(abs(dot(N, V))), soft = n3(P.x.mul(34), P.y.mul(40), h.mul(20));
+  const up = smoothstep(-0.09, 0.11, P.y), line = smoothstep(0.03, 0.012, abs(P.y.sub(0.008).add(soft.mul(0.006)))).mul(smoothstep(0.33, 0.29, P.x)), spot = smoothstep(0.045, 0.024, length(vec2(P.x.add(0.262), P.y))), cheek = smoothstep(0.016, 0.006, abs(P.x.sub(0.335).sub(P.y.mul(0.42)))).mul(smoothstep(0.03, 0, P.y));
+  const bars = smoothstep(0.25, 0.85, sin(P.x.mul(46).add(soft.mul(0.8))).mul(0.5).add(0.5)).mul(smoothstep(0.3, 0.2, P.x)).mul(smoothstep(-0.07, 0.03, P.y)).mul(0.24), scales = smoothstep(0.3, 0.9, abs(sin(P.x.mul(92).add(P.y.mul(60))).mul(sin(P.x.mul(92).sub(P.y.mul(60)))))).mul(0.2);
+  const gill = smoothstep(0.011, 0.003, abs(length(vec2(P.x.sub(0.34), P.y.add(0.015).mul(0.95))).sub(0.115))).mul(smoothstep(0.31, 0.27, P.x)), lips = smoothstep(0.006, 0.002, abs(P.y.add(0.012).add(P.x.sub(0.5).mul(-0.35)))).mul(smoothstep(0.445, 0.455, P.x));
+  const skin = mix(mix(color(0xa89a72), color(0x5e5334), up), color(0xa07a2a), h.mul(0.4).add(0.15).mul(grown)), dark = line.mul(0.72).add(spot.mul(0.8)).add(cheek.mul(0.65)).add(bars.mul(P.x.lessThan(0.23).select(1, 0))).add(scales.mul(smoothstep(0.24, 0.2, P.x))).add(gill.mul(0.4)).add(lips.mul(0.7)).min(0.9);
+  const sheen = color(0x4f9aa6).mul(smoothstep(0.1, 0.6, rim)).mul(smoothstep(0.42, 0.75, soft.mul(0.5).add(0.5))).mul(smoothstep(0.32, 0.2, P.x)).mul(0.34), body = mix(skin, color(0x2c2419), dark).mul(soft.mul(0.1).add(0.95)).add(sheen);
+  const rays = sin(A.y.mul(70)).mul(0.5).add(0.5), edge = smoothstep(0.78, 0.98, A.z), finC = mix(mix(color(0xa89458), color(0x5a4c30), rays.mul(0.6)), color(0xb8642a), edge.mul(grown).mul(0.75));
+  const eye = mix(vec3(0.004), mix(color(0xc08a30), color(0x4a3a20), smoothstep(0.5, 0.15, A.w)), smoothstep(0.84, 0.76, A.w));
+  const c = select(is(1), eye, select(A.x.greaterThan(1.5), finC, body));
+  return { color: c, roughness: select(is(1), 0.08, 0.36), alpha: select(is(3), 0.24, select(is(2), rays.mul(0.16).add(0.42), 1)), mask: A.x.greaterThan(-1), airy: true, depthWrite: true, translucency: select(is(1), vec3(0), c.mul(0.4)), normal: N.mul(s) };
 };

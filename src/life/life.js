@@ -21,7 +21,7 @@ import { createGrains } from './grains.js';
 import { makeLoaches, thinkLoach, moveLoach, writeLoach } from './loach.js';
 import { collide, dodge, offWalls } from './collide.js';
 import { createLeaves } from './leaves.js';
-import { createDen, createBrood, EGGS, FRY } from './den.js';
+import { createDen, createBrood, EGGS, FRY, YOUNG } from './den.js';
 
 const KINDS = Object.entries(new URLSearchParams(location.search).has('loach') ? { ...FISH, ...kinds.WAITING } : FISH); // ?loach lets those out who still wait for their looks
 const BODY = { cardinal: [0.2, 0.09], rummynose: [0.22, 0.1], ram: [0.26, 0.25], cory: [0.14, 0.08], oto: [0.1, 0.1], hatchet: [0.12, 0.03], kuhli: [0.1, 0.1] }; // margin, distance kept from the surface
@@ -108,9 +108,10 @@ export function buildLife(world) {
 
   rig.draw({ name: 'grains', geometry: small.grainGeo(), base: grainBase, count: GRAINS, pose: small.grainPose, surface: small.grainSurface(rig, grainBase), mirror: false, shadow: false });
 
-  if (M.brood) {
-    rig.draw({ name: 'cichlid eggs', geometry: small.eggGeo(), base: broodBase, count: EGGS, pose: small.eggPose, surface: small.eggSurface(rig, broodBase), mirror: false, shadow: false });
-    rig.draw({ name: 'young cichlids', geometry: small.fryGeo(), base: broodBase + EGGS, count: FRY, pose: small.fryPose, surface: small.frySurface(rig, broodBase + EGGS), mirror: false, shadow: false, order: 1 });
+  let nursery = null; if (M.brood) {
+    const eggs = rig.draw({ name: 'cichlid eggs', geometry: small.eggGeo(), base: broodBase, count: EGGS, pose: small.eggPose, surface: small.eggSurface(rig, broodBase), mirror: false, shadow: false });
+    const fry = rig.draw({ name: 'young cichlids', geometry: small.fryGeo(), base: broodBase + EGGS, count: FRY, pose: small.fryPose, surface: small.frySurface(rig, broodBase + EGGS), mirror: false, shadow: false, order: 1 });
+    const young = rig.draw({ name: 'half-grown cichlids', geometry: small.youngGeo(), base: broodBase + EGGS, count: YOUNG, pose: small.youngPose, surface: small.youngSurface(rig, broodBase + EGGS), mirror: false, order: 1 }); nursery = { eggs, fry, young };
   }
 
   // ---- the director of rare events ----
@@ -188,7 +189,7 @@ export function buildLife(world) {
     const d = rig.data;
     for (const [n] of KINDS) for (const a of by[n]) if (n === 'oto') walk.writeCling(a, d, writeFish); else if (n === 'kuhli') writeLoach(a, d); else writeFish(a, d);
     for (const a of by.amano) walk.writeShrimp(a, d); for (const a of by.cherry) walk.writeShrimp(a, d); walk.writeShrimp(shell, d);
-    for (const a of by.snail) walk.writeSnail(a, d); for (const a of by.frog) land.writeFrog(a, d); land.writeButterfly(M.butterfly, d); M.bits.write(d); M.brood?.write(d); M.bits.shades(d, shadeBase, walkers); M.grains.write(d, d.length / 2); fly.hidden = M.butterfly.state === 'away';
+    for (const a of by.snail) walk.writeSnail(a, d); for (const a of by.frog) land.writeFrog(a, d); land.writeButterfly(M.butterfly, d); M.bits.write(d); if (M.brood) { M.brood.write(d); for (const k in nursery) nursery[k].hidden = !M.brood.shows[k]; } /* only what is there costs a draw */ M.bits.shades(d, shadeBase, walkers); M.grains.write(d, d.length / 2); fly.hidden = M.butterfly.state === 'away';
   }
   const viewer = { x: 0, y: 0, z: 0, calm: 0 }; let cpu = 0, paused = false;
   world.onUpdate((dt0, camera) => {
