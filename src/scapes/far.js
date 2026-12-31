@@ -49,7 +49,7 @@ export default base({
   bed: { x: BX, z: BZ, y: BY }, bedAt,
   path: [[-119, 0, 70], [119, 0, 70]], rocks: [], wood, sand: true, rubble: 0, litter: 0, leaves: 0, floaters: 0, frogbit: 0, pearls: 0, sandTone: [0.22, 0.4, 0.44], paneTint: [1.5, 1.2, 1.5],
   glade: [[74, 45, 17], [40, 30, 16], [6, 16, 13], [-16, 2, 11], [-24, -14, 8], [-10, -30, 5], [6, -44, 4]], // open sand: from the front right through the great arch and out behind it: x, z, half width
-  breathers: [[-53, 27, 5.4], [-39, 32, 3.6], [47, 6, 4.8], [20, -21, 4.0], [27, 37, 4.4]], // x, z, size
+  breathers: [[-53, 27, 5.4], [47, 6, 4.8], [27, 37, 3.6]], // x, z, size
   noEpi: true, epi: { anub: 0, buce: 0, bolb: 0, wood: 0, stone: 0, tufts: 0, sprigs: 0 },
   chemistry: { absorb: [0.05, 0.064, 0.024], scatter: 0.0021, haze: [0.12, 0.075, 0.28] },
   look: (U, lights) => { day(U, lights); const set = lights.setHour; lights.setHour = function (h) { // night here is the light of the great planet it circles: dim, but never gone
@@ -57,7 +57,7 @@ export default base({
     const e = Math.exp(-(((h - 19.2) / 1.2) ** 2)) + Math.exp(-(((h - 6.8) / 0.9) ** 2)) * 0.7; // the star sinks: a low red light from behind through the arch
     k.lerp({ r: Math.max(l, 0.55) * 2.9, g: Math.max(l, 0.55) * 1.08, b: Math.max(l, 0.55) * 0.42 }, e * 0.95); s.lerp({ r: m * 0.75, g: m * 0.42, b: m * 0.85 }, e * 0.8); U.godray.value += 1.5 * e; U.backPool.value.lerp({ r: 0.36, g: 0.2, b: 0.04 }, e * 0.8); U.backAt.value.y = 6.1 + 0.6 * e; U.backWash.value.lerp({ r: 0.1, g: 0.026, b: 0.05 }, e * 0.85);
   }; lights.setHour(lights.hour); },
-  detail: 1.3,
+  detail: 1.15,
   rig: { lamps: [ // two suns: the red dwarf, low behind the right shoulder, and the giant this moon circles, which throws a cold green light back from the left. Every shadow has a second colour in it
     { x: 9.5, z: -8, power: 5.2, aim: [-3.2, 4.6, 0], cone: [7, 24], tint: [1.22, 0.96, 0.62] },
     { x: -9.5, z: -7, power: 3.1, aim: [1.5, 1.6, 1.6], cone: [6, 19], tint: [0.5, 1.02, 0.98] },

@@ -4,11 +4,11 @@ import { StorageBufferAttribute } from 'three/webgpu';
 import { vec3, float, int, storage, floor, min } from 'three/tsl';
 
 const TAU = Math.PI * 2, sin = Math.sin, cos = Math.cos, cl = (v, a, b) => Math.min(b, Math.max(a, v));
-export const FRILL = { nu: 24, nk: 4 }, VEIL = { nu: 52, nk: 20 }, ROPE = 22;
+export const FRILL = { nu: 24, nk: 4 }, VEIL = { nu: 52, nk: 20 }, ROPE = 22, FEEL = 9, LINE = 28;
 
-export function createCloth({ rings, gates, ropes }) {
-  const nF = FRILL.nu * FRILL.nk, nV = VEIL.nu * VEIL.nk, baseV = rings * nF, baseR = baseV + gates * nV, N = baseR + ropes * ROPE;
-  const data = new Float32Array(N * 8), attr = new StorageBufferAttribute(data, 4), buf = storage(attr, 'vec4', N * 2).toReadOnly(), v = new Float32Array(N * 3), fresh = new Uint8Array(rings + gates + ropes).fill(1);
+export function createCloth({ rings, gates, ropes, feelers = 0, chains = 0 }) {
+  const nF = FRILL.nu * FRILL.nk, nV = VEIL.nu * VEIL.nk, baseV = rings * nF, baseR = baseV + gates * nV, baseL = baseR + ropes * ROPE, baseC = baseL + feelers * FEEL, N = baseC + chains * LINE * 2;
+  const data = new Float32Array(N * 8), attr = new StorageBufferAttribute(data, 4), buf = storage(attr, 'vec4', N * 2).toReadOnly(), v = new Float32Array(N * 3), fresh = new Uint8Array(rings + gates + ropes + feelers).fill(1);
 
   /** One knot of the frill or the veil is led towards the shape (gx, gy, gz), slowed by water that moves with (wx, wy, wz), and moved on. */
   const led = (n, gx, gy, gz, K, D, wx, wy, wz, dt) => {
@@ -25,7 +25,7 @@ export function createCloth({ rings, gates, ropes }) {
   const settle = (from, n, dt) => { for (let i = 0; i < n; i++) for (let k = 0; k < 3; k++) { const s = (data[(from + i) * 4 + k] - was[i * 4 + k]) / dt; v[(from + i) * 3 + k] = cl(s, -3, 3); } };
 
   return {
-    attr, frillAt: 0, veilAt: baseV, ropeAt: baseR, data,
+    attr, frillAt: 0, veilAt: baseV, ropeAt: baseR, feelAt: baseL, chainAt: baseC, data,
     begin() { data.copyWithin(N * 4, 0, N * 4); }, end() { attr.needsUpdate = true; },
     /** i: which ring. root(u, out): seam in the world, then the two directions out and back. */
     frill(i, dt, r) {
@@ -86,6 +86,17 @@ export function createCloth({ rings, gates, ropes }) {
         settle(at, ROPE, dt);
       }
     },
+    /** A feeler: held at a, first leaving it along d, its other end free. goal: what the tip reaches for, how: 0 it just hangs, 1 it grips. */
+    feeler(i, dt, a, d, long, goal, how, t) {
+      const at = baseL + i * FEEL, first = fresh[rings + gates + ropes + i], L = long / (FEEL - 1); fresh[rings + gates + ropes + i] = 0; was.set(data.subarray(at * 4, (at + FEEL) * 4));
+      for (let k = 0; k < FEEL; k++) {
+        const n = at + k, f = k / (FEEL - 1), x = a[0] + d[0] * L * k * (1 - f * 0.45), y = a[1] + d[1] * L * k * (1 - f * 0.45) - f * f * long * 0.42, z = a[2] + d[2] * L * k * (1 - f * 0.45); if (!k || first) { data[n * 4] = x; data[n * 4 + 1] = y; data[n * 4 + 2] = z; continue; }
+        const g = goal ? how * f * f * f : 0; led(n, x + (goal ? (goal[0] - x) * g : 0), y + (goal ? (goal[1] - y) * g : 0), z + (goal ? (goal[2] - z) * g : 0), 5 * (1 - f) + 1.6 + 34 * g, 3.4 + 3 * g, 0.07 * Math.sin(t * 0.8 + i * 1.7 - f * 2.4), 0.03 * Math.sin(t * 0.63 + i - f * 2), 0.07 * Math.cos(t * 0.67 + i * 2.3 - f * 2.2), dt);
+      }
+      if (first) return; for (let it = 0; it < 7; it++) for (let k = 0; k < FEEL - 1; k++) tie(at + k, at + k + 1, L, k ? 1 : 0, 1, 1, 1); for (let k = 2; k < FEEL; k++) tie(at + k - 2, at + k, L * 1.96, k === 2 ? 0 : 1, 1, 0.12, 0.5); settle(at, FEEL, dt);
+    },
+    /** A body worked out elsewhere: its places and which way is up at each. */
+    chain(i, K, Up) { for (let k = 0; k < LINE; k++) for (let c = 0; c < 3; c++) { data[(baseC + (i * 2 * LINE) + k) * 4 + c] = K[k * 3 + c]; data[(baseC + (i * 2 + 1) * LINE + k) * 4 + c] = Up[k * 3 + c]; } },
     /** A knot, for the brains. */
     knot: (n) => [data[n * 4], data[n * 4 + 1], data[n * 4 + 2]],
     /** On the graphics chip: the smooth skin through the knots of a closed grid at x (0..1 round) and k (0..1 down), with both its directions. */
@@ -95,7 +106,7 @@ export function createCloth({ rings, gates, ropes }) {
       for (let y = 0; y < 4; y++) { const row = int(j).add(y - 1).clamp(0, nk - 1).mul(nu).add(int(base)).add(prev ? N : 0).toVar(), s = vec3(0).toVar(), ds = vec3(0).toVar(); for (let q = 0; q < 4; q++) { const e = buf.element(row.add(I[q])).xyz.toVar(); s.addAssign(e.mul(A[q])); ds.addAssign(e.mul(dA[q])); } p.addAssign(s.mul(B[y])); du.addAssign(ds.mul(B[y])); dk.addAssign(s.mul(dB[y])); }
       return { p, du, dk };
     },
-    string(base, x, prev) { const b = x.clamp(0, 1).mul(ROPE - 1).toVar(), j = min(floor(b), ROPE - 2).toVar(), g = b.sub(j).toVar(), B = wt(g), dB = slope(g), p = vec3(0).toVar(), d = vec3(0).toVar(); for (let y = 0; y < 4; y++) { const e = buf.element(int(j).add(y - 1).clamp(0, ROPE - 1).add(int(base)).add(prev ? N : 0)).xyz.toVar(); p.addAssign(e.mul(B[y])); d.addAssign(e.mul(dB[y])); } return { p, d }; },
+    string(base, x, prev, n = ROPE) { const b = x.clamp(0, 1).mul(n - 1).toVar(), j = min(floor(b), n - 2).toVar(), g = b.sub(j).toVar(), B = wt(g), dB = slope(g), p = vec3(0).toVar(), d = vec3(0).toVar(); for (let y = 0; y < 4; y++) { const e = buf.element(int(j).add(y - 1).clamp(0, n - 1).add(int(base)).add(prev ? N : 0)).xyz.toVar(); p.addAssign(e.mul(B[y])); d.addAssign(e.mul(dB[y])); } return { p, d }; },
   };
 }
 const wt = (t) => { const a = t.mul(t).toVar(), b = a.mul(t).toVar(); return [b.mul(-0.5).add(a).sub(t.mul(0.5)), b.mul(1.5).sub(a.mul(2.5)).add(1), b.mul(-1.5).add(a.mul(2)).add(t.mul(0.5)), b.mul(0.5).sub(a.mul(0.5))].map((o) => o.toVar()); };

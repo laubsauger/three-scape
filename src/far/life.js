@@ -8,6 +8,9 @@ import { U } from '../core/env.js';
 import { gladeOf } from './where.js';
 import * as B from './bodies.js';
 import { createCloth, ROPE } from './cloth.js';
+import { smooth } from './grown.js';
+import { buildCast } from './cast.js';
+import { brushed } from './glow.js';
 
 const TAU = Math.PI * 2, cl = (v, a = 0, b = 1) => Math.min(b, Math.max(a, v)), ss = (a, b, v) => { const t = cl((v - a) / (b - a)); return t * t * (3 - 2 * t); }, mix = (a, b, t) => a + (b - a) * t, ease = (r, dt) => 1 - Math.exp(-r * dt), hyp = Math.hypot;
 const dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2], cross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]], len = (a) => hyp(a[0], a[1], a[2]), unit = (a) => { const l = len(a) || 1; return [a[0] / l, a[1] / l, a[2] / l]; }, gap = (a, b) => hyp(a[0] - b[0], a[1] - b[1], a[2] - b[2]);
@@ -24,7 +27,8 @@ export function buildLife(world) {
 
   // How much room there is at a place, up to the horn, the ground and the panes. Worked out once on a coarse grid.
   const C = 0.25, NX = 97, NY = 45, NZ = 37, room = new Float32Array(NX * NY * NZ);
-  { const caps = []; for (const w of layout.wood) for (let i = 0; i < w.pts.length - 1; i++) { const a = w.pts[i].map((v) => v / 10), b = w.pts[i + 1].map((v) => v / 10); caps.push([a[0], a[1], a[2], b[0] - a[0], b[1] - a[1], b[2] - a[2], (b[0] - a[0]) ** 2 + (b[1] - a[1]) ** 2 + (b[2] - a[2]) ** 2, Math.max(a[3], b[3])]); } room.fill(3);
+  { const caps = []; for (const w of layout.wood) { const line = smooth(w.pts, 0.16, w.ring).pts.map((p) => [p[0], p[1], p[2], p[3] * 1.22 + 0.03]); /* the strand as it is drawn, knobs and all, not the straight pieces between its corners */ for (let i = 0; i < line.length - 1; i++) { const a = line[i], b = line[i + 1]; caps.push([a[0], a[1], a[2], b[0] - a[0], b[1] - a[1], b[2] - a[2], (b[0] - a[0]) ** 2 + (b[1] - a[1]) ** 2 + (b[2] - a[2]) ** 2, Math.max(a[3], b[3])]); } }
+    for (const [x, z, s] of world.pads ?? []) caps.push([x, bed(x, z) - 0.16 * s, z, 0, 0, 0, 1, 0.44 * s]); for (const [x, z, s] of layout.breathers) caps.push([x / 10, bed(x / 10, z / 10) + s * 0.015, z / 10, 0, 0, 0, 1, s * 0.115]); room.fill(3);
     for (const [x, y, z, dx, dy, dz, l2, r] of caps) { const R = r + 1.6, lo = [Math.min(x, x + dx) - R, Math.min(y, y + dy) - R, Math.min(z, z + dz) - R], hi = [Math.max(x, x + dx) + R, Math.max(y, y + dy) + R, Math.max(z, z + dz) + R], a = [Math.max(0, Math.floor((lo[0] + 12) / C)), Math.max(0, Math.floor(lo[1] / C)), Math.max(0, Math.floor((lo[2] + 4.5) / C))], b = [Math.min(NX - 1, Math.ceil((hi[0] + 12) / C)), Math.min(NY - 1, Math.ceil(hi[1] / C)), Math.min(NZ - 1, Math.ceil((hi[2] + 4.5) / C))];
       for (let k = a[2]; k <= b[2]; k++) for (let j = a[1]; j <= b[1]; j++) for (let i = a[0]; i <= b[0]; i++) { const px = i * C - 12 - x, py = j * C - y, pz = k * C - 4.5 - z, t = cl((px * dx + py * dy + pz * dz) / l2), e = hyp(px - dx * t, py - dy * t, pz - dz * t) - r, n = (k * NY + j) * NX + i; if (e < room[n]) room[n] = e; } } }
   const horn = (x, y, z) => { const fx = cl((x + 12) / C, 0, NX - 1.001), fy = cl(y / C, 0, NY - 1.001), fz = cl((z + 4.5) / C, 0, NZ - 1.001), i = fx | 0, j = fy | 0, k = fz | 0, u = fx - i, v = fy - j, w = fz - k, n = (k * NY + j) * NX + i, m = n + NX * NY; return mix(mix(mix(room[n], room[n + 1], u), mix(room[n + NX], room[n + NX + 1], u), v), mix(mix(room[m], room[m + 1], u), mix(room[m + NX], room[m + NX + 1], u), v), w); };
@@ -39,10 +43,10 @@ export function buildLife(world) {
   if (world.sand) for (const [x, z, s] of layout.breathers) for (let i = 0; i < 9; i++) { const w = (i / 9) * TAU + x; world.sand.fill(x / 10 + Math.cos(w) * s / 10 * 1.15, z / 10 + Math.sin(w) * s / 10 * 0.95, 0.12, 0.03 + 0.03 * rand()); } // sand has banked up against them
   const say = (a) => { if (a && a.say < 0) a.say = 0; };
 
-  const cloth = createCloth({ rings: 36, gates: 1, ropes: 4 });
+  const cloth = createCloth({ rings: 15, gates: 1, ropes: 2, feelers: 15, chains: 3 });
 
   // ---------------------------------------------------------------- threaders
-  const TRAINS = 6, PER = 6, thBase = rig.alloc(TRAINS * PER), trains = [], STEP = 0.05;
+  const TRAINS = 3, PER = 5, thBase = rig.alloc(TRAINS * PER), trains = [], STEP = 0.05;
   class Train {
     constructor(n) {
       this.n = n; this.dir = unit([rnd(-1, 1), rnd(-0.15, 0.15), rnd(-0.4, 0.4)]); this.turn = [0, 0, 0]; this.speed = 0.45; this.gap = 0.42; this.mode = 'wander'; this.until = 0; this.tempo = rnd(0.88, 1.12); this.pass = null; this.rest = rnd(1, 5); this.spread = 0;
@@ -79,7 +83,7 @@ export function buildLife(world) {
       if (this.food && this.mode !== 'dart' && this.mode !== 'gate') { goal = [this.food.x, this.food.y, this.food.z]; want = this.food.drift ? 0.36 : 0.85; sharp = this.food.drift ? 1.5 : 2.2; room = 0.35; if (this.food.drift) g = 0.6; }
       if (this.mode === 'gate') { const s = this.leg; goal = s.pts[s.i](); room = 0.3; avoid = s.i === 0 ? 1 : 0; sharp = 1.7; want = s.i === 0 ? 0.55 : 0.36; g = 0.42; if (s.i === 0 && gap(this.p, goal) > 2.5) want = 0.7; const near = gap(this.p, goal); if (near < (s.i === 0 ? 0.45 : 0.3) || (s.i && dot(this.dir, unit([goal[0] - this.p[0], goal[1] - this.p[1], goal[2] - this.p[2]])) < -0.2)) { if (++s.i >= s.pts.length) { this.set('wander', 15); this.aim(); gate.busy = null; for (const r of this.rings) r.gloss = 1; } } else if (this.since > 45 && s.i === 0) { this.set('wander', 10); this.aim(); gate.busy = null; } }
       if (this.mode === 'chase') { const b = this.gas; if (!b.live || b.y > WATER_Y - 0.4 || this.p[1] > WATER_Y - 0.5) { this.set('wander', 14); this.aim(); } else { const under = this.p[1] < b.y - 0.1 && hyp(this.p[0] - b.x, this.p[2] - b.z) < 0.5; goal = under || this.up ? [b.x, b.y + 0.7, b.z] : [b.x, b.y - 0.5, b.z]; this.up ||= under; want = 1.05; sharp = 2.6; room = 0.25; g = 0.3; if (this.p[1] > b.y + 0.4) { this.set('wander', 14); this.aim(); } } }
-      if (this.mode === 'wheel') { const w = this.wh, r = [this.p[0] - w.c[0], this.p[1] - w.c[1], this.p[2] - w.c[2]], u = dot(r, w.a), v = dot(r, w.b), off = len(r), a = Math.atan2(v, u), lead = off > w.r * 2.2 ? 0 : 0.7, at = a + lead; goal = [0, 1, 2].map((i) => w.c[i] + (w.a[i] * Math.cos(at) + w.b[i] * Math.sin(at)) * w.r); sharp = 3.2; room = w.big ? 0.2 : 0.3; g = (TAU * w.r) / (w.big ? 12 : 6); const on = off < w.r * 1.35; want = on ? (TAU * w.r) / 50 : 0.4; w.on = mix(w.on ?? 0, on ? 1 : 0, ease(0.6, dt)); if (w.big && on) { const slip = ((t * (TAU / 50) + w.shift - a) % TAU + TAU + Math.PI) % TAU - Math.PI; want *= cl(1 + slip * 1.4, 0.25, 2.6); } if (this.rings[0].o === 0) avoid = w.on > 0.5 ? 0 : 1; }
+      if (this.mode === 'wheel') { const w = this.wh, r = [this.p[0] - w.c[0], this.p[1] - w.c[1], this.p[2] - w.c[2]], u = dot(r, w.a), v = dot(r, w.b), off = len(r), a = Math.atan2(v, u), lead = off > w.r * 2.2 ? 0 : 0.7, at = a + lead; goal = [0, 1, 2].map((i) => w.c[i] + (w.a[i] * Math.cos(at) + w.b[i] * Math.sin(at)) * w.r); sharp = 3.2; room = w.big ? 0.2 : 0.3; g = (TAU * w.r) / (w.big ? 10 : 5); const on = off < w.r * 1.35; want = on ? (TAU * w.r) / 50 : 0.4; w.on = mix(w.on ?? 0, on ? 1 : 0, ease(0.6, dt)); if (w.big && on) { const slip = ((t * (TAU / 50) + w.shift - a) % TAU + TAU + Math.PI) % TAU - Math.PI; want *= cl(1 + slip * 1.4, 0.25, 2.6); } if (this.rings[0].o === 0) avoid = w.on > 0.5 ? 0 : 1; }
       this.speed += (want - this.speed) * ease(this.mode === 'dart' ? 9 : 0.9, dt); this.gap += (g - this.gap) * ease(this.mode === 'dart' ? 2.6 : 0.5, dt);
       // Where to: towards the goal, never in a straight line, round whatever stands in the way.
       let w = unit([goal[0] - this.p[0], goal[1] - this.p[1], goal[2] - this.p[2]]); const free = this.mode === 'gate' && avoid === 0 ? 0 : this.mode === 'wheel' ? 0 : 0.32, k = this.n * 13; w = [w[0] + free * (noise3(t * 0.21, k, 1) - 0.5) * 2, w[1] * 0.85 + free * (noise3(t * 0.17, k, 5) - 0.5) * 1.1, w[2] + free * (noise3(t * 0.23, k, 9) - 0.5) * 2];
@@ -90,7 +94,7 @@ export function buildLife(world) {
       for (let i = 0; i < 3; i++) this.turn[i] += (ax[i] * rate - this.turn[i]) * ease(4, dt);
       const dv = cross(this.turn, this.dir); this.dir = unit([0, 1, 2].map((i) => this.dir[i] + dv[i] * dt)); if (this.mode !== 'gate' && this.mode !== 'chase') { this.dir[1] = cl(this.dir[1], -0.75, 0.75); this.dir = unit(this.dir); }
       const go = this.speed * dt; for (let i = 0; i < 3; i++) this.p[i] += this.dir[i] * go;
-      if (avoid) { const m = wetRoom(...this.p); const least = this.mode === 'chase' || this.mode === 'wheel' ? 0.25 : 0.06 + this.size * 1.4; if (m < least) { const n = slope(wetRoom, ...this.p), f = (least - m) * ease(6, dt); for (let i = 0; i < 3; i++) this.p[i] += n[i] * f; } }
+      if (avoid) { const m = wetRoom(...this.p); const least = this.mode === 'chase' || this.mode === 'wheel' ? 0.25 : 0.12 + this.size * 1.5; if (m < least) { const n = slope(wetRoom, ...this.p), f = (least - m) * ease(6, dt); for (let i = 0; i < 3; i++) this.p[i] += n[i] * f; } }
       this.p[0] = cl(this.p[0], -11.6, 11.6); this.p[2] = cl(this.p[2], -4.15, 4.15); this.p[1] = cl(this.p[1], bed(this.p[0], this.p[2]) + 0.24, WATER_Y - 0.28);
       { const l = this.path[this.path.length - 1]; let e = gap(l, this.p); while (e > STEP) { const q = this.path[this.path.length - 1], v = unit([this.p[0] - q[0], this.p[1] - q[1], this.p[2] - q[2]]); this.path.push([q[0] + v[0] * STEP, q[1] + v[1] * STEP, q[2] + v[2] * STEP]); if (this.path.length > 130) this.path.shift(); e -= STEP; } this.over = e; }
       // The last one draws itself together, slips through all the others, who widen for it, and opens at the front.
@@ -103,7 +107,7 @@ export function buildLife(world) {
         const w0 = r.w; r.w += (W - r.w) * ease(passing ? 5 : 4, dt); if (this.pass && !passing && Math.abs(r.o - this.pass.r.o) < 0.12) r.wob = Math.max(r.wob, 0.055); r.wob += (0.012 - r.wob) * ease(0.55, dt); r.wobP += dt * (4.6 + r.seed); r.roll += dt * (1.1 + this.speed * 2.6 + Math.abs(r.w - w0) * 30);
         r.off = mix(r.off ?? 0, this.pass || this.mode === 'wheel' ? 0 : (noise3(t * 0.045, r.nx, 12) - 0.5) * 1.15 * this.gap, ease(0.8, dt)); const s = Math.max(0, r.o * this.gap + 0.02 + r.off), q = this.at(s), a = this.at(Math.max(0, s - 0.09)), b = this.at(s + 0.09), T = unit([a[0] - b[0], a[1] - b[1], a[2] - b[2]]), loose = (this.mode === 'feed' ? 0.17 : this.mode === 'gate' || this.mode === 'wheel' ? 0.01 : 0.13) * (this.pass ? 0.35 : 1); r.loose = mix(r.loose ?? 0, loose, ease(1.2, dt));
         const side = unit(cross([0, 1, 0], T)), up = cross(T, side), n1 = (noise3(t * 0.31, r.nx, 2) - 0.5) * 2 * r.loose, n2 = (noise3(t * 0.27, r.nx, 7) - 0.5) * 2 * r.loose, bob = 0.012 * Math.sin(r.roll * 1.9); const to = [q[0] + side[0] * n1 + up[0] * n2 + T[0] * bob, q[1] + side[1] * n1 + up[1] * n2 + T[1] * bob, q[2] + side[2] * n1 + up[2] * n2 + T[2] * bob];
-        if (this.mode !== 'gate') for (let k = 0; k < 2; k++) { const need = r.size * r.w * 1.2 + 0.03, h = horn(...to); if (h < need) { const n = slope(horn, ...to); for (let i = 0; i < 3; i++) to[i] += n[i] * (need - h); } } // no ring brushes the horn, even where the line cuts a corner
+        if (this.mode !== 'gate') for (let k = 0; k < 2; k++) { const need = r.size * r.w * 1.32 + 0.07, h = horn(...to); if (h < need) { const n = slope(horn, ...to); for (let i = 0; i < 3; i++) to[i] += n[i] * (need - h); } } // no ring brushes the horn, even where the line cuts a corner
         const f = ease(this.mode === 'dart' ? 14 : 7, dt), ox = r.x, oy = r.y, oz = r.z; r.x += (to[0] - r.x) * f; r.y += (to[1] - r.y) * f; r.z += (to[2] - r.z) * f; r.vx = (r.x - ox) / dt; r.vy = (r.y - oy) / dt; r.vz = (r.z - oz) / dt;
         const z = zOf(r.q), k = ease(5.5, dt), tilt = 0.24 * r.loose / 0.075, z1 = unit([mix(z[0], T[0] + side[0] * n2 * 2 * tilt, k), mix(z[1], T[1] + n1 * 2 * tilt, k), mix(z[2], T[2] + side[2] * n2 * 2 * tilt, k)]); r.q = qnorm(qmul(between(z, z1), r.q)); { const q = r.q, X = [1 - 2 * (q[1] * q[1] + q[2] * q[2]), 2 * (q[0] * q[1] + q[2] * q[3]), 2 * (q[0] * q[2] - q[1] * q[3])], Y = cross(z1, X), lean = (r.seed - 0.5) * 1.6 + 0.35 * Math.sin(t * 0.3 + r.seed * 40), a = Math.atan2(-Y[1], X[1]) * -1 - lean, k2 = Math.atan2(Math.sin(a), Math.cos(a)) * ease(0.5, dt) * (1 - Math.min(1, Math.abs(z1[1]) * 1.1)), h = k2 / 2; r.q = qnorm(qmul([z1[0] * Math.sin(h), z1[1] * Math.sin(h), z1[2] * Math.sin(h), Math.cos(h)], r.q)); } // the thick side with the dark organ rides on top, more or less
         r.gloss += (0.15 - r.gloss) * dt * 0.004; r.speed = this.speed;
@@ -161,7 +165,7 @@ export function buildLife(world) {
   const blow = (b) => { const g = gas.find((q) => !q.live); if (!g) return; Object.assign(g, { live: true, x: b.x, y: b.y + b.size * 0.9, z: b.z, R: 0.13, age: 0, a: 0, end: 0, asked: false, seed: rand() }); };
 
   // ---------------------------------------------------------------- moorings
-  const MOOR = [[-8.9, 8.3, 2.6, 0.3], [7.6, 9.0, -2.0, 0.56], [5.4, 7.6, 2.4, 0.25], [-10.8, 9.1, -2.8, 0.2]], moBase = rig.alloc(MOOR.length), moorings = MOOR.map(([x, y, z, s], i) => add('mooring', 'Mooring', `Mooring ${i + 1}`, s, moBase, i, { x, y, z, y0: y, len: s * 3, fill: 0.95, yaw: rand() * 3, vx: 0, vy: 0, vz: 0, end: [x, WATER_Y - 0.35, z], mid: [x, (y + WATER_Y) / 2, z], gulp: 2, nx: rand() * 60, tilt: 0, thirst: null }));
+  const MOOR = [[-8.9, 8.3, 2.6, 0.3], [7.6, 9.0, -2.0, 0.56]], moBase = rig.alloc(MOOR.length), moorings = MOOR.map(([x, y, z, s], i) => add('mooring', 'Mooring', `Mooring ${i + 1}`, s, moBase, i, { x, y, z, y0: y, len: s * 3, fill: 0.95, yaw: rand() * 3, vx: 0, vy: 0, vz: 0, end: [x, WATER_Y - 0.35, z], mid: [x, (y + WATER_Y) / 2, z], gulp: 2, nx: rand() * 60, tilt: 0, thirst: null }));
   const drink = (g) => { const m = moorings.filter((q) => !q.thirst && hyp(q.x - g.x, q.z - g.z) < 5).sort((a, b) => hyp(a.x - g.x, a.z - g.z) - hyp(b.x - g.x, b.z - g.z))[0]; if (m) m.thirst = { x: g.x, z: g.z, to: M.t + 16 }; };
   function moveMoorings(dt) {
     for (const m of moorings) {
@@ -182,9 +186,9 @@ export function buildLife(world) {
   }
 
   // ---------------------------------------------------------------- pennies
-  const PEN = 9, peBase = rig.alloc(PEN), pennies = [...Array(PEN)].map((_, i) => { const p = freeSand(0.35); return add('penny', 'Penny', `Penny ${i + 1}`, rnd(0.14, 0.22), peBase, i, { x: p[0], z: p[1], th: 0, al: rand() * 6, ps: 0, head: rand() * TAU, hv: 0, v: 0, lean: 0, mode: 'graze', pt: rnd(0, 30), for: rnd(20, 50), grounded: true, h: 0 }); });
+  const PEN = 5, peBase = rig.alloc(PEN), pennies = [...Array(PEN)].map((_, i) => { const p = freeSand(0.35); return add('penny', 'Penny', `Penny ${i + 1}`, rnd(0.14, 0.22), peBase, i, { x: p[0], z: p[1], th: 0, al: rand() * 6, ps: 0, head: rand() * TAU, hv: 0, v: 0, lean: 0, mode: 'graze', pt: rnd(0, 30), for: rnd(20, 50), grounded: true, h: 0 }); });
   function freeSand(m) { for (let i = 0; i < 400; i++) { const x = rnd(-11, 11), z = rnd(-4, 4); if (glade(x, z) < -0.3 && horn(x, bed(x, z) + 0.2, z) > m && nest.every((n) => hyp(n[0] - x, n[1] - z) > 0.8)) return [x, z]; } return [5, 3.4]; }
-  const sandRoom = (x, z) => Math.min(-glade(x, z) + 0.15, horn(x, bed(x, z) + 0.15, z) - 0.14, 11.6 - Math.abs(x), 4.2 - Math.abs(z), ...nest.map((n) => hyp(n[0] - x, n[1] - z) - n[2] * 1.5));
+  const sandRoom = (x, z) => Math.min(-glade(x, z) + 0.15, horn(x, bed(x, z) + 0.15, z) - 0.2, horn(x, bed(x, z) + 0.38, z) - 0.2, 11.6 - Math.abs(x), 4.2 - Math.abs(z), ...nest.map((n) => hyp(n[0] - x, n[1] - z) - n[2] * 1.5));
   const wake = (p, away) => { if (p.mode !== 'graze' && p.mode !== 'settle') { if (away !== undefined) p.fear = 2; return; } p.mode = 'rise'; p.pt = 0; p.th0 = p.th; p.quick = away !== undefined ? 2.2 : 1; if (away !== undefined && Math.cos(away - p.al - Math.PI / 2) < 0) { p.al += Math.PI; p.ps += Math.PI; } if (away !== undefined) { p.want = away; p.fear = 5; } else p.want = null; };
   function movePennies(dt) {
     for (const p of pennies) {
@@ -207,7 +211,7 @@ export function buildLife(world) {
   }
 
   // ---------------------------------------------------------------- stilts
-  const STI = [[1.4, 1.9, 0.98], [6.9, 0.4, 0.74], [-9.6, 2.7, 0.6]], stBase = rig.alloc(STI.length), stilts = STI.map(([x, z, s], i) => { const a = add('stilt', 'Stilt', `Stilt ${i + 1}`, s, stBase, i, { x, z, len: s * 2, yaw: rand() * TAU, open: 0, dir: rand() * TAU, v: 0, high: 1.9 * s, vx: 0, vz: 0, sx: 0, sz: 0, mode: 'walk', pt: 0, for: rnd(8, 20), drop: [0, 0, 0, 0, 0], last: -1 }); a.feet = [...Array(5)].map((_, k) => { const h = home(a, k, 0, 0); return { x: h[0], z: h[1], y: bed(h[0], h[1]), t: -1 }; }); a.cx = x; a.cz = z; a.y = bed(x, z) + a.high; return a; });
+  const STI = [[1.4, 1.9, 0.98], [6.9, 0.4, 0.74], [-9.6, 2.7, 0.6]], stBase = rig.alloc(STI.length), stilts = STI.map(([x, z, s], i) => { const a = add('stilt', 'Stilt', `Stilt ${i + 1}`, s, stBase, i, { x, z, len: s * 2, yaw: rand() * TAU, open: 0, dir: rand() * TAU, v: 0, high: 1.9 * s, vx: 0, vz: 0, sx: 0, sz: 0, mode: 'walk', pt: 0, for: rnd(8, 20), drop: [0, 0, 0, 0, 0], last: -1 }); a.feet = [...Array(5)].map((_, k) => { const h = home(a, k, 0, 0); return { x: h[0], z: h[1], y: bed(h[0], h[1]), t: -1 }; }); a.cx = x; a.cz = z; a.y = bed(x, z) + a.high; a.arms = [...Array(5)].map((_, k) => ({ t: rand() * 8, how: 0, goal: null, k: 0 })); return a; });
   function home(a, k, lx, lz) { const w = a.yaw + (k / 5) * TAU, r = a.size * (1.02 + 0.09 * Math.sin(k * 2.4 + a.seed * 9)); return [a.x + lx + Math.cos(w) * r, a.z + lz + Math.sin(w) * r]; }
   const walkRoom = (a, x, z) => Math.min(horn(x, bed(x, z) + a.size * 0.5, z), horn(x, bed(x, z) + a.size * 1.5, z) + a.size * 0.25, 11.75 - Math.abs(x), 4.25 - Math.abs(z), ...nest.map((n) => hyp(n[0] - x, n[1] - z) - n[2] * 0.6 + a.size * 0.4), ...stilts.filter((o) => o !== a).map((o) => hyp(o.x - x, o.z - z) - o.size * 1.25)) - a.size * 1.12;
   function moveStilts(dt) {
@@ -229,6 +233,15 @@ export function buildLife(world) {
       // The shoulders sway after the feet, over the middle of what stands.
       const mx = a.feet.reduce((s, f) => s + f.x, 0) / 5, mz = a.feet.reduce((s, f) => s + f.z, 0) / 5, gy = a.feet.reduce((s, f) => s + bed(f.x, f.z), 0) / 5; let tx = mix(a.x, mx, 0.55), tz = mix(a.z, mz, 0.55); if (up >= 0) { const f = a.feet[up], u = Math.sin(Math.PI * cl(f.t)); tx -= (f.x - mx) * 0.1 * u; tz -= (f.z - mz) * 0.1 * u; } a.sx += ((tx - a.cx) * 9 - a.sx * 4.2) * dt; a.sz += ((tz - a.cz) * 9 - a.sz * 4.2) * dt; a.cx += a.sx * dt; a.cz += a.sz * dt; a.high += (high - a.high) * ease(1.3, dt); const y = gy + a.high - (up >= 0 ? 0.035 * a.size * Math.sin(Math.PI * cl(a.feet[up].t)) : 0) + 0.012 * Math.sin(M.t * 1.1 + a.seed * 9); a.y = a.y === undefined ? y : a.y + (y - a.y) * ease(4, dt);
     }
+  }
+  /** Five feelers hang from under the shell. They pat about, find something, hold it, and carry it up to the mouth. */
+  function moveArms(dt) {
+    for (const a of stilts) a.arms.forEach((m, k) => {
+      const w = a.yaw + ((k + 0.5) / 5) * TAU + 0.3 * Math.sin(k * 3), S = a.size, c = Math.cos(w), s = Math.sin(w), root = [a.cx + c * S * 0.2, a.y - S * 0.13, a.cz + s * S * 0.2], gy = bed(a.cx, a.cz); m.t -= dt; const busy = a.open > 0.1 || a.mode === 'flat';
+      if (m.t < 0) { if (busy) { m.k = 0; m.t = 3; } else if (m.k === 0) { const r = S * rnd(0.35, 0.85), q = w + rnd(-0.5, 0.5); m.k = 1; m.t = rnd(2.5, 4.5); m.goal = [a.cx + Math.cos(q) * r, 0, a.cz + Math.sin(q) * r]; m.goal[1] = bed(m.goal[0], m.goal[2]) + rnd(0.12, 0.5) * S; } else if (m.k === 1) { m.k = 2; m.t = rnd(2.2, 3.2); } else { m.k = 0; m.t = a.mode === 'graze' || a.mode === 'rest' ? rnd(0.5, 3) : rnd(4, 14); } }
+      if (m.k === 2) m.goal = [a.cx, a.y - S * 0.2, a.cz]; m.how += ((m.k && !busy ? 1 : 0) - m.how) * ease(m.k === 2 ? 1.6 : 2.4, dt); const g = m.goal && [m.goal[0] + 0.03 * Math.sin(M.t * 3.1 + k), m.goal[1] + 0.02 * Math.sin(M.t * 4.3 + k * 2), m.goal[2]], e = 1 - a.open;
+      cloth.feeler((a.slot - stBase) * 5 + k, dt, root, unit([c * 0.8, -0.55 * e - 0.02, s * 0.8]), S * (1.05 + 0.25 * Math.sin(k * 2.3 + a.seed * 9)) * (1 - 0.35 * a.open), g, m.how, M.t + a.seed * 50); const n = cloth.feelAt + ((a.slot - stBase) * 5 + k) * 9 + 1; for (let i = 0; i < 8; i++) { const o = (n + i) * 4, f = bed(cloth.data[o], cloth.data[o + 2]) + 0.03; if (cloth.data[o + 1] < f) cloth.data[o + 1] = f; } void gy;
+    });
   }
   // Everything loose follows last: the fringes of the rings, and the gate's veil, which gives way to whoever is inside it.
   const keep = (p) => { const f = bed(p[0], p[2]) + 1.55; if (p[1] < f) p[1] += (f - p[1]) * 0.12; const h = horn(p[0], p[1], p[2]); if (h < 0.12) { const n = slope(horn, p[0], p[1], p[2]); for (let i = 0; i < 3; i++) p[i] += n[i] * (0.12 - h); } p[2] = cl(p[2], -4.3, 4.3); if (p[1] > WATER_Y - 0.08) p[1] = WATER_Y - 0.08; };
@@ -254,15 +267,17 @@ export function buildLife(world) {
   const loose = (x, y, z, n, wide, way) => { for (const g of grains) { if (n <= 0) return; if (g.live) continue; n--; Object.assign(g, { live: true, by: null, ph: undefined, in: 0, drift: true, way, x: cl(x + rnd(-wide, wide), -11.4, 11.4), y: y + rnd(-wide, wide), z: cl(z + rnd(-wide, wide) * 0.7, -4.1, 4.1), vx: 0, vy: 0.05, vz: 0, s: 0.004, full: rnd(0.013, 0.026), age: 0, life: rnd(45, 80), seed: rand() }); foods.push(g); } };
   const ripe = [[-10.0, -2.4, 2.2], [-4.9, -2.7, 2.0], [6.0, -2.7, 2.2], [10.4, 1.5, 1.7], [-9.0, 1.2, 1.5], [2.9, -3.3, 1.8]]; let bloom = 118;
   function moveBlooms() { if (M.t < bloom || M.day < 0.15) return; bloom = M.t + rnd(34, 62); const [x, z, h] = pick(ripe), y = bed(x, z) + h, l = hyp(x, z) || 1; loose(x, y, z, 11, 0.42, [-x / l, -z / l * 0.6]); M.log('A harp lets its spores go'); M.highlight(() => [x * 0.93, y + 0.3, z * 0.8], 1.6, 'A harp lets its spores go', 0.7, 16); }
-  let talk = 12, slow = 0, lastDay = 1;
-  const bodies = []; // whoever swims goes round these
-  function gather() { bodies.length = 0; for (const a of stilts) for (const f of a.feet) bodies.push([f.x, f.y, f.z, mix(f.x, a.cx, 0.6), a.y, mix(f.z, a.cz, 0.6), 0.1, a]); let q = [gate.x, gate.y, gate.z]; for (const p of gate.tail) { bodies.push([...q, ...p, 0.95, gate]); q = p; } for (const t of trains) for (let i = 0; i < t.rings.length; i += 2) { const r = t.rings[i]; bodies.push([r.x, r.y, r.z, r.x + 0.001, r.y, r.z, r.size, t]); } }
+  let talk = 12, slow = 0, lastDay = 1; const talkers = agents.slice();
+  const bodies = [], cast = {}; // bodies: whoever swims goes round these
+  function gather() { bodies.length = 0; for (const a of stilts) for (const f of a.feet) bodies.push([f.x, f.y, f.z, mix(f.x, a.cx, 0.6), a.y, mix(f.z, a.cz, 0.6), 0.1, a]); let q = [gate.x, gate.y, gate.z]; for (const p of gate.tail) { bodies.push([...q, ...p, 0.95, gate]); q = p; } for (const t of trains) for (let i = 0; i < t.rings.length; i += 2) { const r = t.rings[i]; bodies.push([r.x, r.y, r.z, r.x + 0.001, r.y, r.z, r.size, t]); } cast.gather?.(); }
+  /** Swimmers and walkers leave light behind them in the grass. */
+  function glint(dt) { for (const t of trains) for (const r of t.rings) if (r.y < bed(r.x, r.z) + 1.3) brushed.add(r.x, r.y, r.z, r.size + 0.15, dt * 0.8); for (const a of stilts) for (const f of a.feet) if (f.t > 0.85 || f.t >= 0 && f.t < 0.2) brushed.add(f.x, f.y + 0.3, f.z, 0.45, dt * 3.5); for (const p of pennies) if (p.mode === 'roll') brushed.add(p.x, p.y, p.z, 0.3, dt * 1.5); if (!sim.mute) brushed.step(dt); }
   function step(dt) {
     M.t += dt; gather(); M.day = sim.day ?? world.lights.daylight; M.hour = sim.hour ?? world.lights.hour;
     if ((slow += dt) > 0.4) { slow = 0; for (const t of trains) t.think(); }
-    for (const t of trains) t.step(dt); moveGate(dt); moveBreathers(dt); moveMoorings(dt); movePennies(dt); moveStilts(dt); moveBlooms(); moveGrains(dt); hang(dt);
+    for (const t of trains) t.step(dt); moveGate(dt); moveBreathers(dt); moveMoorings(dt); movePennies(dt); moveStilts(dt); cast.step(dt); moveBlooms(); moveGrains(dt); moveArms(dt); hang(dt); glint(dt);
     // They speak when the light goes: a green line runs round one of them, and a little later round a neighbour.
-    if (M.day < 0.45 && (talk -= dt) < 0) { talk = rnd(9, 24); const a = pick(agents), b = agents.filter((o) => o !== a && gap([o.x, o.y, o.z], [a.x, a.y, a.z]) < 3).sort((p, q) => gap([p.x, p.y, p.z], [a.x, a.y, a.z]) - gap([q.x, q.y, q.z], [a.x, a.y, a.z])); say(a); if (b.length) { const w = b[Math.min(b.length - 1, (rand() * 4) | 0)]; w.answer = 1.2 + rand() * 2.2; } }
+    if (M.day < 0.45 && (talk -= dt) < 0) { talk = rnd(9, 24); const a = pick(talkers), b = talkers.filter((o) => o !== a && gap([o.x, o.y, o.z], [a.x, a.y, a.z]) < 3).sort((p, q) => gap([p.x, p.y, p.z], [a.x, a.y, a.z]) - gap([q.x, q.y, q.z], [a.x, a.y, a.z])); say(a); if (b.length) { const w = b[Math.min(b.length - 1, (rand() * 4) | 0)]; w.answer = 1.2 + rand() * 2.2; } }
     for (const a of agents) { if (a.answer > 0 && (a.answer -= dt) <= 0) say(a); if (a.say >= 0) { a.say += dt / 3; if (a.say > 1) a.say = -1; } if (!Number.isFinite(a.x + a.y + a.z + a.q[0])) { console.error('life: lost', a.name, a.state); a.x = a.good?.[0] ?? 0; a.y = a.good?.[1] ?? 3; a.z = a.good?.[2] ?? 0; a.q = [0, 0, 0, 1]; } else a.good = [a.x, a.y, a.z]; }
     lastDay = M.day;
   }
@@ -276,15 +291,16 @@ export function buildLife(world) {
     for (const p of pennies) { main(p); w(p.slot, 2, p.say, 0, 0, p.seed); }
     for (const a of stilts) { w(a.slot, 0, a.cx, a.y, a.cz, a.size); w(a.slot, 1, a.open, a.yaw, a.say, a.seed); a.feet.forEach((f, i) => w(a.slot, 2 + i, f.x, f.y, f.z, a.drop[i])); }
     for (const g of grains) { w(g.slot, 0, g.x, g.y, g.z, g.live ? g.s : 0); w(g.slot, 1, g.drift ? 1 : 0, g.seed || 0, 0, 0); }
-    cloth.end();
+    cast.write(w, main); cloth.end();
   }
   for (let i = 0; i < TRAINS; i++) trains.push(new Train(i));
+  for (const a of stilts) a.talks = true;
 
   // ---------------------------------------------------------------- draw
-  const air = { roughness: 0 }; void air;
+  Object.assign(cast, buildCast({ world, rig, cloth, M, sim, add, horn, wetRoom, sandRoom, slope, bed, glade, rand, rnd, basis, foods, bodies, freeSand, trail: brushed.add, others: { stilts, pennies, trains, gate } }));
   rig.draw({ name: 'threaders', geometry: B.threaderGeo(), base: thBase, count: TRAINS * PER, pose: B.threaderPose(cloth), surface: B.threaderSurface(rig, thBase), order: 2, organs: true, slow: true });
   for (const side of [0, 1, 2]) rig.draw({ name: ['gate', 'gate far wall', 'gate near wall'][side], geometry: B.gateGeo(side > 0), base: gate.slot, count: 1, pose: B.gatePose(cloth), surface: B.gateSurface(rig, gate.slot, side), order: 3 + side * 0.1, slow: true, shadow: !side });
-  rig.draw({ name: 'stilts', geometry: B.stiltGeo(), base: stBase, count: STI.length, pose: B.stiltPose, surface: B.stiltSurface(rig, stBase) });
+  rig.draw({ name: 'stilts', geometry: B.stiltGeo(), base: stBase, count: STI.length, pose: B.stiltPose(cloth), surface: B.stiltSurface(rig, stBase) });
   rig.draw({ name: 'pennies', geometry: B.pennyGeo(), base: peBase, count: PEN, pose: B.pennyPose, surface: B.pennySurface(rig, peBase) });
   rig.draw({ name: 'moorings', geometry: B.mooringGeo(), base: moBase, count: MOOR.length, where: 'both', pose: B.mooringPose(cloth), surface: B.mooringSurface(rig, moBase), order: 3, shadow: false, slow: true });
   rig.draw({ name: 'breathers', geometry: B.breatherGeo(), base: brBase, count: nest.length, pose: B.breatherPose, surface: B.breatherSurface(rig, brBase) });
@@ -295,21 +311,21 @@ export function buildLife(world) {
   const touching = [];
   function touch(c) { // what gives way: plants before whoever swims, walks or rolls
     touching.length = 0; const put = (a, x, y, z, r, vx, vy, vz) => touching.push({ x, y, z, r, vx, vy, vz, w: 0, d: (x - c.x) ** 2 + (y - c.y) ** 2 + (z - c.z) ** 2 });
-    for (const t of trains) for (const r of t.rings) put(r, r.x, r.y, r.z, r.size * 0.7, r.vx, r.vy, r.vz); for (const a of stilts) a.feet.forEach((f) => { put(a, f.x, f.y + 0.12, f.z, 0.1, 0, 0, 0); put(a, mix(f.x, a.cx, 0.1), f.y + a.size * 0.6, mix(f.z, a.cz, 0.1), 0.07, a.vx, 0, a.vz); }); put(gate, gate.x, gate.y, gate.z, 0.5, gate.vx, gate.vy, gate.vz); for (const p of pennies) put(p, p.x, p.y, p.z, p.size * 0.5, 0, 0, 0);
+    for (const t of trains) for (const r of t.rings) put(r, r.x, r.y, r.z, r.size * 0.7, r.vx, r.vy, r.vz); for (const a of stilts) a.feet.forEach((f) => { put(a, f.x, f.y + 0.12, f.z, 0.1, 0, 0, 0); put(a, mix(f.x, a.cx, 0.1), f.y + a.size * 0.6, mix(f.z, a.cz, 0.1), 0.07, a.vx, 0, a.vz); }); put(gate, gate.x, gate.y, gate.z, 0.5, gate.vx, gate.vy, gate.vz); for (const p of pennies) put(p, p.x, p.y, p.z, p.size * 0.5, 0, 0, 0); cast.touch((a, x, y, z, r, vx, vy, vz, near = 1) => { put(a, x, y, z, r, vx, vy, vz); touching[touching.length - 1].d *= near; });
     touching.sort((p, q) => p.d - q.d); if (touching.length > 48) touching.length = 48; world.touch.set(touching);
   }
-  let cpu = 0, paused = false;
-  world.onUpdate((dt0, camera) => { const dt = cl(dt0 || 0, 0, 0.05); if (paused || dt <= 0) { rig.settle(); cloth.begin(); cloth.end(); return; } const t0 = performance.now(); rig.begin(); cloth.begin(); step(dt); if (world.touch) touch(camera.position); write(); rig.end(camera); cpu += (performance.now() - t0 - cpu) * 0.03; });
+  const P0 = (c) => [c.x, c.y, c.z]; let cpu = 0, paused = false;
+  world.onUpdate((dt0, camera) => { const dt = cl(dt0 || 0, 0, 0.05); if (paused || dt <= 0) { rig.settle(); cloth.begin(); cloth.end(); return; } const t0 = performance.now(); M.viewer = P0(camera.position); rig.begin(); cloth.begin(); step(dt); if (world.touch) touch(camera.position); write(); rig.end(camera); cpu += (performance.now() - t0 - cpu) * 0.03; });
 
   let shown = null, shownT = -99;
   const life = world.life = {
-    agents, M, sim, step, rig, trains, gate, gas, stilts, pennies, moorings, breathers, grains,
+    agents, M, sim, step, rig, trains, gate, gas, stilts, pennies, moorings, breathers, grains, cast,
     feed(x, z) { if (++feeds) for (let i = 0, n = 0; i < GR && n < 9; i++) if (!grains[i].live) { const g = grains[i]; Object.assign(g, { live: true, drift: false, ph: undefined, in: 0, by: null, x: cl(x + rnd(-0.5, 0.5), -11.6, 11.6), z: cl(z + rnd(-0.4, 0.4), -4.2, 4.2), y: WATER_Y + 1.2 + rand() * 1.4, vy: -0.5, s: rnd(0.022, 0.042), age: 0, seed: rand() }); foods.push(g); n++; } M.log('Seeds are sinking through the sea'); M.highlight(() => { const f = foods[0]; return f ? [f.x, Math.min(f.y, WATER_Y - 0.4), f.z] : [x, 4.5, z]; }, 1.6, 'Feeding time', 1.1, 20); },
-    startle(p, strength = 1) { const R = 1.4 + strength * 2.6, at = [p.x, p.y, p.z]; for (const t of trains) { const e = gap(t.p, at); if (e < R && t.mode !== 'gate') { const v = unit([t.p[0] - at[0], (t.p[1] - at[1]) * 0.5, t.p[2] - at[2]]); t.set('dart', 1.3); t.aim([0, 1, 2].map((i) => t.p[i] + v[i] * 4), 0.1); t.pass = null; t.rings.slice().sort((a, b) => a.o - b.o).forEach((r, i) => { r.rank = i; }); } } for (const a of stilts) if (gap([a.x, a.y, a.z], at) < R + a.size) flatten(a); for (const b of breathers) if (gap([b.x, b.y, b.z], at) < R) shut(b, rnd(8, 14)); for (const q of pennies) if (gap([q.x, q.y, q.z], at) < R * 0.8) wake(q, Math.atan2(q.z - p.z, q.x - p.x)); for (const m of moorings) if (gap([m.x, m.y, m.z], at) < R) { const v = unit([m.x - p.x, 0, m.z - p.z]); m.vx += v[0] * 0.25; m.vz += v[2] * 0.25; } M.log('Something startled them'); },
+    startle(p, strength = 1) { const R = 1.4 + strength * 2.6, at = [p.x, p.y, p.z]; for (const t of trains) { const e = gap(t.p, at); if (e < R && t.mode !== 'gate') { const v = unit([t.p[0] - at[0], (t.p[1] - at[1]) * 0.5, t.p[2] - at[2]]); t.set('dart', 1.3); t.aim([0, 1, 2].map((i) => t.p[i] + v[i] * 4), 0.1); t.pass = null; t.rings.slice().sort((a, b) => a.o - b.o).forEach((r, i) => { r.rank = i; }); } } for (const a of stilts) if (gap([a.x, a.y, a.z], at) < R + a.size) flatten(a); for (const b of breathers) if (gap([b.x, b.y, b.z], at) < R) shut(b, rnd(8, 14)); for (const q of pennies) if (gap([q.x, q.y, q.z], at) < R * 0.8) wake(q, Math.atan2(q.z - p.z, q.x - p.x)); for (const m of moorings) if (gap([m.x, m.y, m.z], at) < R) { const v = unit([m.x - p.x, 0, m.z - p.z]); m.vx += v[0] * 0.25; m.vz += v[2] * 0.25; } cast.startle({ x: p.x, y: p.y, z: p.z }, R); M.log('Something startled them'); },
     get events() { return log; },
     interesting() {
       for (let i = hits.length - 1; i >= 0; i--) if (hits[i].to < M.t) hits.splice(i, 1); const live = hits.slice().sort((p, q) => q.score - p.score)[0];
-      if (live) { if (shown !== live) { shown = live; shownT = M.t; } } else if (!shown?.idle || M.t - shownT > 24 + shown.seed * 20) { const t = pick(trains), one = (l, r, label) => { const a = pick(l); return { idle: true, seed: rand(), at: () => [a.x, a.y, a.z], radius: r, label }; }, o = [[0.4, () => ({ idle: true, seed: rand(), at: () => [t.rings[2].x, t.rings[2].y, t.rings[2].z], radius: 1.3, label: 'A train of threaders' })], [0.2, () => one([gate], 2.2, 'The gate')], [0.14, () => one(stilts, 1.6, 'A stilt')], [0.12, () => one(pennies, 0.6, 'A penny')], [0.08, () => one(moorings, 1.3, 'A mooring')], [0.06, () => one(breathers, 0.9, 'A breather')]]; let k = rand(), i = 0; while (i < o.length - 1 && (k -= o[i][0]) > 0) i++; shown = o[i][1](); shownT = M.t; }
+      if (live) { if (shown !== live) { shown = live; shownT = M.t; } } else if (!shown?.idle || M.t - shownT > 24 + shown.seed * 20) { const t = pick(trains), c = cast, one = (l, r, label) => { const a = pick(l); return { idle: true, seed: rand(), at: () => [a.x, a.y, a.z], radius: r, label }; }, o = [[0.2, () => one(c.eels, 1.3, 'A reed eel')], [0.14, () => ({ idle: true, seed: rand(), at: () => c.shoal.c, radius: 1.4, label: 'Splinters' })], [0.14, () => one(c.kites, 1.3, 'A kite')], [0.14, () => one(stilts, 1.6, 'A stilt')], [0.1, () => one(c.shingles, 0.7, 'A shingle')], [0.08, () => one(c.lookouts, 0.9, 'Lookouts')], [0.07, () => ({ idle: true, seed: rand(), at: () => [t.rings[2].x, t.rings[2].y, t.rings[2].z], radius: 1.3, label: 'A train of threaders' })], [0.05, () => one([gate], 2.2, 'The gate')], [0.04, () => one(pennies, 0.6, 'A penny')], [0.02, () => one(moorings, 1.3, 'A mooring')], [0.02, () => one(breathers, 0.9, 'A breather')]]; let k = rand(), i = 0; while (i < o.length - 1 && (k -= o[i][0]) > 0) i++; shown = o[i][1](); shownT = M.t; }
       const p = shown.at(); return { position: { x: p[0], y: p[1], z: p[2] }, radius: shown.radius, label: shown.label };
     },
     list: () => agents.map((a) => ({ species: a.species, name: a.name, state: a.state, position: { x: a.x, y: a.y, z: a.z }, length: a.len })),

@@ -11,6 +11,7 @@ import { WATER_Y } from '../config.js';
 import { noiseIf, bumpNormal } from '../plants/leaf.js';
 import { tissue, thread } from './tissue.js';
 import { gladeOf } from './where.js';
+import { shiverAt, brushedAt, dark } from './glow.js';
 
 const farRest = property('vec3', 'farRest'), farMoved = property('vec3', 'farMoved');
 const TAU = Math.PI * 2, Y = new Vector3(0, 1, 0), hyp = Math.hypot;
@@ -32,7 +33,7 @@ class Kit {
       }
     }
     // Simplified by measure a hoop turns into a gable. Leaving out every other step keeps its curve.
-    const keep = []; if (m < 9) keep.push(...pts.keys()); else { const k = m > 40 ? 3 : 2; for (let i = 0; i < m - 1; i += k) keep.push(i); keep.push(m - 1); }
+    const keep = []; if (m < 9) keep.push(...pts.keys()); else { const k = 2; for (let i = 0; i < m - 1; i += k) keep.push(i); keep.push(m - 1); }
     for (let q = 0; q < keep.length - 1; q++) for (let j = 0; j < row - 1; j++) { const a = s + keep[q] * row + j, b = s + keep[q + 1] * row + j; this.f.push(a, b, a + 1, a + 1, b, b + 1); }
   }
   /** A film in a rim: c centre, a and b its half axes (vectors), cup: how far the middle lies back. */
@@ -86,6 +87,7 @@ function looper(K, r, A, B, H, n, size, { hang = false, w = 0.045, coins = [0.2,
 
 /** All of them share one skin. pal: { dark, lit, glow, warm }. film: draw only the coins' films (clear) or only the rest. */
 let renderer = null;
+const sheen = (v, fine, T, isFilm, vein, seam, graze) => { const lit = brushedAt().mul(dark().mul(0.8).add(0.12)).add(shiverAt().mul(0.8)).toVar(), young = smoothstep(0.08, 0.7, v.x), tint = mix(vec3(0.03, 0.62, 0.42), vec3(0.36, 0.52, 0.1), v.z.mul(0.8).add(fine.mul(0.25)).clamp(0, 1)); return tint.mul(lit).mul(isFilm.select(vein.mul(0.9).add(0.12), young.mul(T.w.mul(1.3).add(0.15)).mul(seam.mul(0.8).add(0.6)).add(graze.pow(3).mul(0.7)))).mul(2.1); };
 function skin(name, { stand = 0, dark, lit, glow, glow2, rough = 0.42, film = null, dry = false, soft = 0.24, veins = 11, clear = 0.3, felt = false }) {
   const G = attribute('aG', 'vec4'), s = stand ? attribute('iSeed', 'vec4') : vec4(0.37, 0.61, 0.53, 1), v = varying(G), sv = varying(s), uvv = varying(uv());
   const off = Fn(([p, t, last]) => { // where it leans in the current; the crown answers later than the foot. The beat must be the same all along a strand: where it differs, the parts drift out of step for as long as the tank runs, and the strand folds up
@@ -96,7 +98,7 @@ function skin(name, { stand = 0, dark, lit, glow, glow2, rough = 0.42, film = nu
   const touched = () => varying(smoothstep(0.03, 0.22, touchAt(farRest).length()).mul(U.moon)); // at night whatever is touched lights up from within for as long as it swings
   // Both leans are asked for at the place where the plant stands. Asked for where it has already leant to, the movement comes out wrong and the picture smears.
   const moved = Fn(() => { farRest.assign(positionLocal); farMoved.assign(off(farRest, U.time, false)); return farRest.add(farMoved); })(), slip = Fn(() => off(farRest, U.time.sub(U.dt), true).sub(farMoved))();
-  const N = normalize(normalWorldGeometry), isFilm = v.w.greaterThan(0.5).and(v.w.lessThan(1.5)), nz = noiseIf(true, positionWorld.mul(3.1).add(sv.x.mul(9))), T = tissue(renderer).a.sample(felt ? positionWorld.xz.mul(vec2(0.9, 2.1)).add(positionWorld.yy.mul(1.1)) : isFilm.select(uvv.mul(vec2(2, 5)), vec2(uvv.x.mul(9).add(v.z.mul(7)).add(sv.x), uvv.y.add(sv.y)))).toVar(), fine = T.w.sub(0.45).mul(1.6).toVar();
+  const N = normalize(normalWorldGeometry), isFilm = v.w.greaterThan(0.5).and(v.w.lessThan(1.5)), nz = noiseIf(true, positionWorld.mul(3.1).add(sv.x.mul(9))), T = tissue(renderer).a.sample(felt ? positionWorld.xz.mul(vec2(0.55, 0.8)).add(positionWorld.yy.mul(0.7)) : isFilm.select(uvv.mul(vec2(2, 5)), vec2(uvv.x.mul(9).add(v.z.mul(7)).add(sv.x), uvv.y.add(sv.y)))).toVar(), fine = T.w.sub(0.45).mul(1.6).toVar();
   const tone = v.z.mul(0.7).add(sv.y.mul(0.5)).toVar();
   const ray = uvv.y.mul(veins).add(nz.mul(0.35)).add(sin(uvv.x.mul(5).add(sv.x.mul(9))).mul(0.3)).toVar(), vein = max(thread(ray, 0.07), max(thread(ray.add(mix(0, 0.3, smoothstep(0.35, 0.7, uvv.x))), 0.04).mul(smoothstep(0.32, 0.42, uvv.x)), thread(uvv.x.mul(9).add(sin(ray.mul(TAU)).mul(0.3)).add(nz), 0.05).mul(0.5))).mul(smoothstep(0.02, 0.2, uvv.x)).max(smoothstep(0.93, 0.97, uvv.x).mul(0.8)).toVar();
   // A stalk is built in joints: a dark seam, and a pale lip where the next one grew out of it. The young tissue at the crown is still soft and lets the light in.
@@ -105,8 +107,9 @@ function skin(name, { stand = 0, dark, lit, glow, glow2, rough = 0.42, film = nu
   const lamina = mix(color(0x77795c), color(0x3c3a28), vein.mul(0.8)).mul(fine.mul(0.25).add(1)).mul(tone.mul(0.5).add(0.6));
   const base = mix(stalk, lamina, isFilm.select(1, 0)), g = mix(color(glow), color(glow2 ?? glow), smoothstep(0.35, 0.9, tone));
   const eye = normalize(cameraPosition.sub(positionWorld)), graze = float(1).sub(abs(dot(eye, N))).toVar();
-  const m = tankMaterial({ name, color: base.mul(nz.mul(0.3).add(1)).max(0.002), roughness: isFilm.select(float(0.3).add(fine.mul(0.06)), float(rough)), specular: float(0.5), normal: bumpNormal(T.w.mul(felt ? 0.05 : 0.007).sub(seam.mul(0.005))),
-    emissive: touched().mul(isFilm.select(g.mul(1.4), mix(g, vec3(0.5, 0.3, 0.1), 0.5).mul(v.x.mul(1.6).min(1)))).add(U.moon.mul(isFilm.select(g.mul(0.07), g.mul(v.x.mul(0.05).min(0.05)).mul(smoothstep(0.55, 0.9, sv.x))))), translucency: isFilm.select(g.mul(vein.mul(-0.8).add(1.0).max(0.15)).mul(mix(1.15, 0.7, smoothstep(0.1, 0.8, uvv.x))), g.mul(v.x.mul(0.55).add(0.25).min(0.8)).mul(seam.mul(-0.5).add(1)).mul(T.x.mul(0.7).add(0.65))), position: moved, prevWorld: positionWorld.add(slip),
+  // Touched, the strand lights up from inside, cell by cell, strongest where it is young; and a shiver of light can run through the whole meadow.
+  const m = tankMaterial({ name, color: base.mul(nz.mul(0.3).add(1)).max(0.002), roughness: isFilm.select(float(0.3).add(fine.mul(0.06)), float(rough)), specular: float(0.5), normal: felt ? N : bumpNormal(T.w.mul(felt ? 0 : 0.007).sub(seam.mul(0.005))),
+    emissive: (felt || dry || !stand ? vec3(0) : sheen(v, fine, T, isFilm, vein, seam, graze)).add(touched().mul(isFilm.select(g.mul(0.7), mix(g, vec3(0.5, 0.3, 0.1), 0.5).mul(v.x.mul(0.8).min(1))))).add(U.moon.mul(isFilm.select(g.mul(0.07), g.mul(v.x.mul(0.05).min(0.05)).mul(smoothstep(0.55, 0.9, sv.x))))), translucency: isFilm.select(g.mul(vein.mul(-0.8).add(1.0).max(0.15)).mul(mix(1.15, 0.7, smoothstep(0.1, 0.8, uvv.x))), g.mul(v.x.mul(0.55).add(0.25).min(0.8)).mul(seam.mul(-0.5).add(1)).mul(T.x.mul(0.7).add(0.65))), position: moved, prevWorld: positionWorld.add(slip),
     ...(film === 'clear' && { iridescence: float(0.45), iridescenceThickness: float(300).add(nz.mul(70)).add(uvv.x.mul(90)) }),
     mask: film === 'clear' ? isFilm.and(nz.add(fine.mul(0.3)).lessThan(uvv.x.mul(0.35).add(tone.oneMinus().mul(0.5)).add(0.28))) : film === 'rest' ? isFilm.not() : undefined });
   m.side = DoubleSide;
@@ -148,8 +151,8 @@ export function buildFlora(world) {
   send(straps, skin('straps', { stand: 1, dark: 0x0a0d18, lit: 0x3a4a58, glow: 0x33203a, glow2: 0x4c1a26, rough: 0.36, soft: 0.17 }), ST, 'wet', { mirror: true });
   // Cushions: low rings of dense felt that creep out from the meadow over the sand.
   const pads = [0, 1, 2].map((i) => { const K = new Kit(), k = rng(640 + i), pts = []; for (let j = 0; j <= 30; j++) { const w = (j / 30) * TAU, e = 0.24 * (1 + 0.16 * Math.sin(w * 2 + i) + 0.1 * Math.sin(w * 3 + i * 2)); pts.push([Math.cos(w) * e, 0.03, Math.sin(w) * e * 0.9, 0.15 * (1 + 0.22 * Math.sin(w * 3 + i) + 0.1 * Math.sin(w * 7)), 0.13 * (1 + 0.2 * Math.sin(w * 2 + 2 * i)), 0]); } K.strand(pts, 12, k(), () => Y, 0); return K.build(); }), PD = pads.map(() => []), padAt = [];
-  for (let i = 0; i < 900 && padAt.length < 26; i++) { const x = (r() * 2 - 1) * 11, z = (r() * 2 - 1) * 3.9, e = glade(x, z), s = 0.55 + r() ** 2 * 1.3; if (e < 0.0 || e > 0.3 || world.solid(x, bed(x, z) + 0.1, z) < 0.35 || layout.breathers.some((b) => hyp(b[0] / 10 - x, b[1] / 10 - z) < 1) || padAt.some((o) => hyp(o[0] - x, o[1] - z) < 0.5)) continue; padAt.push([x, z]); put(PD[(r() * 3) | 0], x, z, s, 0.8 + r() * 0.5, r() * TAU); }
-  send(pads, skin('pads', { stand: 1, dark: 0x0a1110, lit: 0x3a5048, glow: 0x20281a, rough: 0.9, soft: 0, felt: true }), PD, 'wet', { mirror: true });
+  for (let i = 0; i < 900 && padAt.length < 26; i++) { const x = (r() * 2 - 1) * 11, z = (r() * 2 - 1) * 3.9, e = glade(x, z), s = 0.55 + r() ** 2 * 1.3; if (e < 0.0 || e > 0.3 || world.solid(x, bed(x, z) + 0.1, z) < 0.35 || layout.breathers.some((b) => hyp(b[0] / 10 - x, b[1] / 10 - z) < 1) || padAt.some((o) => hyp(o[0] - x, o[1] - z) < 0.5)) continue; padAt.push([x, z, s]); put(PD[(r() * 3) | 0], x, z, s, 0.8 + r() * 0.5, r() * TAU); }
+  world.pads = padAt; send(pads, skin('pads', { stand: 1, dark: 0x0a1110, lit: 0x3a5048, glow: 0x20281a, rough: 0.9, soft: 0, felt: true }), PD, 'wet', { mirror: true });
   // Sails: hoops that have stretched a film between themselves and the ground. They stand edge to the current and burn when the star is behind them.
   const sails = [0, 1, 2, 3].map((i) => { const K = new Kit(), k = rng(500 + i), H = 1.25 + 0.3 * i, W = H * (0.5 + 0.2 * k()), pts = hoop(K, k, 0, 0, 0, W, H, (k() - 0.5) * 0.3, 0.032, 26, 5, k(), 0.7, 0.72), s0 = K.size, nn = 6; pts.forEach((p, a) => { for (let b = 0; b <= nn; b++) { const v = b / nn, w = 1 - (1 - v) * 0.97, o = 0.13 * H * Math.sin(Math.PI * v) * Math.sin((a / 26) * Math.PI) * (1 + 0.5 * Math.sin(a * 0.7 + i)) + 0.04 * H * v * v * Math.sin(a * 1.3 + i * 2); K.p.push(p[0] * w, -0.05 + (p[1] + 0.05) * w, p[2] * w + o); K.n.push(0, 0.1, 1); K.u.push(v, (a / 26) * 0.5 + 0.25); K.g.push(p[5] * w, v, 0.35 + 0.5 * k(), 1); if (a < 26 && b < nn) { const q0 = s0 + a * (nn + 1) + b; const t = [q0, q0 + nn + 1, q0 + 1, q0 + 1, q0 + nn + 1, q0 + nn + 2]; K.i.push(...t); K.f.push(...t); } } }); return K.build(); }), SL = sails.map(() => []);
   for (const [cx, cz, k, big] of [[-10.6, -1.2, 3, 1.2], [-6.4, 1.5, 3, 0.85], [-8.4, -3.0, 2, 1.25], [4.9, -2.2, 3, 1.05], [9.4, -2.6, 3, 1.3], [10.5, 0.6, 2, 0.95], [6.9, 2.4, 1, 0.6], [1.5, -3.6, 2, 0.9]]) for (let i = 0; i < k; i++) for (let t = 0; t < 30; t++) { const x = cx + (r() - 0.5) * 2, z = cz + (r() - 0.5) * 1.2; if (Math.abs(x) > 10.9 || Math.abs(z) > 3.6 || glade(x, z) < 0.25 || world.solid(x, bed(x, z) + 0.9, z) < 0.6 * big || SL.some((l) => l.some((o) => hyp(o.x - x, o.z - z) < 0.75))) continue; const l = SL[(r() * 4) | 0]; put(l, x, z, big * (0.75 + r() * 0.4), 0.9 + r() * 0.3, (r() - 0.5) * 1.7); Object.assign(l[l.length - 1], { x, z }); break; }

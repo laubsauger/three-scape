@@ -9,7 +9,7 @@ import { vertexNormals, relief, levels, mergeParts, placeSplit, proxy, fb, bakeS
 
 const cat = (a, b, c, d, t) => a.map((_, k) => 0.5 * (2 * b[k] + (c[k] - a[k]) * t + (2 * a[k] - 5 * b[k] + 4 * c[k] - d[k]) * t * t + (3 * b[k] - a[k] - 3 * c[k] + d[k]) * t ** 3));
 /** Even points along a strand: [x, y, z, radius] in world units. */
-function smooth(pts, step, ring) {
+export function smooth(pts, step, ring) {
   const P = pts.map((p) => p.map((v) => v / 10)), n = P.length, fine = [];
   const at = (i) => (ring ? P[((i % (n - 1)) + n - 1) % (n - 1)] : i < 0 ? P[0].map((v, k) => 2 * v - P[1][k]) : i >= n ? P[n - 1].map((v, k) => 2 * v - P[n - 2][k]) : P[i]);
   for (let i = 0; i < n - 1; i++) for (let k = 0; k < 12; k++) fine.push(cat(at(i - 1), at(i), at(i + 1), at(i + 2), k / 12));
