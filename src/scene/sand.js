@@ -8,6 +8,7 @@ export const SIZE = [256, 96], SPAN = [24, 9]; // u = (x + 12) / 24, v = (z + 4.
 export const SLOPE = { sand: Math.tan((33 * Math.PI) / 180), gravel: Math.tan((38 * Math.PI) / 180), soil: Math.tan((45 * Math.PI) / 180) };
 const [W, H] = SIZE, CX = SPAN[0] / W, CZ = SPAN[1] / H, AREA = CX * CZ, KINDS = ['sand', 'gravel', 'soil'];
 const DEEP = 0.5, STILL = 0.0006, FAR = 0.6, // most a cell may sink or rise; excess height that no longer moves; furthest a loose stone gets from its first place
+  TRICKLE = 0.035, ROLL = 0.3, // how fast the seen ground sinks or rises, and a loose stone is seen to roll, units per second
   LEAN = 0.38, CREEP = 0.0003, PALE = 420, ROLLS = 0.42; // slope at which creep stops and its share per second; seconds until turned ground looks like the rest; slope on which a loose stone rolls
 // By kind (sand, gravel, soil): how fast handling makes a mark last, per unit of depth moved; share of an unworn mark that spreads per second; the same for the current, which reaches worn ground too.
 const HOLD = [12, 18, 26], BLUR = [0.004, 0.002, 0.0008], DRIFT = [0.00001, 0, 0.000002], FORGET = 1500; // FORGET: seconds in which half worn ground loses its memory
@@ -15,8 +16,9 @@ const FORMAT = 0x44534e31, HEAD = 12; // saved ground: mark and version, print o
 const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
 const NEAR = [[1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [-1, -1], [1, -1], [-1, 1]].map(([i, j]) => [i, j, i + j * W, Math.hypot(i * CX, j * CZ)]);
 
-/** at(x, z) describes the resting ground: { y, edge: distance to the sand path (negative on it), gap: distance to stone and wood, land: distance inside the terrace }. */
-export function createSand(at) {
+/** With `lag` the ground that is seen and walked on follows what was moved: no patch ever drops as one, it trickles after, every cell at a pace of its own.
+ * at(x, z) describes the resting ground: { y, edge: distance to the sand path (negative on it), gap: distance to stone and wood, land: distance inside the terrace }. */
+export function createSand(at, lag = false) {
   const n = W * H, rest = new Float64Array(n), off = new Float64Array(n), fresh = new Float32Array(n), lo = new Float32Array(n), hi = new Float32Array(n), kind = new Uint8Array(n), steep = new Float32Array(n);
   const drift = new Float32Array(n * 2); // how far the loose stones that first lay in a cell have been moved: x, z
   const wear = new Float32Array(n); // 0: marks here blur away, 1: they last
@@ -38,7 +40,24 @@ export function createSand(at) {
   const aged = new Uint32Array(n), old = new Uint8Array(n); let nOld = 0;
   const dirty = new Uint32Array(n), isDirty = new Uint8Array(n); let nDirty = 0;
   const wake = (c) => { if (!queued[c]) { queued[c] = 1; next[more++] = c; } };
-  const mark = (c) => { touched = urgent = true; if (!isDirty[c]) { isDirty[c] = 1; dirty[nDirty++] = c; } if (!old[c]) { old[c] = 1; aged[nOld++] = c; } };
+  // What is seen: the same arrays without lag, else followers of them.
+  const seenOff = lag ? new Float64Array(n) : off, seenFresh = lag ? new Float32Array(n) : fresh, seenDrift = lag ? new Float32Array(n * 2) : drift;
+  const late = new Uint32Array(n), isLate = new Uint8Array(n), pace = new Float32Array(n).fill(1); let nLate = 0, luck = 1;
+  const chance = () => (luck = (luck * 16807) % 2147483647) / 2147483647;
+  const draw = (c) => { if (!isDirty[c]) { isDirty[c] = 1; dirty[nDirty++] = c; } };
+  const show = (c) => { draw(c); if (lag && !isLate[c]) { isLate[c] = 1; late[nLate++] = c; } };
+  const follow = (dt) => {
+    for (let i = nLate - 1; i >= 0; i--) {
+      const c = late[i], a = c * 2, gap = off[c] - seenOff[c], g = Math.abs(gap), gx = drift[a] - seenDrift[a], gz = drift[a + 1] - seenDrift[a + 1], far = Math.hypot(gx, gz), up = fresh[c] - seenFresh[c];
+      if (chance() < dt * 5) pace[c] = 0.12 + 1.9 * chance() ** 1.6; // it stops and starts
+      const k = pace[c] * dt; seenOff[c] = g < 2e-5 ? off[c] : seenOff[c] + gap * Math.min(1, k * 4, ((TRICKLE + g * 0.6) * k) / g);
+      const m = far < 2e-4 ? 1 : Math.min(1, dt * 5, (dt * (ROLL + far)) / far); seenDrift[a] += gx * m; seenDrift[a + 1] += gz * m; if (m === 1) { seenDrift[a] = drift[a]; seenDrift[a + 1] = drift[a + 1]; }
+      seenFresh[c] = up < 0.01 ? fresh[c] : seenFresh[c] + up * Math.min(1, dt * 3);
+      draw(c); if (g > 2e-4 || far > 1e-3) urgent = true;
+      if (seenOff[c] === off[c] && m === 1 && seenFresh[c] === fresh[c]) { isLate[c] = 0; late[i] = late[--nLate]; }
+    }
+  };
+  const mark = (c) => { touched = urgent = true; show(c); if (!old[c]) { old[c] = 1; aged[nOld++] = c; } };
   const stir = (c) => { mark(c); wake(c); for (let k = 0; k < 8; k++) wake(c + REL[k]); }; // cells that change are never at the border of the map: the panes keep 0.3 clear
   /** Calls f(cell, distance / r) for the cells whose centre lies within reach * r. */
   const disc = (x, z, r, reach, f) => {
@@ -70,7 +89,7 @@ export function createSand(at) {
     let ax = px + fx * r * 0.8, az = pz + fz * r * 0.8; const l = Math.hypot(ax, az); if (l < 1e-4) return;
     const t = ((r * 1.2 - d) * k) / l; ax = drift[i] + ax * t; az = drift[i + 1] + az * t;
     if (Math.hypot(ax, az) > FAR || lo[cellAt(hx + ax, hz + az)] > -0.01) return; // never against stone, wood or glass
-    drift[i] = ax; drift[i + 1] = az; if (!isDirty[c]) { isDirty[c] = 1; dirty[nDirty++] = c; } touched = urgent = true;
+    drift[i] = ax; drift[i + 1] = az; show(c); touched = urgent = true;
   });
   const wide = (r) => Math.max(r, 1.6 * CX); // a smaller bowl would fall between the cells
   const cellAt = (x, z) => clamp(Math.floor((x + SPAN[0] / 2) / CX), 0, W - 1) + W * clamp(Math.floor((z + SPAN[1] / 2) / CZ), 0, H - 1);
@@ -78,13 +97,14 @@ export function createSand(at) {
     const u = clamp((x + SPAN[0] / 2) / CX - 0.5, 0, W - 1.001), v = clamp((z + SPAN[1] / 2) / CZ - 0.5, 0, H - 1.001), i = u | 0, j = v | 0, a = u - i, b = v - j, c = j * W + i;
     return (A[c] * (1 - a) + A[c + 1] * a) * (1 - b) + (A[c + W] * (1 - a) + A[c + W + 1] * a) * b;
   };
+  const catchUp = () => { while (nLate) { const c = late[--nLate], a = c * 2; isLate[c] = 0; seenOff[c] = off[c]; seenFresh[c] = fresh[c]; seenDrift[a] = drift[a]; seenDrift[a + 1] = drift[a + 1]; } }; // at once: a ground laid afresh or brought back
 
   const sand = {
     size: SIZE, off, wear, fresh, drift, rest, kinds: kind, slopes: steep, lo, hi,
     /** Height offset at a point, exactly as the texture shows it. */
-    offset: (x, z) => between(off, x, z),
+    offset: (x, z) => between(seenOff, x, z),
     /** The live surface as it is drawn, ripples and all. */
-    surface: (x, z) => between(rest, x, z) + between(off, x, z),
+    surface: (x, z) => between(rest, x, z) + between(seenOff, x, z),
     /** 'sand', 'gravel' or 'soil'; null where nothing can be dug. */
     kind(x, z) { if (Math.abs(x) > SPAN[0] / 2 || Math.abs(z) > SPAN[1] / 2) return null; const c = cellAt(x, z); return lo[c] > -0.01 ? null : KINDS[kind[c]]; },
     /** Takes a bowl of radius r out and lays it around as a rim. Returns the volume moved. */
@@ -132,19 +152,20 @@ export function createSand(at) {
           len -= cur; cur = 0;
         }
       }
+      if (nLate) follow(dt);
       if (!touched) return;
       // Every changed cell is seen once a second, a few in each frame.
       for (due = Math.min(due + nOld * dt, nOld); due >= 1 && nOld; due--) {
         if (--sweep < 0 || sweep >= nOld) sweep = nOld - 1;
         const c = aged[sweep]; let live = fresh[c] > 0.01 || wear[c] > 0.01;
         if (wear[c] < 0.7) wear[c] *= Math.exp(-(1 - wear[c]) / FORGET);
-        if (fresh[c]) { fresh[c] = live ? fresh[c] * Math.exp(-1 / PALE) : 0; if (!isDirty[c]) { isDirty[c] = 1; dirty[nDirty++] = c; } }
+        if (fresh[c]) { fresh[c] = live ? fresh[c] * Math.exp(-1 / PALE) : 0; show(c); }
         for (let m = 0; m < 4; m++) {
           const e = c + REL[m], step = off[c] - off[e], size = Math.abs(step); if (size < 0.0004) continue;
           const a = step > 0 ? c : e, b = step > 0 ? e : c, k = kind[a], worn = (wear[a] + wear[b]) / 2, share = old[e] ? 0.5 : 1; // a gives, b takes; where both are on the round, each does half
           const t = Math.min((size * (BLUR[k] * (1 - worn) ** 3 + DRIFT[k]) + Math.max(0, size - LEAN * NEAR[m][3]) * CREEP) * share, off[a] - lo[a], hi[b] - off[b]); if (t <= 1e-9) continue;
           off[a] -= t; off[b] += t; if (size > room[a * 8 + (a === c ? m : m ^ 1)] + 2 * STILL) wake(a); // blurred too steep: it slides
-          live = true; for (const q of [c, e]) if (!isDirty[q]) { isDirty[q] = 1; dirty[nDirty++] = q; }
+          live = true; for (const q of [c, e]) show(q);
           if (!old[e]) { old[e] = 1; aged[nOld++] = e; }
         }
         if (!live) { old[c] = 0; aged[sweep] = aged[--nOld]; }
@@ -157,11 +178,11 @@ export function createSand(at) {
         const gx = (rest[a] + off[a] - rest[b] - off[b]) / (2 * CX), gz = (rest[d] + off[d] - rest[e] - off[e]) / (2 * CZ), g = Math.hypot(gx, gz); if (g <= ROLLS) continue;
         const t = (Math.min(0.5, g - ROLLS) * CX) / g, ax = drift[i] + gx * t, az = drift[i + 1] + gz * t;
         if (Math.hypot(ax, az) > FAR || lo[cellAt(hx + gx * t, hz + gz * t)] > -0.01) continue;
-        drift[i] = ax; drift[i + 1] = az; if (!isDirty[stone]) { isDirty[stone] = 1; dirty[nDirty++] = stone; } urgent = true;
+        drift[i] = ax; drift[i + 1] = az; show(stone); urgent = true;
       }
     },
     /** Lays the ground afresh: level as it was at first, every loose stone back in its place. */
-    reset() { for (let c = 0; c < n; c++) if (off[c] || wear[c] || fresh[c] || drift[c * 2] || drift[c * 2 + 1]) { off[c] = wear[c] = fresh[c] = drift[c * 2] = drift[c * 2 + 1] = 0; mark(c); } },
+    reset() { for (let c = 0; c < n; c++) if (off[c] || wear[c] || fresh[c] || drift[c * 2] || drift[c * 2 + 1]) { off[c] = wear[c] = fresh[c] = drift[c * 2] = drift[c * 2 + 1] = 0; mark(c); } catchUp(); },
     /** The whole state of the ground in a few kilobytes: height, how lasting it is, and where the loose stones went. */
     save() {
       const cells = []; for (let c = 0; c < n; c++) if (Math.abs(off[c]) > 0.0002 || wear[c] > 0.01 || drift[c * 2] || drift[c * 2 + 1]) cells.push(c);
@@ -184,10 +205,11 @@ export function createSand(at) {
         drift[c * 2] = (view.getInt8(q + 3) / 127) * FAR; drift[c * 2 + 1] = (view.getInt8(q + 4) / 127) * FAR;
         q += 5; if (off[c]) stir(c); else mark(c);
       }
+      catchUp();
       return true;
     },
     /** Hands every cell that changed since the last call to f(cell, offset, fresh, drift x, drift z). Returns whether there was any. */
-    flush(f) { const any = nDirty > 0; for (let i = 0; i < nDirty; i++) { const c = dirty[i]; isDirty[c] = 0; f(c, off[c], fresh[c], drift[c * 2], drift[c * 2 + 1]); } nDirty = 0; urgent = false; return any; },
+    flush(f) { const any = nDirty > 0; for (let i = 0; i < nDirty; i++) { const c = dirty[i]; isDirty[c] = 0; f(c, seenOff[c], seenFresh[c], seenDrift[c * 2], seenDrift[c * 2 + 1]); } nDirty = 0; urgent = false; return any; },
   };
   return sand;
 }
