@@ -16,7 +16,7 @@ import { createSand, SIZE } from './sand.js';
 import { vertexNormals, placeSplit, fb, sstep, toEye, march } from './meshkit.js';
 
 const SOIL = 1.28, SAND = 1.2, GRAINS = 104, GRAVEL = 6.8; // tile sizes, world units. The drainage gravel is the sand tile, larger.
-const LAYER = 0.0115; // one grain of sand thick
+const LAYER = 0.03; // between two layers of sand: thicker than a grain, or on a steep flank the layers would cut the grains into streaks
 const DEPTH = 0.044; // relief of the soil tile
 
 const TONE = vec3(...(layout0.sandTone ?? [1, 1, 1])); // a tank with ground of another mineral
@@ -106,15 +106,17 @@ function materials(renderer, dug, groundSkin) {
     const sorted = cloud.sample(xz.mul(0.37).add(0.7)).toVar(), sort = sorted.x.add(sorted.z.sub(0.5).mul(0.16)).add(cloud.sample(xz.mul(1.9)).z.sub(0.5).mul(0.08)).add(smoothstep(-0.6, -0.1, g.x).mul(0.06)).toVar();
     const sand = tile(sandT, select(sort.lessThan(0.46), 0.6, select(sort.greaterThan(0.585), 1.5, 1)).mul(SAND).toVar()), blur = blurred(px).toVar();
     const wob = cloud.sample(xz.mul(0.31)).y.sub(0.5).mul(0.5).add(cloud.sample(xz.mul(0.9)).z.sub(0.5).mul(0.22)), e = g.x.add(wob).toVar();
-    // The sand lies in layers one grain thick. Between two levels single grains of the upper layer are still there or gone already, each by its own number:
+    // The sand lies in layers. Between two levels single grains of the upper layer are still there or gone already, each by its own number:
     // dug ground is carried off grain by grain, a heap grows the same way, and no patch ever sinks as a sheet. Level ground is layer 0, just as it was baked.
     const own = dug(P.xz).toVar(), level = own.x.mul(g.z.oneMinus()).div(LAYER).toVar(), lower = floor(level).toVar(), part = level.sub(lower).toVar(), mostly = step(0.5, part).toVar();
     const layerAt = (k) => vec2(k.mul(0.447), k.mul(-0.861)), lie = layerAt(lower.add(mostly)).toVar();
     // Whatever stands higher shows: single pellets and stones interlock along the border.
     const soilThere = (hs, hn) => smoothstep(-0.07, 0.07, e.add(hs.sub(hn).mul(0.45)));
+    // Open sand has a fifth of the soil's relief: the ray spends all its steps there, so grains stay round on a flank seen edge-on.
+    const open = e.lessThan(-0.3).toVar();
     const heightAt = (p) => {
       const h = float(0).toVar();
-      If(e.greaterThan(0.3), () => { h.assign(soil.c(p).w); }).ElseIf(e.lessThan(-0.3), () => { h.assign(sand.c(p.add(lie)).w.mul(0.2).add(0.8)); })
+      If(e.greaterThan(0.3), () => { h.assign(soil.c(p).w); }).ElseIf(open, () => { h.assign(sand.c(p.add(lie)).w); })
         .Else(() => { const hs = soil.c(p).w.toVar(), hn = sand.c(p.add(lie)).w.toVar(); h.assign(mix(hn.mul(0.2).add(0.8), hs, soilThere(hs, hn))); });
       return h;
     };
@@ -125,9 +127,14 @@ function materials(renderer, dug, groundSkin) {
     const nook = east.add(west).add(south).add(north).mul(0.25).sub(own.x).mul(bed).mul(6).clamp(0, 0.45).oneMinus().toVar(); // what lies lower than all around it
     // The grain stands on the slope, not on the level: how fast the ray sinks is measured against the ground it runs over.
     const drop = toEye.y.add(dot(toEye.xz, N.xz.div(N.y.max(0.4)))).add(dot(toEye.xz, vec2(west.sub(east), north.sub(south))).mul(bed).div(2 * tx)).max(0);
-    const hit = march(xz, vec3(toEye.x, toEye.z, drop), DEPTH, 12, fade.mul(smoothstep(0.34, 0.12, abs(e)).mul(-0.8).add(1)), heightAt, 0.34).toVar();
+    // Seen from straight above, the picture of the grains would be drawn out on a dug flank. It is laid along the slope instead of the level.
+    const rise = vec2(east.sub(west), south.sub(north)).mul(bed).div(2 * tx).toVar(), steepness = dot(rise, rise).toVar();
+    const laid = xz.add(rise.mul(own.x).mul(steepness.add(1).sqrt().sub(1).div(steepness.max(1e-4))).mul(step(1e-4, steepness))).toVar();
+    // Where the ground bends, how far a ray runs changes from pixel to pixel, and run too far it smears the grains: the sharper the bend, the less it may slant.
+    const bend = abs(east.add(west).add(south).add(north).sub(own.x.mul(4))).mul(bed).div(tx * tx), slant = max(select(open, 0.26, 0.34), bend.mul(select(open, 0.03, 0.1)).sqrt().min(1)).toVar();
+    const hit = march(laid, vec3(toEye.x, toEye.z, drop), select(open, DEPTH * 0.2, DEPTH), 12, fade.mul(smoothstep(0.34, 0.12, abs(e)).mul(-0.45).add(1)), heightAt, slant).toVar();
     // Away from the border only one of the two tiles is read.
-    const p = xz.add(hit.xy).toVar(), both = Fn(() => {
+    const p = laid.add(hit.xy).toVar(), both = Fn(() => {
       const q = p.toVar(), o = [vec4(0.5), vec4(0.5), vec4(0.5), vec4(0.5)].map((v) => v.toVar());
       If(e.greaterThan(-0.4), () => { o[0].assign(soil.c(q)); o[2].assign(soil.m(q)); }); If(e.lessThan(0.4), () => {
         o[1].assign(sand.c(q.add(lie))); o[3].assign(sand.m(q.add(lie)));

@@ -93,7 +93,7 @@ export const finPose = (sp) => (st) => {
   const tail = vec3(O.x, O.y.mul(flow ? spread.mul(0.5).add(0.62) : spread.mul(0.34).add(0.74)), 0);
   const flutter = sin(f.y.mul(0.8).add(F.w.mul(5)).add(seed.mul(50))).mul(vv).mul(0.012);
   o.assign(select(med, folded, select(is(PART.caudal), tail, o)));
-  const loose = st(6).toVar(); o.z.addAssign(loose.y.mul(vv).mul(O.xy.length()).mul(flow ? 1.15 : 0.55)); // edges trail in a turn and swing past after it
+  const loose = st(6).toVar(), swing = loose.y.mul(vv).mul(flow ? 1.15 : 0.55).toVar(), keep = swing.mul(swing).add(1).inverseSqrt().toVar(); o.assign(vec3(o.x.mul(keep), o.y.mul(keep), o.z.add(swing.mul(keep).mul(O.xy.length())))); // edges trail in a turn and swing past after it, as long as they were
   if (flow) { // the web ripples from front to back and out along the rays, and never quite stops; the tips come up or down after the body
     const r = vv.mul(O.xy.length()).mul(select(paired, 0, 1)).toVar();
     o.z.addAssign(sin(F.w.mul(9).add(v.mul(2.4)).sub(f.y.mul(0.5))).mul(r).mul(f.z.mul(0.07).add(0.05))); o.y.addAssign(loose.w.mul(r).mul(0.5));

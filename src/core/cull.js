@@ -1,7 +1,8 @@
 // Draw only what each optical path can show. The tank is divided into cells; for every path (front pane, side pane, top,
 // mirrored walls, direct) a cell is tested where the refracted ray puts it: inside the picture, seen through that pane,
 // reflected in that wall. Visible cells pick the full or the short mesh by their size on screen.
-import { BufferGeometry, BufferAttribute, InstancedMesh, InstancedBufferAttribute, Mesh, Group, Vector3, Matrix4, Sphere, Frustum } from 'three/webgpu';
+import { BufferGeometry, BufferAttribute, InstancedMesh, InstancedBufferAttribute, Mesh, Group, Vector3, Matrix4, Sphere, Frustum, MeshBasicNodeMaterial } from 'three/webgpu';
+import { mrt, vec3, vec4 } from 'three/tsl';
 import { MeshoptSimplifier, MeshoptEncoder } from 'meshoptimizer';
 import { HALF, WATER_Y, TANK, LAYER } from '../config.js';
 import { VOL } from './medium.js';
@@ -86,11 +87,32 @@ export function restStill(renderer) {
 
 const rest = () => {};
 
+// Everything here is cut out by a mask, so the graphics chip lights each layer of leaves before it knows which one is in front. A first round that only
+// writes the depth settles that cheaply, and then every pixel is lit about once.
+const depthOnly = new WeakMap();
+function depthOf(m) {
+  let d = depthOnly.get(m);
+  if (!d) {
+    d = new MeshBasicNodeMaterial(); d.name = `${m.name} depth`; d.side = m.side; d.colorWrite = false;
+    d.positionNode = m.positionNode; d.vertexNode = m.vertexNode; d.maskNode = m.maskNode; d.colorNode = vec3(0);
+    d.mrtNode = mrt({ output: vec4(0), normal: vec4(0), velocity: vec4(0) });
+    d.polygonOffset = true; d.polygonOffsetFactor = 0.5; d.polygonOffsetUnits = 4; // a hair behind, so that rounding never hides the surface from itself
+    depthOnly.set(m, d);
+  }
+  return d;
+}
+
 export async function createCuller(scene, occ) {
   await MeshoptSimplifier.ready; await MeshoptEncoder.ready;
   const spheres = Array.from({ length: CELLS }, () => new Sphere(new Vector3(), -1));
   const grow = (c, x, y, z, r) => { const s = new Sphere(new Vector3(x, y, z), r); if (spheres[c].radius < 0) spheres[c].copy(s); else spheres[c].union(s); };
-  const slots = Array.from({ length: SLOTS }, () => { const group = new Group(); group.visible = false; scene.add(group); group.updateMatrixWorld = rest; return { group, items: [], surfaces: [], state: new Uint16Array(CELLS), next: new Uint16Array(CELLS), away: new Float32Array(CELLS), ray: new Uint8Array(CELLS) }; });
+  const slots = Array.from({ length: SLOTS }, () => { const group = new Group(); group.visible = false; scene.add(group); group.updateMatrixWorld = rest; return { group, items: [], surfaces: [], early: [], state: new Uint16Array(CELLS), next: new Uint16Array(CELLS), away: new Float32Array(CELLS), ray: new Uint8Array(CELLS) }; });
+  const early = (slot, c) => {
+    if (c.material.transparent) return;
+    const d = c.isInstancedMesh ? new InstancedMesh(c.geometry, depthOf(c.material), 1) : new Mesh(c.geometry, depthOf(c.material));
+    if (c.isInstancedMesh) d.instanceMatrix = c.instanceMatrix;
+    dress(d, c); d.receiveShadow = false; d.renderOrder = c.renderOrder - 50; slot.group.add(d); slot.early.push([d, c]);
+  };
   const list = [], v = new Vector3(), m4 = new Matrix4();
   scene.traverse((m) => { if (m.isMesh && !m.userData.noLod && !m.geometry.isInstancedBufferGeometry && (bit(m, LAYER.WET) || bit(m, LAYER.DRY) || bit(m, LAYER.MIRROR))) list.push(m); });
   let before = 0, after = 0;
@@ -151,6 +173,7 @@ export async function createCuller(scene, occ) {
         const c = m.isInstancedMesh ? new InstancedMesh(h, m.material, n) : new Mesh(h, m.material);
         if (m.isInstancedMesh) { c.instanceMatrix = m.instanceMatrix; c.instanceColor = m.instanceColor; }
         dress(c, m); slot.group.add(c); slot.surfaces.push({ mesh: c, attr, parts, at });
+        if (si < 5) early(slot, c);
       });
     } else {
       // Many copies: sort them by cell; each path keeps its own packed list.
@@ -178,7 +201,7 @@ export async function createCuller(scene, occ) {
           extra.forEach(([k], i) => h.setAttribute(k, bufs[i + 1]));
           const c = new InstancedMesh(h, m.material, n); c.instanceMatrix = bufs[0]; c.count = 0;
           dress(c, m);
-          slot.group.add(c);
+          slot.group.add(c); if (si < 5) early(slot, c);
           return { mesh: c, bufs };
         };
         slot.items.push({ at, rim: mirror && !wet && !dry, ranges, inCell, packed, sizes, near: mk(fullIdx), far: farIdx && mk(farIdx) });
@@ -270,7 +293,7 @@ export async function createCuller(scene, occ) {
   const levelOf = (bucket, at) => (bucket ? (bucket & (2 << at) ? 2 : 1) : 0);
 
   const api = {
-    occlude: true,
+    occlude: true, early: true,
     /** Call before drawing path p in slot si. */
     prepare(si, p, camera, viewProj, drawnHeight, shownHeight) {
       const slot = slots[si], { state, next, items } = slot;
@@ -308,6 +331,7 @@ export async function createCuller(scene, occ) {
         }
         state.set(next);
       }
+      for (const [d, c] of slot.early) { d.visible = c.visible && api.early; d.count = c.count; }
       for (let i = 0; i < SLOTS; i++) slots[i].group.visible = i === si;
     },
   };
