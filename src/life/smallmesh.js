@@ -425,11 +425,16 @@ export function fryGeo() {
   for (const s of [1, -1]) g.grid(8, 1, (u, v) => ({ position: [0.14 - u * 0.44, s * (0.05 + (1 - u) * 0.028 + v * 0.045 * Math.sin(u * 3.14)), 0], normal: [0, 0, 1], aux: [3, u, v, 0] }));
   return g.build();
 }
+/** The young bend like the grown: a wave that gets wider and shorter towards the tail (size, beat), and an even curve of the rear, 2.w: how far the tail is turned, rad. */
+const wriggle = (p, N, w, back, size, waves) => {
+  const a = back.mul(waves).add(back.mul(back).mul(2.2)).sub(w.x.mul(6.2832)).toVar(), swing = back.mul(back).mul(size).mul(w.z).toVar(), k = w.w.div(0.55).toVar();
+  p.z.addAssign(sin(a).mul(swing).add(k.mul(back).mul(back).mul(0.5))); p.x.addAssign(k.mul(k).mul(back).mul(back).mul(back).div(6)); // it keeps its length in the curve
+  return N.add(vec3(cos(a).mul(swing).mul(back.mul(4.4).add(waves)).add(sin(a).mul(back).mul(2 * size).mul(w.z)).add(k.mul(back)).mul(N.z), 0, 0));
+};
 export const fryPose = (st) => {
   const P = attribute('position', 'vec3'), N = attribute('normal', 'vec3'), A = attribute('aux', 'vec4'), w = st(2).toVar(), back = P.x.sub(0.3).negate().max(0);
   const yolk = abs(A.x.sub(2)).lessThan(0.3), c = vec3(0.17, -0.06, 0), p = select(yolk, P.sub(c).mul(smoothstep(0.16, 0, w.y)).add(c.add(vec3(0, 0.03, 0).mul(w.y))), P).toVar();
-  const a = back.mul(5.2).sub(w.x.mul(6.2832)), swing = back.mul(back).mul(0.42).mul(w.z); p.z.addAssign(sin(a).mul(swing));
-  const o = place(st, p, N.add(vec3(cos(a).mul(swing).mul(4), 0, 0).mul(abs(N.z)))); o.p = mix(o.p, st(0).xyz, step(1.5, w.y)); return o; // those that grew on are drawn by the next one
+  const o = place(st, p, wriggle(p, N, w, back, 0.5, 4.8)); o.p = mix(o.p, st(0).xyz, step(1.5, w.y)); return o; // those that grew on are drawn by the next one
 };
 export const frySurface = (rig, base) => () => {
   const A = varying(attribute('aux', 'vec4')), P = varying(attribute('position', 'vec3')), s2 = varying(rig.state(base)(2)), h = varying(rig.state(base)(5)).w, { N, s } = facing(), V = normalize(cameraPosition.sub(positionWorld));
@@ -462,10 +467,10 @@ const STRIPED = SC.young === 'striped';
 const who = (h, grown) => { const male = STRIPED ? float(0) : step(0.5, fract(h.mul(7.3))), lead = fract(h.mul(23.7)); return { male, lead, flame: male.mul(smoothstep(0.35, 0.8, lead)).mul(smoothstep(0.15, 0.7, grown)), warm: fract(h.mul(41.3)), mark: fract(h.mul(67.9)) }; };
 export const youngPose = (st) => {
   const P = attribute('position', 'vec3'), N = attribute('normal', 'vec3'), A = attribute('aux', 'vec4'), w = st(2).toVar(), back = P.x.sub(0.28).negate().max(0), grown = w.y.sub(2).clamp(0, 1);
-  const a = back.mul(4.6).sub(w.x.mul(6.2832)), swing = back.mul(back).mul(0.3).mul(w.z), p = P.toVar(); p.y.mulAssign(mix(0.85, 1.12, grown).mul(STRIPED ? 0.78 : 1)); // deeper in the body as they grow
+  const p = P.toVar(); p.y.mulAssign(mix(0.85, 1.12, grown).mul(STRIPED ? 0.78 : 1)); // deeper in the body as they grow
   const crest = abs(A.x.sub(2)).lessThan(0.3).and(P.y.greaterThan(0.06)).and(P.x.greaterThan(-0.05)).select(1, 0).mul(who(st(5).w, grown).flame).mul(A.z.mul(A.z)).mul(sin(A.y.mul(5.2).min(3.14))); p.y.addAssign(crest.mul(0.075)); p.x.subAssign(crest.mul(0.02));
-  const row = abs(A.w).mul(select(A.x.greaterThan(2.5), 1, 0)).mul(A.y).mul(sin(w.x.mul(6.2832).add(A.z.mul(0.9))).mul(0.05)); p.z.addAssign(sin(a).mul(swing).add(row.mul(A.w))); p.x.subAssign(row.mul(0.6));
-  const o = place(st, p, N.add(vec3(cos(a).mul(swing).mul(4), 0, 0).mul(abs(N.z)))); o.p = mix(st(0).xyz, o.p, step(1.5, w.y)); return o;
+  const row = abs(A.w).mul(select(A.x.greaterThan(2.5), 1, 0)).mul(A.y).mul(sin(w.x.mul(6.2832).add(A.z.mul(0.9))).mul(0.05)); p.z.addAssign(row.mul(A.w)); p.x.subAssign(row.mul(0.6));
+  const o = place(st, p, wriggle(p, N, w, back, 0.4, 4.2)); o.p = mix(st(0).xyz, o.p, step(1.5, w.y)); return o;
 };
 export const youngSurface = (rig, base) => () => {
   const A = varying(attribute('aux', 'vec4')), P = varying(attribute('position', 'vec3')), s2 = varying(rig.state(base)(2)), h = varying(rig.state(base)(5)).w, { N, s } = facing(), V = normalize(cameraPosition.sub(positionWorld)), grown = s2.y.sub(2).clamp(0, 1);

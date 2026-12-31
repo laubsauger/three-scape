@@ -372,21 +372,21 @@ const mossFronds = (renderer) => bake(renderer, 512, Fn(() => {
 })(), { name: 'moss fronds under water' });
 /** How each kind moves (see swayAt in leaf.js): broad thin blades have much drag, leathery ones are stiff (low soft), fine ones just follow. */
 export const MOTION = {
-  monteCarlo: { flutter: 0.0015, drag: 0.25, soft: 0.5, half: 0.006 },
-  hairgrass: { flutter: 0.004, drag: 0, soft: 1, half: 0.012 },
+  monteCarlo: { flutter: 0.0015, drag: 0.25, soft: 0.9, half: 0.006, part: 0.01 },
+  hairgrass: { flutter: 0.004, drag: 0, soft: 1, half: 0.012, part: 0.008 },
   rotala: { flutter: 0.004, drag: 0.35, soft: 1, half: 0.025 },
   coral: { flutter: 0.004, drag: 0.35, soft: 1, half: 0.025 },
   pogostemon: { flutter: 0.004, drag: 0.1, soft: 0.8, half: 0.012 },
   limnophila: { flutter: 0.004, drag: 0, soft: 1, half: 0.02 },
   mist: { flutter: 0.004, drag: 0, soft: 1, half: 0.02 },
-  staurogyne: { flutter: 0.004, drag: 0.3, soft: 0.5, half: 0.008 },
-  crypt: { flutter: 0.006, drag: 0.45, soft: 0.7, half: 0.025 },
-  vallisneria: { flutter: 0.02, drag: 0.3, soft: 1, half: 0.05 },
+  staurogyne: { flutter: 0.004, drag: 0.3, soft: 0.85, half: 0.008 },
+  crypt: { flutter: 0.006, drag: 0.45, soft: 0.8, half: 0.025 },
+  vallisneria: { flutter: 0.02, drag: 0.3, soft: 1, half: 0.05, part: 0.01 },
   anubias: { flutter: 0.001, drag: 0.1, soft: 0.22, half: 0.006 },
   buce: { flutter: 0.001, drag: 0.1, soft: 0.22, half: 0.006 },
   javaFern: { flutter: 0.008, drag: 0.4, soft: 0.7, half: 0.03 },
   bolbitis: { flutter: 0.004, drag: 0.35, soft: 0.7, half: 0.025 },
-  moss: { flutter: 0.0022, drag: 0, soft: 0.4, half: 0.01 },
+  moss: { flutter: 0.0022, drag: 0, soft: 0.7, half: 0.01, part: 0.01 },
   salvinia: { flutter: 0, drag: 0, soft: 0.3, half: 0.05 },
   frogbit: { flutter: 0.002, drag: 0, soft: 0.35, half: 0.05 },
 };
