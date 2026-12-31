@@ -177,7 +177,7 @@ export function steerRam(M, a) {
     }
     case 'clean stone': { if (a.pk || (t > (a.pkT || 0) && a.pkGo)) { if (peck(M, a, a.pk && a.pk.leg ? a.pkYaw : (a.pkYaw = Math.atan2(h[2] - a.z, h[0] - a.x)), -0.6)) { a.pkGo = false; a.pkT = t + 0.3 + a.rand() * 1.4; a.pkK = a.rand() * 6.28; } if (a.steep) return; break; } const k = (a.pkK ??= a.seed * 9); go([h[0] + Math.cos(k) * 0.5, h[1] + 0.32, h[2] + Math.sin(k) * 0.5], 0.7, 0.16); if (a.hover) a.pkGo = true; break; }
     case 'sift': {
-      if (a.pk) { if (peck(M, a, a.pkYaw, -0.65, (x, z) => digAt(M, x, z, -Math.cos(a.yaw), -Math.sin(a.yaw), 0.24, 0.02, 3))) { a.pausing = 1.4 + a.rand() * 2.4; a.hunger = clamp(a.hunger - 0.004, 0, 1); } if (a.steep) return; break; }
+      if (a.pk) { if (peck(M, a, a.pkYaw, -0.65, (x, z) => digAt(M, x, z, -Math.cos(a.yaw), -Math.sin(a.yaw), 0.22, 0.013, 3))) { a.pausing = 1.4 + a.rand() * 2.4; a.hunger = clamp(a.hunger - 0.004, 0, 1); } if (a.steep) return; break; }
       const l = go(a.goal, 0.75, 0.16); if (a.pausing > 0) { a.chew = true; a.hover = true; a.face = a.yaw; a.ws = Math.min(a.ws, 0.1); if ((a.pausing -= 1 / 12) > 0) break; // chews, level again, then the next place a few centimetres on
         const y = a.yaw + (a.rand() - 0.5) * 2, x = a.x + Math.cos(y) * 0.5, z = a.z + Math.sin(y) * 0.5; if (M.nav.clear(x, M.nav.bedAt(x, z) + 0.34, z) > 0.2 && Math.abs(x) < 11.4 && Math.abs(z) < 4) a.goal = [x, M.nav.bedAt(x, z) + 0.34, z]; break; }
       if (l < 0.18) { a.pkYaw = a.yaw; a.pk = { leg: 0, t }; }
@@ -236,11 +236,13 @@ const between = (a, [p, q]) => p + a.rand() * (q - p);
 const searched = (M, a, x, z) => Math.exp((a.searched[patch(x, z)] - M.t) / (FORGETS * (0.6 + 0.8 * a.seed)));
 const temper = (a, k) => { const s = Math.sin(a.seed * 531.7 + k * 41.3) * 9173.1; return (s - Math.floor(s)) * 2 - 1; }; // -1 to 1, fixed for life
 const snout = (a, o) => { const k = a.len * 0.36 * Math.cos(a.pitch); o[0] = a.x + Math.cos(a.yaw) * k; o[1] = a.z + Math.sin(a.yaw) * k; return o; };
+/** How likely a spot is still worth digging: 1 on level or heaped ground, a third where it is 8 mm down, next to nothing at 15. */
+const keen = (M, x, z) => Math.exp(-((Math.max(0, -(M.world.sand?.offset?.(x, z) ?? 0)) / 0.08) ** 2));
 /** What the snout does to the ground: stones fly, a little cloud, and a dent where the bed can be dug. */
 function digAt(M, x, z, dx, dz, r, deep, stones) {
   if (M.nav.sandAt(x, z) > -0.05) return;
-  M.world.sand?.dig?.(x, z, r, deep); M.world.sand?.push?.(x, z, dx, dz, r, deep * 0.6);
-  M.grains.push(x, z, r * 0.5, 0.35); M.grains.toss(x, z, dx, dz, stones); M.grains.toss(x, z, dx, dz, Math.round(deep * 120 + Math.random() * 2), 0.28); M.puff(x, z, 2); // a few fly, more just tumble aside
+  if (Math.random() < keen(M, x, z)) { M.world.sand?.dig?.(x, z, r, deep); M.world.sand?.push?.(x, z, dx, dz, r, deep * 0.6); }
+  M.grains.push(x, z, r * 0.5, 0.35); M.grains.toss(x, z, dx, dz, stones); M.grains.toss(x, z, dx, dz, Math.round(deep * 200 + Math.random() * 2), 0.28); M.puff(x, z, 2); // a few fly, more just tumble aside
 }
 /** Something shoots off close above the ground: a puff, a few stones and a shallow furrow behind it. */
 export function stir(M, a, k) { // k 0 to 1: how hard
@@ -270,7 +272,8 @@ export function thinkGang(M) {
   const G = M.gang; if (M.t < G.until || !G.spots.length || !M.by.cory.length) return;
   let best = null, bs = -1e9; const h = M.hour, night = M.day < 0.12, wild = [];
   for (let i = 0; i < 40 && wild.length < 5; i++) { const x = (M.rand() * 2 - 1) * (HALF.x - 0.8), z = (M.rand() * 2 - 1) * (HALF.z - 0.7); if (G.way.dist(x, z) > 1e5 || M.nav.hard(x, M.nav.bedAt(x, z) + 0.2, z) < 0.3) continue; const old = (G.been ||= []).filter((b) => Math.hypot(b[0] - x, b[1] - z) < 1.6).reduce((t, b) => Math.max(t, b[2]), -999); wild.push({ name: 'a corner they do not know well', p: [x, M.nav.bedAt(x, z), z], seen: old, room: 0.55 - 0.5 * M.nav.leaf(x, M.nav.bedAt(x, z) + 0.2, z) }); } // the whole floor is theirs, not only the places with a name
-  for (const s of G.spots.concat(wild)) { const d = Math.hypot(s.p[0] - G.p[0], s.p[2] - G.p[2]); if (d < 1.5) continue; const v = Math.min(d, 9) * 0.12 + Math.min(1.5, (M.t - s.seen) / 500) + M.rand() * 0.9 + s.room * 0.8 - (M.t - (G.shooed ?? -999) < 200 && Math.hypot(s.p[0] - M.ramHome[0], s.p[2] - M.ramHome[2]) < 2.4 ? 2 : 0); if (v > bs) { bs = v; best = s; } }
+  const tired = (p) => { let v = 0; for (let i = 0; i < 16; i++) v += 1 - keen(M, p[0] + Math.cos(i * 2.4) * 0.3 * Math.sqrt(i), p[2] + Math.sin(i * 2.4) * 0.3 * Math.sqrt(i)); return v / 8; }; // a place that is all dug over is left to settle
+  for (const s of G.spots.concat(wild)) { const d = Math.hypot(s.p[0] - G.p[0], s.p[2] - G.p[2]); if (d < 1.5) continue; const v = Math.min(d, 9) * 0.12 + Math.min(1.5, (M.t - s.seen) / 500) + M.rand() * 0.9 + s.room * 0.8 - tired(s.p) - (M.t - (G.shooed ?? -999) < 200 && Math.hypot(s.p[0] - M.ramHome[0], s.p[2] - M.ramHome[2]) < 2.4 ? 2 : 0); if (v > bs) { bs = v; best = s; } }
   if (!best) return;
   best.seen = M.t; (G.been ||= []).push([best.p[0], best.p[2], M.t]); if (G.been.length > 24) G.been.shift(); G.p = best.p; M.coryPile = best.p; G.way = M.nav.floorTo(best.p[0], best.p[2]); G.t0 = M.t; G.rest = M.rand() < (h > 11.5 && h < 15.5 ? 0.5 : 0.18);
   G.until = M.t + (night ? 500 : 300) + M.rand() * 300 + Math.min(20, ...M.by.cory.map((a) => G.way.dist(a.x, a.z))) * 2;
@@ -326,7 +329,7 @@ function pick(M, a, R) {
     const t = homeward(M, a) + (a.rand() - 0.5) * (i < 8 ? 2.4 : 6), r = 0.25 + a.rand() * R, x = clamp(a.x + Math.cos(t) * r, -HALF.x + 0.45, HALF.x - 0.45), z = clamp(a.z + Math.sin(t) * r, -HALF.z + 0.6, HALF.z - 0.6), y = M.nav.bedAt(x, z);
     if (M.nav.hard(x, y + 0.2, z) < 0.22) continue; const roof = M.nav.roofAt(x, z); if (roof < 0.12) continue; // wood, stone and what lies flat on the ground
     let s = (M.nav.sandAt(x, z) < 0 && !into ? 0.9 : 0) + (into ? 1.6 * Math.min(1, M.nav.leaf(x, y + 0.12, z) * 2) : -2.2 * M.nav.leaf(x, y + 0.2, z)) - Math.max(0, 0.32 - roof) * (into ? 1 : 4) - Math.max(0, Math.hypot(x - G.p[0], z - G.p[2]) - 1.3) * 0.5 * (0.5 + a.social) + a.rand() * 0.6 + Math.min(0.3, M.scent(x, z));
-    s -= 0.9 * searched(M, a, x, z); for (const b of M.by.cory) if (b !== a && Math.hypot((b.pit || b).x - x, (b.pit || b).z - z) < 0.5) s -= 0.7; // not where another one is at it
+    s -= 0.9 * searched(M, a, x, z) - clamp((M.world.sand?.offset?.(x, z) ?? 0) * 7, -1, 0.35); for (const b of M.by.cory) if (b !== a && Math.hypot((b.pit || b).x - x, (b.pit || b).z - z) < 0.5) s -= 0.7; // not where another one is at it
     if (s > bs) { bs = s; best = [x, 0, z]; }
   }
   return best || [G.p[0], 0, G.p[2]];
@@ -398,7 +401,7 @@ export function steerCory(M, a) {
   if (!a.probe && l > (a.state === 'pile rest' ? 0.35 : 0.2)) {
     const p = a.state === 'scurry' ? 1 : gait(M, a, false); if (!p) { stay(); return; }
     a.wx = dx / l; a.wz = dz / l; a.wy = 0; apart(1.35, 1.8); a.ws = a.state === 'scurry' ? 3.4 : (a.state === 'pile rest' ? 1.5 : 1 + a.active * 0.6) * p; a.nose = a.speed < 1.4 && a.state === 'forage' ? (a.even ? -0.12 : -0.06) : 0; a.chew = a.nose < -0.1;
-    if (a.chew && (a.nod -= 1 / 12) <= 0) { a.nod = 1.5 + a.rand() * 4; const x = a.x + f * a.len * 0.44, z = a.z + h * a.len * 0.44, s = a.rand() < 0.5 ? 1 : -1; digAt(M, x, z, -h * s, f * s, 0.11, 0.005, a.rand() < 0.3 ? 1 : 0); if (a.rand() < 0.5) M.world.silt?.puff?.(x, M.nav.live(x, z) + 0.02, z, 0.08, 0, 0); } // the barbels sift as it slides along
+    if (a.chew && (a.nod -= 1 / 12) <= 0) { a.nod = 1.5 + a.rand() * 4; const x = a.x + f * a.len * 0.44, z = a.z + h * a.len * 0.44, s = a.rand() < 0.5 ? 1 : -1; digAt(M, x, z, -h * s, f * s, 0.1, 0.003, a.rand() < 0.3 ? 1 : 0); if (a.rand() < 0.5) M.world.silt?.puff?.(x, M.nav.live(x, z) + 0.02, z, 0.08, 0, 0); } // the barbels sift as it slides along
     a.stuckT = (a.stuckT || 0) + 1 / 12; if (a.stuckT > 4) { a.stuckT = 0; a.goal = pick(M, a, 2); } avoid(M, a, 0.35, 0.8); a.wy = 0; return;
   }
   a.stuckT = 0; if (!a.probe && a.even && a.state === 'forage' && a.rand() < 0.88) { a.searched[patch(a.x + f * 0.2, a.z + h * 0.2)] = M.t; a.goal = ahead(); return; } // the snout stays on the sand, on it goes
@@ -408,7 +411,7 @@ export function steerCory(M, a) {
   if (a.lull > 0) { if ((a.lull -= 1 / 12) <= 0) { a.probe = 0; next(); } return; }
   // Snout into the ground, shoving and shaking; stones and dust fly to the sides.
   a.probe -= 1 / 12; a.digging = true; a.chew = true; const beat = M.t * (6 + 5 * a.seed) + 1.7 * Math.sin(M.t * (1.1 + a.seed)), shove = Math.max(0, Math.sin(beat)); a.nose = -0.2 - 0.05 * shove; a.shove = 0.12 * shove; a.wx += -h * 0.25 * Math.sin(beat * 1.45); a.wz += f * 0.25 * Math.sin(beat * 1.45);
-  if ((a.nod -= 1 / 12) <= 0) { a.nod = 0.26 + a.rand() * 0.3; const s = a.rand() < 0.5 ? 1 : -1, x = a.x + f * a.len * 0.42, z = a.z + h * a.len * 0.42; digAt(M, x, z, -h * s + f * 0.3, f * s + h * 0.3, 0.2, 0.012, 1 + ((a.rand() * 2.4) | 0)); }
+  if ((a.nod -= 1 / 12) <= 0) { a.nod = 0.32 + a.rand() * 0.36; const s = a.rand() < 0.5 ? 1 : -1, x = a.x + f * a.len * 0.42, z = a.z + h * a.len * 0.42; digAt(M, x, z, -h * s + f * 0.3, f * s + h * 0.3, 0.17, 0.007, 1 + ((a.rand() * 2.4) | 0)); }
   if (a.probe <= 0) { a.hunger = clamp(a.hunger - 0.003, 0, 1); if (a.rand() < 0.3) { a.probe = 1; a.lull = 0.8 + a.rand() * 3; } else { a.probe = 0; next(); } }
   function next() { // mostly a hop to the next grain or two, now and then a proper swim
     a.goal = a.rand() < 0.24 ? pick(M, a, 1.9) : ahead();
@@ -430,9 +433,9 @@ function digging(M, a, f, h, lie, apart) {
   lie();
   if (p.leg === 'in') {
     if (!p.for) { p.for = between(a, DIG.in); a.nod = 0.25; p.spill = 0.5; } a.digging = true; a.chew = true; const shove = Math.max(0, Math.sin(M.t * 7 + a.seed * 60)); a.buryT = 1; a.nose = -0.55 - 0.07 * shove; a.shove = 0.16 * shove; a.wx += -h * 0.3 * Math.sin(M.t * 5 + a.seed * 9); a.wz += f * 0.3 * Math.sin(M.t * 5 + a.seed * 9); // bores in with its tail working, and swings its head
-    if ((a.nod -= 1 / 12) <= 0) { a.nod = 0.3 + a.rand() * 0.25; const s = a.rand() < 0.5 ? 1 : -1; digAt(M, step2[0] + f * 0.03, step2[1] + h * 0.03, -f * 0.35 - h * s * 0.3, -h * 0.35 + f * s * 0.3, 0.15, 0.02, 1 + ((a.rand() * 2) | 0)); }
+    if ((a.nod -= 1 / 12) <= 0) { a.nod = 0.34 + a.rand() * 0.3; const s = a.rand() < 0.5 ? 1 : -1; digAt(M, step2[0] + f * 0.03, step2[1] + h * 0.03, -f * 0.35 - h * s * 0.3, -h * 0.35 + f * s * 0.3, 0.14, 0.012, 1 + ((a.rand() * 2) | 0)); }
     if ((p.spill -= 1 / 12) <= 0) { p.spill = 0.45 + a.rand() * 0.3; spill(0.16); }
-    if (t > p.for) { a.searched[patch(p.x, p.z)] = M.t; p.left--; if (a.rand() < DIG.find * 2 * p.rich) { p.left += 2; a.hunger = clamp(a.hunger - 0.02, 0, 1); p.rich *= 0.75; if (!(M.gang.find && M.t - M.gang.find.t < 70)) { M.gang.find = { x: p.x, z: p.z, t: M.t, by: a }; a.found = M.gang.find; } } to('out'); }
+    if (t > p.for) { a.searched[patch(p.x, p.z)] = M.t; p.left -= a.rand() < keen(M, p.x, p.z) ? 1 : 2; if (a.rand() < DIG.find * 2 * p.rich) { p.left += 2; a.hunger = clamp(a.hunger - 0.02, 0, 1); p.rich *= 0.75; if (!(M.gang.find && M.t - M.gang.find.t < 70)) { M.gang.find = { x: p.x, z: p.z, t: M.t, by: a }; a.found = M.gang.find; } } to('out'); }
     return;
   }
   // Backs out with the pectorals, chews and lets the sand trickle from its gills.
@@ -444,7 +447,7 @@ function squeeze(M, a, f, h, lie) {
   const g = a.gap; if (!g || a.stateT > 26) { a.until = 0; lie(); return; } const run = (q, v) => { const x = q[0] - a.x, z = q[1] - a.z, l = Math.hypot(x, z) || 1; a.wx = x / l; a.wz = z / l; a.wy = 0; a.ws = v; return l; };
   if (a.gapLeg === 0) { if (run(g.out, 1.2) < 0.25) { a.gapLeg = 1; a.gapT0 = M.t; } avoid(M, a, 0.3, 0.6); a.wy = 0; if (a.stateT > 9) a.until = 0; }
   else if (a.gapLeg === 1) { const l = run(g.in, 0.6); a.spreadT = 0.1; if (Math.abs(wrap(Math.atan2(a.wz, a.wx) - a.yaw)) > 0.5) a.ws = 0.25; if (l < 0.18 || M.t - a.gapT0 > 7) { a.gapLeg = 2; a.gapT0 = M.t + 1.5 + a.rand() * 5; a.nod = 0.4; } }
-  else if (a.gapLeg === 2) { lie(); a.spreadT = 0.2; if (a.seed > 0.4) { a.digging = a.chew = true; a.nose = -0.3; if ((a.nod -= 1 / 12) <= 0) { a.nod = 0.5 + a.rand() * 0.4; digAt(M, a.x + f * a.len * 0.4, a.z + h * a.len * 0.4, -f, -h, 0.14, 0.01, 1); } } if (M.t > a.gapT0) { a.gapLeg = 3; a.gapT0 = M.t; } }
+  else if (a.gapLeg === 2) { lie(); a.spreadT = 0.2; if (a.seed > 0.4) { a.digging = a.chew = true; a.nose = -0.3; if ((a.nod -= 1 / 12) <= 0) { a.nod = 0.5 + a.rand() * 0.4; digAt(M, a.x + f * a.len * 0.4, a.z + h * a.len * 0.4, -f, -h, 0.13, 0.006, 1); } } if (M.t > a.gapT0) { a.gapLeg = 3; a.gapT0 = M.t; } }
   else { run(g.out, 0.4); a.hover = true; a.face = a.yaw; a.brake = 0.5; if (Math.hypot(a.x - g.in[0], a.z - g.in[1]) > 0.55 || M.t - a.gapT0 > 4) a.until = 0; }
 }
 /** Keeps a bottom fish on the bed: follows the slope and settles on its fins. */
@@ -452,9 +455,10 @@ export function ground(M, a, dt) {
   if (!a.low || a.esc > 0.1) { a.gv = (a.gv || 0) * Math.exp(-dt * 6); a.y += a.gv * dt; return; }
   a.rise = (a.rise || 0) + (Math.min(a.speed, 3) * (a.even ? 0.015 : 0.03) - (a.rise || 0)) * (1 - Math.exp(-dt * 6));
   a.bury = (a.bury || 0) + ((a.buryT || 0) - (a.bury || 0)) * (1 - Math.exp(-dt * 4)); const tip = (a.tilt || 0) - a.pitch;
-  const f = Math.cos(a.yaw), h = Math.sin(a.yaw), seat = M.nav.bedTop(a.x, a.z) + a.len * 0.115 + a.rise + Math.max(0, tip) * a.len * 0.26 * (1 - a.bury) + Math.max(0, -tip - 0.05) * a.len * 0.3; // rises with each burst, at the tail when it noses down, and in front when it props itself up
+  const f = Math.cos(a.yaw), h = Math.sin(a.yaw), E = a.len * 0.4, at = (k) => M.nav.live(a.x + f * k, a.z + h * k), front = (at(E) + at(E * 0.65)) / 2, back = (at(-E) + at(-E * 0.65)) / 2;
+  const seat = Math.max(M.nav.bedTop(a.x, a.z), (front + back) / 2) + a.len * 0.115 + a.rise + Math.max(0, tip) * a.len * 0.26 * (1 - a.bury) + Math.max(0, -tip - 0.05) * a.len * 0.3; // rises with each burst, at the tail when it noses down, and in front when it props itself up
   a.gv = (a.gv || 0) + (clamp((seat - a.y) * 8, -0.42, 1.6) - (a.gv || 0)) * (1 - Math.exp(-dt * 14)); a.y = Math.max(a.y + a.gv * dt, seat - 0.09); // sinks no faster than a fish with its fins out
-  const E = a.len * 0.4, slope = clamp(Math.atan2(M.nav.bedAt(a.x + f * E, a.z + h * E) - M.nav.bedAt(a.x - f * E, a.z - h * E), 2 * E), -0.45, 0.45); // over its whole length, so that no edge tips it over
+  const slope = clamp(Math.atan2(front - back, 1.65 * E), -0.45, 0.45); // of the ground as it lies now, over its whole length, so that no edge tips it over
   a.pattern = a.patternT = clamp(1 - (a.y - seat) / 0.12, 0, 1); // how closely it sits, for the shade under it
   a.slope = (a.slope || 0) + (slope * 0.8 - (a.slope || 0)) * (1 - Math.exp(-dt * 7)); a.tilt = a.slope;
 }

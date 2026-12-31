@@ -160,7 +160,7 @@ export function buildLife(world) {
   }
   let slowT = 0, eventT = 0, lastDay = 1;
   function step(dt) {
-    M.t += dt; M.clock = U.time.value; M.day = sim.day ?? world.lights.daylight; M.hour = sim.hour ?? world.lights.hour; M.flow = U.flow.value; M.excite *= Math.exp(-dt / 25);
+    nav.follow(dt); M.t += dt; M.clock = U.time.value; M.day = sim.day ?? world.lights.daylight; M.hour = sim.hour ?? world.lights.hour; M.flow = U.flow.value; M.excite *= Math.exp(-dt / 25);
     if (M.day - lastDay > 0.3 || lastDay - M.day > 0.3) { for (const a of by.cardinal) if (rand() < 0.3) startle(M, a, a.x + rand() - 0.5, a.z + rand() - 0.5, 0.6, rand() * 0.2); lastDay = M.day; } // a sudden switch frightens everyone
     lastDay += (M.day - lastDay) * Math.min(1, dt * 0.5);
     for (const a of agents) if (Number.isFinite(a.x + a.y + a.z + a.yaw)) { const g = (a.good ||= [0, 0, 0, 0]); g[0] = a.x; g[1] = a.y; g[2] = a.z; g[3] = a.yaw; } else recover(a);

@@ -198,6 +198,19 @@ export function createNav(world) {
   }
   const swimmable = way.map((d, q) => (d >= 0 && leaf((q % NX) * C - HALF.x, (((q / NX) | 0) % NY) * C, ((q / NX / NY) | 0) * C - HALF.z) < 0.42 ? 1 : 0));
 
+  // Dug ground is another ground: heights, slopes and the places of everything that walks go along with it, a few in each frame, all of them within a second.
+  const soft = []; if (world.sand?.surface) for (let q = 0; q < bed.length; q++) if (sand[q] < 0.3) soft.push(q);
+  const loose = world.sand?.surface ? good.filter((n) => n.kind === 'bed' && !n.top && sandAt(n.x, n.z) < 0.3) : []; let turnB = 0, turnN = 0;
+  const follow = (dt) => {
+    const share = Math.min(1, dt * 1.5);
+    for (let i = Math.min(soft.length, Math.ceil(soft.length * share)); i--; ) { const q = soft[(turnB = (turnB + 1) % soft.length)]; bed[q] = floor.h[q] = live((q % BX) / B - HALF.x, ((q / BX) | 0) / B - HALF.z); }
+    for (let i = Math.min(loose.length, Math.ceil(loose.length * share)); i--; ) {
+      const n = loose[(turnN = (turnN + 1) % loose.length)], y = live(n.x, n.z) + (n.sand ? 0.006 : 0.035), was = n.base ?? n.y; if (Math.abs(y - was) < 0.002) continue;
+      const e = 0.2, gx = (live(n.x - e, n.z) - live(n.x + e, n.z)) / (2 * e), gz = (live(n.x, n.z - e) - live(n.x, n.z + e)) / (2 * e), l = Math.hypot(gx, 1, gz);
+      n.y = n.base !== undefined && n.y > n.base + 1e-4 ? Math.max(n.y, y) : y; if (n.base !== undefined) n.base = y; n.nx = gx / l; n.ny = 1 / l; n.nz = gz / l; // a leaf that lies there still carries whoever walks on it
+    }
+  };
+
   const nav = {
     /** Steps through open water to a place from every cell, for along(). */
     flood(p) {
@@ -258,7 +271,7 @@ export function createNav(world) {
       for (let R = 2; R <= 8 && !best; R += 2) for (let i = i0 - R; i <= i0 + R; i++) for (let j = j0 - R; j <= j0 + R; j++) for (let k = k0 - R; k <= k0 + R; k++) { if (i < 0 || j < 0 || k < 0 || i >= NX || j >= NY || k >= NZ) continue; const d = way[i + NX * (j + NY * k)]; if (d < 0) continue; const px = i * C - HALF.x, py = j * C, pz = k * C - HALF.z; if (R < 5 && hard((x + px) / 2, (y + py) / 2, (z + pz) / 2) < 0.08) continue; const s = d + Math.hypot(px - x, py - y, pz - z) * 2; if (s < bd) { bd = s; best = [px, py, pz]; } }
       if (!best) return false; const l = Math.hypot(best[0] - x, best[1] - y, best[2] - z) || 1; out[0] = (best[0] - x) / l; out[1] = (best[1] - y) / l; out[2] = (best[2] - z) / l; return true;
     },
-    bedAt, live, sandAt, leaf, nodes: good, C,
+    bedAt, live, sandAt, follow, leaf, nodes: good, C,
     /** Distance to rock, wood, bed, glass and surface; positive in open water. */
     clear: (x, y, z) => Math.min(hard(x, y, z), y - bedAt(x, z), HALF.x - Math.abs(x), HALF.z - Math.abs(z)),
     hard,

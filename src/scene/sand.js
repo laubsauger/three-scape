@@ -12,6 +12,7 @@ const DEEP = 0.5, STILL = 0.0006, FAR = 0.6, // most a cell may sink or rise; ex
   LEAN = 0.38, CREEP = 0.0003, PALE = 420, ROLLS = 0.42; // slope at which creep stops and its share per second; seconds until turned ground looks like the rest; slope on which a loose stone rolls
 // By kind (sand, gravel, soil): how fast handling makes a mark last, per unit of depth moved; share of an unworn mark that spreads per second; the same for the current, which reaches worn ground too.
 const HOLD = [12, 18, 26], BLUR = [0.004, 0.002, 0.0008], DRIFT = [0.00001, 0, 0.000002], FORGET = 1500; // FORGET: seconds in which half worn ground loses its memory
+const REACH = 0.24, LEVEL = 0.09, EVEN = 0.0004; // what digging alone can sink or heap; from about this height on the ground evens out, and its share per second: small marks last, big trenches fill again
 const FORMAT = 0x44534e31, HEAD = 12; // saved ground: mark and version, print of the layout, number of cells; one bit for every cell; five bytes for each changed one
 const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
 const NEAR = [[1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [-1, -1], [1, -1], [-1, 1]].map(([i, j]) => [i, j, i + j * W, Math.hypot(i * CX, j * CZ)]);
@@ -70,7 +71,7 @@ export function createSand(at, lag = false) {
   const work = (c, t) => { wear[c] = Math.min(1, wear[c] + t * HOLD[kind[c]]); };
   const turn = (c, k) => { fresh[c] = Math.max(fresh[c], Math.min(1, k)); };
   // The deeper a spot is dug already, the less comes out of it, and the higher it is heaped, the less stays on it: hours of work cannot empty or flood it.
-  const gives = (c) => Math.min(1, (2 * (lo[c] - off[c])) / lo[c]), holds = (c) => (hi[c] > off[c] ? Math.min(1, (2 * (hi[c] - off[c])) / hi[c]) : 0);
+  const gives = (c) => { const m = Math.min(REACH, -lo[c]); return clamp((2 * (m + off[c])) / m, 0, 1); }, holds = (c) => { const m = Math.min(REACH, hi[c]); return m > off[c] ? Math.min(1, (2 * (m - off[c])) / m) : 0; };
   /** Takes a bowl out of the ground. Returns the volume, in cells times height. */
   const take = (x, z, r, depth) => { let v = 0; disc(x, z, r, 1, (c, d) => { const t = lo[c] < 0 ? Math.min(depth * bowl(d) * gives(c), off[c] - lo[c]) : 0; if (t > 0) { off[c] -= t; v += t; work(c, t); turn(c, bowl(d) * Math.min(1, depth * 25)); stir(c); } }); return v; };
   /** Lays a volume down with the given profile, wherever there is room. Returns what found none. */
@@ -162,8 +163,8 @@ export function createSand(at, lag = false) {
         if (fresh[c]) { fresh[c] = live ? fresh[c] * Math.exp(-1 / PALE) : 0; show(c); }
         for (let m = 0; m < 4; m++) {
           const e = c + REL[m], step = off[c] - off[e], size = Math.abs(step); if (size < 0.0004) continue;
-          const a = step > 0 ? c : e, b = step > 0 ? e : c, k = kind[a], worn = (wear[a] + wear[b]) / 2, share = old[e] ? 0.5 : 1; // a gives, b takes; where both are on the round, each does half
-          const t = Math.min((size * (BLUR[k] * (1 - worn) ** 3 + DRIFT[k]) + Math.max(0, size - LEAN * NEAR[m][3]) * CREEP) * share, off[a] - lo[a], hi[b] - off[b]); if (t <= 1e-9) continue;
+          const a = step > 0 ? c : e, b = step > 0 ? e : c, k = kind[a], worn = (wear[a] + wear[b]) / 2, big = clamp((Math.max(Math.abs(off[a]), Math.abs(off[b])) - LEVEL) * 10, 0, 3), share = old[e] ? 0.5 : 1; // a gives, b takes; where both are on the round, each does half
+          const t = Math.min((size * (BLUR[k] * (1 - worn) ** 3 + DRIFT[k] + EVEN * big) + Math.max(0, size - LEAN * NEAR[m][3]) * CREEP) * share, off[a] - lo[a], hi[b] - off[b]); if (t <= 1e-9) continue;
           off[a] -= t; off[b] += t; if (size > room[a * 8 + (a === c ? m : m ^ 1)] + 2 * STILL) wake(a); // blurred too steep: it slides
           live = true; for (const q of [c, e]) show(q);
           if (!old[e]) { old[e] = 1; aged[nOld++] = e; }
@@ -207,6 +208,18 @@ export function createSand(at, lag = false) {
       }
       catchUp();
       return true;
+    },
+    /** Time that went by unseen: whatever is sunk or heaped further than `most` slumps, by moving matter to its neighbours only, until it is not. */
+    mend(most = 0.16) {
+      const moved = new Uint8Array(n); let any = false;
+      for (let pass = 0, busy = true; busy && pass < 600; pass++) {
+        busy = false;
+        for (let c = 0; c < n; c++) if (Math.abs(off[c]) > most) {
+          busy = true; for (let k = 0; k < 4; k++) { const [i, j, d] = NEAR[k], x = (c % W) + i, z = ((c / W) | 0) + j; if (x < 0 || z < 0 || x >= W || z >= H) continue;
+            const e = c + d, a = off[c] > off[e] ? c : e, b = a === c ? e : c, t = Math.min((off[a] - off[b]) * 0.12, off[a] - lo[a], hi[b] - off[b]); if (t > 1e-9) { off[a] -= t; off[b] += t; moved[a] = moved[b] = 1; any = true; } }
+        } else if (moved[c] && (pass & 1)) { const e = c + 1 < n && (c + 1) % W ? c + 1 : c - 1, f = c + W < n ? c + W : c - W; for (const q of [e, f]) { const a = off[c] > off[q] ? c : q, b = a === c ? q : c, t = Math.min((off[a] - off[b]) * 0.12, off[a] - lo[a], hi[b] - off[b]); if (t > 1e-9) { off[a] -= t; off[b] += t; moved[q] = 1; } } }
+      }
+      for (let c = 0; c < n; c++) if (moved[c]) { if (hi[c] || lo[c]) stir(c); else mark(c); } if (any) catchUp(); return any;
     },
     /** Hands every cell that changed since the last call to f(cell, offset, fresh, drift x, drift z). Returns whether there was any. */
     flush(f) { const any = nDirty > 0; for (let i = 0; i < nDirty; i++) { const c = dirty[i]; isDirty[c] = 0; f(c, seenOff[c], seenFresh[c], seenDrift[c * 2], seenDrift[c * 2 + 1]); } nDirty = 0; urgent = false; return any; },

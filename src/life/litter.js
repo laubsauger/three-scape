@@ -96,8 +96,10 @@ export function litterOf(world) {
     const weight = (a) => cl(a.len ** 3 / 0.1, 0.02, 1), near = [];
     const heft = (f) => cl(1.25 - 0.55 * f.s.x, 0.3, 1); // a large soaked leaf gives way slowly, and whoever leans on it slides along it
     L.awake = awake; L.wake = wake; L.meet = (f, a) => { pose(a); return meet(f, a); };
+    let turnF = 0; const under = (f) => world.sand?.surface?.(f.p.x, f.p.z) ?? 0;
     return L.step = (dt) => {
       t += dt; near.length = 0;
+      if (loose.length) { const f = loose[(turnF = (turnF + 1) % loose.length)], h = under(f); if (f.up || f.lay === undefined) f.lay = h; else if (Math.abs(h - f.lay) > 0.025 && wake(f)) f.lay = h; } // its ground was dug away or heaped up: it settles anew
       for (const a of M.agents) if (!a.air && !a.gone && a.species !== 'frog' && a.y - soft[cell(a.x, a.z)] < a.len * 0.7 + 0.5) near.push(a);
       for (const a of near) {
         const k = weight(a), v = (a.speed || 0) * a.len, walks = !a.swims; let posed = false;

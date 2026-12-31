@@ -11,7 +11,7 @@ export function createHistory(world) {
   const { sand } = world; let ready = false, due = 0, last = '';
   const print = (b) => { let h = b.length; for (let i = 0; i < b.length; i++) h = Math.imul(h ^ b[i], 16777619); return String(h); };
   const save = () => { if (!ready) return; const bytes = sand.save(), p = print(bytes); if (p === last) return; last = p; at('readwrite', (s) => s.put({ version: VERSION, at: Date.now(), sand: bytes }, TANK)).catch(() => {}); };
-  if (sand?.save) kept.then((r) => { if (r?.version === VERSION && sand.load(r.sand)) last = print(sand.save()); ready = true; });
+  if (sand?.save) kept.then((r) => { if (r?.version === VERSION && sand.load(r.sand)) { last = print(sand.save()); sand.mend(); } ready = true; });
   document.addEventListener('visibilitychange', () => { if (document.hidden) save(); }); addEventListener('pagehide', save);
   return {
     has: !!sand?.save, save,
