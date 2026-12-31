@@ -127,7 +127,7 @@ const KEEN = new Set(['drive', 'threaten', 'chase', 'court']); // face to face w
 export function swim(M, a, dt) {
   const L = a.len, sp = a.gait, me = (a.me ||= own(a)), r = a.rand, t = M.t * me.pace;
   if (a.pend > 0 && (a.pend -= dt) <= 0) { a.pend = 0; fireStartle(M, a); }
-  const free = a.tight || KEEN.has(a.state), row1 = Math.max(0, -Math.cos(a.pec - 0.5)), work = 1 + 0.7 * Math.cos(12.566 * (1.1 - a.phase)); a.rows = false; // row1: the pectorals sweep back; work: the tail crosses the middle, twice a beat
+  const free = a.tight || KEEN.has(a.state), row1 = Math.max(0, -Math.cos(a.pec - 0.5)), work = 1 + 0.6 * Math.cos(12.566 * (1.1 - a.phase)); a.rows = false; // row1: the pectorals sweep back; work: the tail crosses the middle, twice a beat
   const still = a.face !== null || a.hover, flat = Math.hypot(a.wx, a.wz), flee = a.esc > 0; let want = still ? 0 : a.ws * (1 - 0.5 * clamp(a.thick || 0, 0, 1)), /* thick: 0 in open water, 1 deep in plants */ ty = a.yaw, maxTurn = sp.turn * me.turn, gain = sp.gain, quick = sp.quick, ampT = sp.glide * (0.4 + 0.6 * clamp(a.speed, 0, 1)), freqT = 1.1 + 0.5 * a.speed;
   if (a.face !== null) ty = a.face; else if (flat > 0.2) ty = Math.atan2(a.wz, a.wx);
   if (!(a.hesT > M.t - 60)) a.hesT = M.t + r() * sp.pause[1];
@@ -189,7 +189,7 @@ export function swim(M, a, dt) {
 
   // Travel: forward along the nose, plus small sculled corrections and the drift of the water.
   const cp = Math.cos(a.pitch), v = a.speed * L * dt;
-  const side = Math.min(a.ws, sp.scull) * L, across = still && !free ? -0.65 * (a.wz * Math.cos(a.yaw) - a.wx * Math.sin(a.yaw)) : 0, kx = still ? (a.wx - across * Math.sin(a.yaw)) * side : 0, kz = still ? (a.wz + across * Math.cos(a.yaw)) * side : 0, /* fins row a fish forward and back, hardly sideways */ ky = a.steep ? 0 : a.wy * (still ? side : a.ws * L * 0.35);
+  const side = Math.min(a.ws, sp.scull) * L, across = still && !free ? (sp.slip - 1) * (a.wz * Math.cos(a.yaw) - a.wx * Math.sin(a.yaw)) : 0, kx = still ? (a.wx - across * Math.sin(a.yaw)) * side : 0, kz = still ? (a.wz + across * Math.cos(a.yaw)) * side : 0, /* fins row a fish forward and back, hardly sideways */ ky = a.steep ? 0 : a.wy * (still ? side : a.ws * L * 0.35);
   const e = ease(2.6, dt);
   const clr = a.low ? M.nav.clearLow : M.nav.clear;
   const margin = a.tight ? 0.02 : a.free > M.t ? a.margin * (a.deep > 4 ? 0.02 : 0.45) : a.steep && a.pk ? a.margin * 0.3 : a.margin; // squeezing out of a tight spot
