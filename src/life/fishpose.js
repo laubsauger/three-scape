@@ -4,6 +4,7 @@
 import { vec3, float, floor, fract, attribute, sin, cos, sign, abs, mix, smoothstep, max, exp, normalize, select } from 'three/tsl';
 import { rot } from './rig.js';
 import { PIVOT, PART } from './fishmesh.js';
+import { WAVE } from './motion.js';
 
 const TAU = Math.PI * 2;
 const spine = (st) => {
@@ -12,10 +13,11 @@ const spine = (st) => {
   const turned = (x) => { const u = x.max(-0.8); return select(x.greaterThan(0), w.z.mul(x).mul(0.25), w.z.mul(u).sub(b.mul(u).mul(u))); };
   return (x, lag) => { // x is measured from the pivot, positive to the head. Returns centre and heading of the spine there.
     const s = float(PIVOT).sub(x).div(1.25).clamp(0, 1.15).toVar();
-    const A = s.mul(s).mul(0.1625).sub(s.mul(0.0825)).add(0.02).mul(w.y).mul(1.25);
-    const dA = s.mul(0.325).sub(0.0825).mul(w.y);
-    const f = s.sub(w.x).mul(TAU).sub(lag).toVar();
-    const slope = dA.mul(sin(f)).add(A.mul(TAU / 1.25).mul(cos(f))).negate().toVar(), z = A.mul(sin(f)).toVar();
+    const soft = s.sub(WAVE.from).max(0).toVar(); // the rear third and the tail bend most, see WAVE in motion.js
+    const A = s.mul(s).mul(0.1625).sub(s.mul(0.0825)).add(0.02).add(soft.mul(soft).mul(WAVE.whip)).mul(w.y).mul(1.25);
+    const dA = s.mul(0.325).sub(0.0825).add(soft.mul(2 * WAVE.whip)).mul(w.y);
+    const f = s.add(soft.mul(soft).mul(WAVE.swirl)).sub(w.x).mul(TAU).sub(lag).toVar();
+    const slope = dA.mul(sin(f)).add(A.mul(TAU / 1.25).mul(soft.mul(2 * WAVE.swirl).add(1)).mul(cos(f))).negate().toVar(), z = A.mul(sin(f)).toVar();
     const at = float(x).toVar(), step = at.div(4).toVar(), cx = float(0).toVar(), cz = float(0).toVar();
     for (let i = 0; i < 4; i++) { const h = turned(step.mul(i + 0.5)).toVar(); cx.addAssign(cos(h).mul(step)); cz.addAssign(sin(h).mul(step)); } // summed up along the body, so it keeps its length in any bend
     const h = turned(at).toVar(), c = cos(h).toVar(), q = sin(h).toVar(), inv = slope.mul(slope).add(1).inverseSqrt().toVar();

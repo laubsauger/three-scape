@@ -16,7 +16,7 @@ import * as bottom from './bottom.js';
 import * as walk from './walkers.js';
 import * as land from './land.js';
 import { createBits } from './bits.js';
-import { MOTION } from './motion.js';
+import { MOTION, waveSize } from './motion.js';
 import { createGrains } from './grains.js';
 import { makeLoaches, thinkLoach, moveLoach, spineAt, writeLoach } from './loach.js';
 import { collide, dodge, offWalls, remeasure } from './collide.js';
@@ -187,7 +187,7 @@ export function buildLife(world) {
       if (a.gone || a.leafOn || a.state === 'buried' || (a.y > WATER_Y + 0.3 && !a.fly) || !(a.swims || a.fly || a.trail || a.anim || a.species === 'snail')) continue;
       const v = a.trail ? a.speed || 0 : a.swims && !a.fly && !a.attached ? a.speed * a.len : 0, o = (a.mass ||= {}), [h, w] = bulkOf(a.species), q = a.q, L = a.len;
       o.d = (a.x - c.x) ** 2 + (a.y - c.y) ** 2 + (a.z - c.z) ** 2; o.r = L * h; o.b = L * w; o.x = a.x; o.y = a.y; o.z = a.z; o.ax = o.ay = o.az = 0;
-      const beat = a.swims && !a.air && !a.attached ? 0.78 * a.amp * a.freq * L * Math.cos((0.9 - a.phase) * 6.283) : 0; // the tail throws the water, and what hangs in it, from side to side
+      const beat = a.swims && !a.air && !a.attached ? 6.283 * waveSize(1) * a.amp * a.freq * L * Math.cos((0.9 - a.phase) * 6.283) : 0; // the tail throws the water, and what hangs in it, from side to side
       o.vx = (v ? Math.cos(a.yaw) * v : a.vx || 0) - Math.sin(a.yaw) * beat; o.vy = v ? Math.sin(a.pitch) * v : a.vy || 0; o.vz = (v ? Math.sin(a.yaw) * v : a.vz || 0) + Math.cos(a.yaw) * beat;
       if (a.trail) { // a loach winds: two pieces, each straight enough
         const t = (a.mass2 ||= {}), put = (o, s, e) => { spineAt(a, s, P1); spineAt(a, e, P2); o.x = (P1[0] + P2[0]) / 2; o.y = (P1[1] + P2[1]) / 2; o.z = (P1[2] + P2[2]) / 2; o.ax = (P1[0] - P2[0]) / 2; o.ay = (P1[1] - P2[1]) / 2; o.az = (P1[2] - P2[2]) / 2; };

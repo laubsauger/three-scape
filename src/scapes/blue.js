@@ -78,6 +78,7 @@ export default base({
       c.assign(mix(c, vec3(0.02, 0.014, 0.01), ink.mul(0.93))); c.mulAssign(light.mul(0.3).add(0.7)); return { c, ink, gp: vec4(560, 0.4, 0.03, 0.35), m: float(0) };
     },
   },
+  young: 'striped', // their young wear the parents' three lines from early on
   iris: { cardinal: [0xc8ccd0, 0x4a5a78, 0x9098a0] }, flesh: { cardinal: 0x5a5a72, rummynose: 0x8a7a5c, ram: 0x4a3a20 },
   fins: { cardinal: [0x4a5a90, 0xb89a40, 0.35, 0.65], rummynose: [0xa89a80, 0xb0a080, 0.3, 0.6], ram: [0x8a7a50, 0xb8a060, 0.3, 0.7] },
 });
