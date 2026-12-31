@@ -254,14 +254,14 @@ const SKIN = {
 const COUNT = { cardinal: 32, rummynose: 33, ram: 25, cory: 26, oto: 26, hatchet: 31, kuhli: 85 };
 const IRIS = { // ring near the pupil, upper iris, lower iris
   cardinal: [0x3c5c60, 0x18a4c4, 0x2a3032], rummynose: [0x8a6430, 0xa03018, 0x5c4438], ram: [0xe8c878, 0x8a4a26, 0xb88c4a],
-  cory: [0xe8b35c, 0x7a5a30, 0xb08a50], oto: [0xe6c070, 0x7d6434, 0xc0a468], hatchet: [0xe8dca0, 0x5d5430, 0x9a9880], kuhli: [0x6a4a30, 0x2a1a10, 0x3e2a1c], ...SC.iris,
+  cory: [0xa8845a, 0x3e3020, 0x66523a], oto: [0xe6c070, 0x7d6434, 0xc0a468], hatchet: [0xe8dca0, 0x5d5430, 0x9a9880], kuhli: [0x6a4a30, 0x2a1a10, 0x3e2a1c], ...SC.iris,
 };
 
 const GN0 = (k, N) => normalize(N.add(vec3(0, k.lift || 0.4, 0)));
 const BAND = 0.95; // how strongly the blue line answers to soft light
 const FLESHY = { cardinal: 0x7a1410, rummynose: 0x8a8a50, ram: 0x4a4636, hatchet: 0x9a9060, cory: 0x5a4a34, oto: 0x6a5a3a, kuhli: 0x7a4028, ...SC.flesh };
 export function bodySurface(name, sp, rig, base) {
-  const PUP = { cardinal: 0.62, rummynose: 0.59, hatchet: 0.54, ram: 0.46 }[name] || 0.5; // pupil radius, 1 is the rim of the iris
+  const PUP = { cardinal: 0.62, rummynose: 0.59, hatchet: 0.54, ram: 0.46, cory: 0.62 }[name] || 0.5; // pupil radius, 1 is the rim of the iris
   const NOTCH = { cardinal: 0.07, rummynose: 0.08, cory: 0.08, oto: 0.05, kuhli: 0, ram: 0.17, hatchet: 0.13 }[name] ?? 0.12; // how far the pupil runs out in front
   const SMALL = name === 'cardinal' || name === 'rummynose'; // their eyes are a few pixels wide: no drawn ring, a stronger glint
   const CUT = tailEnd(sp), EY = eyeFrame(sp), ax = (v) => vec3(...v);
@@ -375,7 +375,7 @@ export function bodySurface(name, sp, rig, base) {
       const into = vec3(dot(V, ef), dot(V, eu), dot(V, eo).max(0.3)).toVar(); // clamped, so a grazing look does not run off under the rim
       const disc = ed.xy.sub(into.xy.mul(ed.z.mul(DOME).sub(0.1).max(0).div(into.z))).toVar(); // where this line of sight meets the iris
       const h = disc.sub(vec2(sin(s4.x), sin(s4.y)).mul(0.42)).toVar(), hr = length(h).toVar(), hd = h.div(hr.max(0.01)).toVar();
-      const nose = hd.x.mul(0.96).sub(hd.y.mul(0.28)).max(0), ang = hr.mul(hd.y.mul(hd.y).mul(0.05).oneMinus()).sub(nose.pow(5).mul(NOTCH)).toVar(), soft = fwidth(ang).max(0.012).toVar(); // a pear: round, with a small gap in front of the lens
+      const nose = hd.x.mul(0.96).sub(hd.y.mul(0.28)).max(0), ang = hr.mul(hd.y.mul(hd.y).mul(name === 'cory' ? 0.24 : 0.03).add(1)).sub(nose.pow(5).mul(NOTCH)).toVar(), soft = fwidth(ang).max(0.012).toVar(); // a pear: round, with a small gap in front of the lens
       const iris = mix(color(IRIS[name][2]), color(IRIS[name][1]), smoothstep(-0.25, 0.45, disc.y)).toVar();
       // Radial fibres in two sizes over a mottled ground: noise along the direction only, so it has no seam.
       const fib = n3(hd.x.mul(8), hd.y.mul(8).add(ang.mul(1.4)), s5.w.mul(9)).toVar(), hair = n3(hd.x.mul(22), hd.y.mul(22).add(ang.mul(2)), s5.w.mul(9).add(2)).toVar(), mot = n3(disc.x.mul(9), disc.y.mul(9), s5.w.mul(5).add(3)).toVar();
