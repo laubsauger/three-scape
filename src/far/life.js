@@ -10,7 +10,7 @@ import * as B from './bodies.js';
 import { createCloth, ROPE } from './cloth.js';
 import { smooth } from './grown.js';
 import { buildCast } from './cast.js';
-import { brushed } from './glow.js';
+import { brushed, contact } from './glow.js';
 
 const TAU = Math.PI * 2, cl = (v, a = 0, b = 1) => Math.min(b, Math.max(a, v)), ss = (a, b, v) => { const t = cl((v - a) / (b - a)); return t * t * (3 - 2 * t); }, mix = (a, b, t) => a + (b - a) * t, ease = (r, dt) => 1 - Math.exp(-r * dt), hyp = Math.hypot;
 const dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2], cross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]], len = (a) => hyp(a[0], a[1], a[2]), unit = (a) => { const l = len(a) || 1; return [a[0] / l, a[1] / l, a[2] / l]; }, gap = (a, b) => hyp(a[0] - b[0], a[1] - b[1], a[2] - b[2]);
@@ -210,7 +210,11 @@ export function buildLife(world) {
       } else if (p.mode === 'settle') { // like a coin: it falls round and round, quicker and lower
         const u = cl(p.pt / p.for), w = mix(1.6, 13, u ** 2.2) * ss(0, 0.12, u); p.th = Math.max(0.045, Math.PI / 2 * (1 - u) ** 0.62 * (1 - 0.35 * ss(0, 0.3, u))); if (u < 0.1) p.th = mix(p.th0, p.th, u / 0.1); p.al += p.dir * w * dt; p.ps -= p.dir * w * Math.cos(p.th) * dt; p.v *= Math.exp(-dt * 3); const nx = p.x + Math.cos(p.head) * p.v * dt, nz = p.z + Math.sin(p.head) * p.v * dt; if (sandRoom(nx, nz) > 0.08) { p.x = nx; p.z = nz; } if (u >= 1) { p.mode = 'graze'; p.pt = 0; p.for = rnd(16, 55); } }
       p.state = p.mode; const n = [Math.sin(p.th) * Math.cos(p.al), Math.cos(p.th), Math.sin(p.th) * Math.sin(p.al)], e1 = [-Math.sin(p.al), 0, Math.cos(p.al)], e2 = cross(n, e1), c = Math.cos(p.ps), s = Math.sin(p.ps), X = [0, 1, 2].map((i) => e1[i] * c + e2[i] * s); p.q = qnorm(basis(X, n, cross(X, n)));
-      const gy = g(); p.gy = p.gy === undefined ? gy : p.gy + (gy - p.gy) * ease(10, dt); p.y = p.gy + Math.abs(Math.sin(p.th)) * R * 0.98 + 0.105 * R * Math.abs(Math.cos(p.th)) + 0.006;
+      { // it lies on the sand as the ground slopes there, and no part of its rim is under it
+        const flat = Math.cos(p.th) ** 2, sx = (bed(p.x - R, p.z) - bed(p.x + R, p.z)) / (2 * R), sz = (bed(p.x, p.z - R) - bed(p.x, p.z + R)) / (2 * R); p.sl = [mix(p.sl?.[0] ?? sx, sx, ease(5, dt)), mix(p.sl?.[1] ?? sz, sz, ease(5, dt))]; const N = unit([n[0] + p.sl[0] * flat, n[1], n[2] + p.sl[1] * flat]), Q = unit(cross(N, X)), W = cross(Q, N); p.q = qnorm(basis(W, N, cross(W, N)));
+        let up = -9; for (let k = 0; k < 10; k++) { const a = (k / 10) * TAU, o = [0, 1, 2].map((i) => (W[i] * Math.cos(a) + Q[i] * Math.sin(a)) * R); up = Math.max(up, bed(p.x + o[0], p.z + o[2]) - o[1]); } p.gy = p.gy === undefined ? up : p.gy + (up - p.gy) * ease(14, dt); p.y = p.gy + 0.085 * R * flat;
+        if (p.mode === 'graze' && p.pt < dt * 1.5 && !sim.mute && world.sand) for (let k = 0; k < 12; k++) { const a = (k / 12) * TAU; world.sand.fill(p.x + Math.cos(a) * R * 1.22, p.z + Math.sin(a) * R * 1.22, 0.07, 0.007); } // where it came to rest a low wall of sand is pushed up round it
+      }
     }
   }
 
@@ -324,6 +328,11 @@ export function buildLife(world) {
   rig.draw({ name: 'grains', geometry: B.grainGeo(), base: grBase, count: GR, where: 'both', pose: B.grainPose, surface: B.grainSurface(rig, grBase), mirror: false });
 
   // ---------------------------------------------------------------- every frame
+  /** Whoever stands or lies on the sand shades it there: dark right under a foot, soft under a shell high above. */
+  function ground() {
+    contact.begin(); for (const a of stilts) { contact.add(a.cx, a.cz, a.size * 1.05, 0.3); for (const f of a.feet) { const h = Math.max(0, f.y - bed(f.x, f.z)); contact.add(f.x, f.z, 0.15 + h * 0.7, 0.75 * Math.exp(-h * 5)); } }
+    for (const p of pennies) { const c = Math.cos(p.th) ** 2; contact.add(p.x, p.z, p.size * (0.5 + 0.85 * c) + 0.05, 0.5); } for (const a of cast.shingles) contact.add(a.x, a.z, a.size * 0.62, 0.6); contact.end();
+  }
   const touching = [];
   function touch(c) { // what gives way: plants before whoever swims, walks or rolls
     touching.length = 0; const put = (a, x, y, z, r, vx, vy, vz, ax = 0, ay = 0, az = 0) => y - r < bed(x, z) + 2.2 && touching.push({ x, y, z, r, vx, vy, vz, ax, ay, az, d: (x - c.x) ** 2 + (y - c.y) ** 2 + (z - c.z) ** 2 });
@@ -331,7 +340,7 @@ export function buildLife(world) {
     touching.sort((p, q) => p.d - q.d); world.touch.set(touching);
   }
   const P0 = (c) => [c.x, c.y, c.z]; let cpu = 0, paused = false;
-  world.onUpdate((dt0, camera) => { const dt = cl(dt0 || 0, 0, 0.05); if (paused || dt <= 0) { rig.settle(); cloth.begin(); cloth.end(); return; } const t0 = performance.now(); M.viewer = P0(camera.position); rig.begin(); cloth.begin(); step(dt); if (world.touch) touch(camera.position); write(); rig.end(camera); cpu += (performance.now() - t0 - cpu) * 0.03; });
+  world.onUpdate((dt0, camera) => { const dt = cl(dt0 || 0, 0, 0.05); if (paused || dt <= 0) { rig.settle(); cloth.begin(); cloth.end(); return; } const t0 = performance.now(); M.viewer = P0(camera.position); rig.begin(); cloth.begin(); step(dt); if (world.touch) touch(camera.position); ground(); write(); rig.end(camera); cpu += (performance.now() - t0 - cpu) * 0.03; });
 
   let shown = null, shownT = -99;
   const life = world.life = {

@@ -24,7 +24,12 @@ export const awake = (turn) => { const t = float(turn).mul(0.6); return smoothst
 export const swell = (p, pace = 1, size = 1) => { const T = U.time.mul(pace), z = p.y, x = p.x.mul(0.62 * size).add(sin(z.mul(0.9 * size).add(T.mul(0.11))).mul(0.9)), a = sin(x.sub(T.mul(0.31))).mul(0.5).add(0.5), b = sin(z.mul(1.1 * size).sub(p.x.mul(0.23 * size)).add(T.mul(0.19))).mul(0.5).add(0.5); return smoothstep(0.42, 0.95, a.mul(b.mul(0.6).add(0.4))); }; // mostly dark: a few pockets at a time
 
 // Where something stands on the ground, the sand round its foot is dark and damp. Filled by whoever plants, read by the ground.
-const SX = 768, SZ = 288, shadePx = new Uint8Array(SX * SZ * 4), shadeMap = new DataTexture(shadePx, SX, SZ, RGBAFormat, UnsignedByteType); shadeMap.minFilter = shadeMap.magFilter = LinearFilter; shadeMap.needsUpdate = true;
+const SX = 384, SZ = 144, shadePx = new Uint8Array(SX * SZ * 4), shadeMap = new DataTexture(shadePx, SX, SZ, RGBAFormat, UnsignedByteType); shadeMap.minFilter = shadeMap.magFilter = LinearFilter; shadeMap.needsUpdate = true;
+/** The same for those who move, new in every frame, in a channel of its own. */
+let marks = []; export const contact = {
+  begin() { for (const n of marks) shadePx[n] = 0; marks = []; }, end() { shadeMap.needsUpdate = true; },
+  add(x, z, r, amount) { const s = SX / 24, cx = (x + 12) * s, cz = (z + 4.5) * s, R = r * s; for (let j = Math.max(0, Math.floor(cz - R)); j <= Math.min(SZ - 1, cz + R); j++) for (let i = Math.max(0, Math.floor(cx - R)); i <= Math.min(SX - 1, cx + R); i++) { const d = Math.hypot(i + 0.5 - cx, j + 0.5 - cz) / R; if (d >= 1) continue; const n = (j * SX + i) * 4 + 1; marks.push(n); shadePx[n] += (255 - shadePx[n]) * (1 - d * d) ** 1.5 * amount; } },
+};
 export const rooted = (x, z, r, amount) => { const s = SX / 24, cx = (x + 12) * s, cz = (z + 4.5) * s, R = r * s; for (let j = Math.max(0, Math.floor(cz - R)); j <= Math.min(SZ - 1, cz + R); j++) for (let i = Math.max(0, Math.floor(cx - R)); i <= Math.min(SX - 1, cx + R); i++) { const d = Math.hypot(i + 0.5 - cx, j + 0.5 - cz) / R; if (d >= 1) continue; const n = (j * SX + i) * 4, w = (1 - d * d) ** 1.5 * amount; shadePx[n] = Math.min(255, shadePx[n] + (255 - shadePx[n]) * w); } shadeMap.needsUpdate = true; };
 /** What the ground of the far sea adds to itself at p: shade where things are rooted. */
-export const groundSkin = (p) => ({ shade: texture(shadeMap, p.add(vec2(12, 4.5)).div(vec2(24, 9))).level(0).x.mul(-0.82).add(1) });
+export const groundSkin = (p) => { const s = texture(shadeMap, p.add(vec2(12, 4.5)).div(vec2(24, 9))).level(0); return { shade: s.x.mul(-0.82).add(1).mul(s.y.mul(-0.85).add(1)) }; };
