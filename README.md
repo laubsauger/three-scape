@@ -44,7 +44,7 @@ Nobody follows a fixed path. Each animal gets hungry, tired, curious or scared, 
 ## A family in the cave
 
 <p align="center">
-  <img src="docs/media/pair.webp" width="100%" alt="The green male passing close by, with the yellow female behind him.">
+  <img src="docs/media/pair.webp" width="100%" alt="The yellow mother swimming slowly over the sand past her young, while the father turns behind them.">
 </p>
 
 The two cichlids keep a cave under the stones. She lays about eighty eggs under its roof, guards them and fans fresh water over them. Later the young come out and follow her over the ground. When one of them wanders off, she picks it up in her mouth and carries it back to the cave.
