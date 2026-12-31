@@ -64,7 +64,7 @@ export const threaderSurface = (rig, base) => () => {
 export function gateGeo(veil) {
   const g = new Geo(SPEC);
   if (veil) {
-    g.grid(168, 44, (u, k) => { const a = u * TAU, R = 1 - 0.22 * k; return { position: [Math.cos(a) * R, Math.sin(a) * R, -2.8 * k], normal: [Math.cos(a), Math.sin(a), 0], aP: [a, 0, 1, k] }; });
+    g.grid(168, 44, (u, k) => { const a = u * TAU, R = 1 - 0.22 * k + 0.13 * Math.sin(a * 22) + 0.13 * Math.sin(k * 40); /* crumpled only for the coarser meshes, that are thinned out by this shape: from a smooth sleeve they would keep nothing but long strips */ return { position: [Math.cos(a) * R, Math.sin(a) * R, -2.8 * k], normal: [Math.cos(a), Math.sin(a), 0], aP: [a, 0, 1, k] }; });
   } else {
   g.grid(96, 14, (u, v) => { const a = u * TAU, b = v * TAU, r = 0.09; return { position: [Math.cos(a) * (1 + r * Math.cos(b)), Math.sin(a) * (1 + r * Math.cos(b)), r * Math.sin(b)], normal: [Math.cos(a) * Math.cos(b), Math.sin(a) * Math.cos(b), Math.sin(b)], aP: [a, b, 0, 0] }; });
   g.grid(96, 5, (u, k) => { const a = u * TAU, R = 0.92 - 0.1 * k; return { position: [Math.cos(a) * R, Math.sin(a) * R, 0.04 - 0.08 * k], normal: [0, 0, 1], aP: [a, 0, 2, k] }; }); // the comb: a fringe that leans in and strokes whoever swims through

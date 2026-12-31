@@ -145,8 +145,8 @@ function materials(renderer, dug, groundSkin) {
     const c = mix(cn, cs.mul(fresh.mul(-0.25).add(1)), isSoil).mul(nook), nx = mix(nm.xy, sm.xy, isSoil).sub(0.5).mul(2).mul(blur.mul(isSoil.oneMinus()).mul(-0.6).add(1)).add(nn2.xy.sub(0.5).mul(drift).mul(0.9)).toVar();
     const contact = smoothstep(-0.05, 0.4, g.y).mul(0.5).add(0.5);
     const ao = mix(mix(nm.z, 0.85, blur.mul(0.6)), sm.z, isSoil).mul(contact).mul(nook), gloss = nm.w.mul(0.24).add(0.34).add(flock.mul(0.4)).add(blur.mul(0.04)); // a wet film over every stone
-    const own2 = groundSkin?.(xz, smoothstep(0.5, 0.78, n.w).add(0.08)); // a world of its own may shade and light its ground
-    const m = tankMaterial({ name: 'ground', solid: true, position: positionLocal.add(vec3(0, digAt(positionLocal.xz).mul(g.z.oneMinus()), 0)), color: layout0.mud ? mix(vec3(dot(c, vec3(0.3, 0.6, 0.1))), c, 0.4).mul(vec3(0.8, 0.84, 0.8)) : own2 ? c.mul(own2.shade) : c, ...(own2 && { emissive: own2.emissive }), /* mud is grey, only its skin has some brown */ normal: normalize(N.mul(dot(nx, nx).oneMinus().max(0.05).sqrt()).add(vec3(nx.x, 0, nx.y)).add(lean)), ao, roughness: mix(gloss, float(0.92), isSoil), specular: mix(mix(float(0.5), 0.3, under), 0.12, isSoil) });
+    const own2 = groundSkin?.(xz); // a world of its own may shade and light its ground
+    const m = tankMaterial({ name: 'ground', solid: true, position: positionLocal.add(vec3(0, digAt(positionLocal.xz).mul(g.z.oneMinus()), 0)), color: layout0.mud ? mix(vec3(dot(c, vec3(0.3, 0.6, 0.1))), c, 0.4).mul(vec3(0.8, 0.84, 0.8)) : own2 ? c.mul(own2.shade) : c, /* mud is grey, only its skin has some brown */ normal: normalize(N.mul(dot(nx, nx).oneMinus().max(0.05).sqrt()).add(vec3(nx.x, 0, nx.y)).add(lean)), ao, roughness: mix(gloss, float(0.92), isSoil), specular: mix(mix(float(0.5), 0.3, under), 0.12, isSoil) });
     m.castShadowPositionNode = positionLocal.add(vec3(0, digAt(positionLocal.xz).sub(0.03).mul(g.z.oneMinus()), 0)); // a little lower: the coarse mesh that casts must not shade the fine one
     return m;
   })();
