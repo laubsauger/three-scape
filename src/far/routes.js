@@ -1,6 +1,6 @@
 // How they find their way: a coarse map of how much room there is everywhere, a way through it that keeps its distance from wood and plants, and a memory of
 // where it has been crowded lately, so that everybody tends to go where nobody is. All of it only leans on choices; nothing here forbids a place.
-const G = 0.5, GX = 47, GY = 11, GZ = 17, hyp = Math.hypot, cl = (v, a, b) => Math.min(b, Math.max(a, v));
+const G = 0.5, GX = 47, GY = 11, GZ = 17, hyp = Math.hypot, mix = (a, b, t) => a + (b - a) * t, cl = (v, a, b) => Math.min(b, Math.max(a, v));
 const at = (i, j, k) => [i * G - 11.5, j * G + 0.45, k * G - 4];
 
 /** A net of places: which are next to which, how far apart, and the memory a search needs, all laid out once so that a search takes a few milliseconds at most. */
@@ -37,6 +37,8 @@ export function createRoutes({ roomy, walkers }) {
       const to = cell(b, need), T = un(to), P = way(cell(a, need), to, water, (n) => clear[n], need, (n) => { const [i, j, k] = un(n); return G * hyp(i - T[0], j - T[1], k - T[2]); }).map((n) => at(...un(n)));
       P[0] = a; if (P.length < 2) P.push(b); else P[P.length - 1] = b; return shorten(P, (p, q) => free(p, q, need * 0.95)).slice(1);
     },
+    /** How much of the straight line from a to b is too narrow, 0 to 1. */
+    shut(a, b, need) { let n = 0; for (let i = 1; i < 12; i++) if (roomy(mix(a[0], b[0], i / 12), mix(a[1], b[1], i / 12), mix(a[2], b[2], i / 12)) < need) n++; return n / 11; },
     /** The same over the ground, for walker w. */
     walk(w, a, b) {
       const X = (n) => (n % NX) * S - 11.2, Z = (n) => ((n / NX) | 0) * S - 3.85, c = (p) => cl(Math.round((p[1] + 3.85) / S), 0, NZ - 1) * NX + cl(Math.round((p[0] + 11.2) / S), 0, NX - 1), to = c(b), room = (n) => floorOf(w, X, Z, n, NX * NZ);

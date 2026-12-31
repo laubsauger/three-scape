@@ -4,7 +4,7 @@ import { StorageBufferAttribute } from 'three/webgpu';
 import { vec3, float, int, storage, floor, min } from 'three/tsl';
 
 const TAU = Math.PI * 2, sin = Math.sin, cos = Math.cos, cl = (v, a, b) => Math.min(b, Math.max(a, v));
-export const FRILL = { nu: 24, nk: 4 }, VEIL = { nu: 52, nk: 20 }, ROPE = 22, /** The veil swells behind the mouth, draws in to a waist and opens again. */ girth = (f) => 1 + 0.1 * Math.sin(Math.min(1, f / 0.3) * Math.PI) - 0.56 * cl((f - 0.12) / 0.55, 0, 1) ** 1.3 + 0.16 * cl((f - 0.62) / 0.38, 0, 1) ** 1.5, FEEL = 9, LINE = 28;
+export const FRILL = { nu: 24, nk: 4 }, VEIL = { nu: 52, nk: 20 }, ROPE = 22, /** The veil swells behind the mouth, draws in to a waist and opens again. */ girth = (f) => 1 + 0.1 * Math.sin(Math.min(1, f / 0.3) * Math.PI) - 0.66 * cl((f - 0.12) / 0.55, 0, 1) ** 1.3 + 0.16 * cl((f - 0.62) / 0.38, 0, 1) ** 1.5, FEEL = 9, LINE = 28;
 
 export function createCloth({ rings, gates, ropes, feelers = 0, chains = 0 }) {
   const nF = FRILL.nu * FRILL.nk, nV = VEIL.nu * VEIL.nk, baseV = rings * nF, baseR = baseV + gates * nV, baseL = baseR + ropes * ROPE, baseC = baseL + feelers * FEEL, N = baseC + chains * LINE * 2;

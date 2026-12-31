@@ -25,9 +25,10 @@
 
 **Hoops** (4–9 cm) are the meadow. **Harps** (18–35 cm) are five to nine nested arches. **Coin leaves** (2–4 cm) are films stretched in rims, on looping stems and garlands. All look near black in front light, garnet to amber when backlit. Harp strings swing for 6 s after a passing train. Coins face the light by day and turn edge-on at night. A ripe film peels off and rocks down for 12 s, leaving a rim.
 
-**Reed eels** (3; 19–35 cm)
+**Reed eels** (3; 17–27 cm)
 - They live in the meadow and hunt there, and seldom cross open sand. The back bends evenly and never folds. Two long fins, above and below, carry a wave from head to tail.
-- One stops, lays its body on the ground and raises its neck among the stalks. It sways as they do, for 15–30 s.
+- To rest, one lies down in a bow or an S between the stalks for half a minute or more.
+- To hunt, it lays its body on the ground and raises its neck among the stalks. It sways as they do, for 15–30 s.
 - Four eyes on each side sit in sockets. Six whiskers grow from the gaps between its jaws. At night faint broken marks glow on its back.
 - When a splinter passes within reach it strikes: three petals of a beak open, and it is over in half a second. Then it sinks back.
 
