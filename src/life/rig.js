@@ -7,7 +7,7 @@ import { tankMaterial } from '../core/material.js';
 import { LAYER } from '../config.js';
 import { addPlatelets } from './guanine.js';
 
-export const STRIDE = 7, MAX = 960; // vec4s per animal, animals (food and tiny life included)
+export const STRIDE = 7, MAX = 1120; // vec4s per animal, animals (food and tiny life included)
 /** A coarse index over the same vertices, for schools far away and for reflections. */
 function shortIndex(g, ratio, error = 0.03) {
   const p = g.attributes.position, b = g.attributes.fbase || g.attributes.base, pos = new Float32Array(p.count * 3), body = g.attributes.aux && b;
