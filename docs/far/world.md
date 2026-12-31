@@ -31,7 +31,7 @@
 - Four eyes on each side sit in sockets. Six whiskers grow from the gaps between its jaws. At night faint broken marks glow on its back.
 - When a splinter passes within reach it strikes: three petals of a beak open, and it is over in half a second. Then it sinks back.
 
-**Splinters** (12; 5–8 cm)
+**Splinters** (10; 7–10 cm)
 - A blade of skin between two strands, one dark and one pale, that part in front round a single eye.
 - A slow wave runs from the eye to the forked end and pushes the water back. After two to four strokes the animal stretches out and glides until it has lost its way.
 - To turn, the head leads, the blade tips over on its side, and the bend runs back along the body.

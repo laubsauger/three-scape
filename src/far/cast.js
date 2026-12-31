@@ -11,7 +11,7 @@ import { WATER_Y } from '../config.js';
 const TAU = Math.PI * 2, cl = (v, a = 0, b = 1) => Math.min(b, Math.max(a, v)), ss = (a, b, v) => { const t = cl((v - a) / (b - a)); return t * t * (3 - 2 * t); }, mix = (a, b, t) => a + (b - a) * t, ease = (r, dt) => 1 - Math.exp(-r * dt), hyp = Math.hypot;
 const dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2], cross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]], unit = (a) => { const l = hyp(a[0], a[1], a[2]) || 1; return [a[0] / l, a[1] / l, a[2] / l]; }, gap = (a, b) => hyp(a.x - b.x, a.y - b.y, a.z - b.z), P = (a) => [a.x, a.y, a.z];
 
-const SPL = 12, KIT = [0.88, 0.62];
+const SPL = 10, KIT = [0.88, 0.62];
 /** Bodies with a back of links: three eels, then the splinters, then the kites. */
 export const CHAINS = 3 + SPL + KIT.length;
 
@@ -73,7 +73,7 @@ export function buildCast(X) {
   for (const e of eels) spine(e);
 
   // ---------------------------------------------------------------- the splinters
-  const spBase = rig.alloc(SPL), shoal = { to: free(1), since: 0 }, o0 = free(1.2), splinters = [...Array(SPL)].map((_, i) => { const size = rnd(0.26, 0.42), d = unit([1, 0, rnd(-0.5, 0.5)]), x = o0[0] + rnd(-1.4, 1.4), y = o0[1] + rnd(-0.5, 0.5), z = o0[2] + rnd(-0.9, 0.9); return add('splinter', 'Splinter', `Splinter ${i + 1}`, size, spBase, i, { x, y, z, d, v: 0.25, amp: 0.3, eff: 0, beat: rand() * 9, strokes: rnd(0, 3), glide: rnd(0, 2), roll: 0, light: 0, wake: 0, alarm: 0, tempo: rnd(0.85, 1.2), state: 'cruise', back: createSpine([x, y, z], d, (size * 2) / (LINE - 1)) }); });
+  const spBase = rig.alloc(SPL), shoal = { to: free(1), since: 0 }, o0 = free(1.2), splinters = [...Array(SPL)].map((_, i) => { const size = rnd(0.34, 0.5), d = unit([1, 0, rnd(-0.5, 0.5)]), x = o0[0] + rnd(-1.4, 1.4), y = o0[1] + rnd(-0.5, 0.5), z = o0[2] + rnd(-0.9, 0.9); return add('splinter', 'Splinter', `Splinter ${i + 1}`, size, spBase, i, { x, y, z, d, v: 0.25, amp: 0.3, eff: 0, beat: rand() * 9, strokes: rnd(0, 3), glide: rnd(0, 2), roll: 0, light: 0, wake: 0, alarm: 0, tempo: rnd(0.85, 1.2), state: 'cruise', back: createSpine([x, y, z], d, (size * 2) / (LINE - 1)) }); });
   const low = (p, often, up) => { if (rand() < often && glade(p[0], p[2]) > 0.3) { const y = bed(p[0], p[2]) + up + 0.3 * rand(); if (roomy(p[0], y, p[2]) > 0.35) p[1] = y; } }; // now and then right through the tips of the grass, which part for it
   const i0 = (s) => s.slot - spBase;
   function moveShoal(dt) {
@@ -91,7 +91,7 @@ export function buildCast(X) {
       for (const e of eels) { const h = { x: e.hx, y: e.hy, z: e.hz }, q = gap(h, s), R = e.mode === 'strike' ? (e.pt > 0.16 ? 1.5 : 0.2) : e.mode === 'wait' ? 0.45 : 0.8; if (q < R) { if (e.mode === 'strike') { s.alarm = 1.2; s.from = P(h); } const f = ((R - q) / R) * 5 / (q + 0.05); w[0] += (s.x - h.x) * f; w[1] += (s.y - h.y) * f; w[2] += (s.z - h.z) * f; } }
       for (const [x0, y0, z0, x1, y1, z1, R] of bodies) { const dx = x1 - x0, dy = y1 - y0, dz = z1 - z0, X1 = s.x + s.d[0] * 0.3, Y1 = s.y + s.d[1] * 0.3, Z1 = s.z + s.d[2] * 0.3, u = cl(((X1 - x0) * dx + (Y1 - y0) * dy + (Z1 - z0) * dz) / (dx * dx + dy * dy + dz * dz + 1e-6)), ex = X1 - x0 - dx * u, ey = Y1 - y0 - dy * u, ez = Z1 - z0 - dz * u, q = hyp(ex, ey, ez), r = R + 0.4; if (q < r && q > 1e-4) { const f = ((r - q) / 0.4) * 3 / q; w[0] += ex * f; w[1] += ey * f; w[2] += ez * f; } }
       s.alarm = Math.max(0, s.alarm - dt * 0.9); if (s.alarm > 0.1 && s.from) { const f = 4 * Math.min(1, s.alarm) / (hyp(s.x - s.from[0], s.y - s.from[1], s.z - s.from[2]) + 0.2); w[0] += (s.x - s.from[0]) * f; w[1] += (s.y - s.from[1]) * f * 0.6; w[2] += (s.z - s.from[2]) * f; }
-      const l = hyp(...w) || 1; for (let i = 0; i < 3; i++) w[i] /= l; shy(w, s.x + s.d[0] * 0.5, s.y + s.d[1] * 0.5, s.z + s.d[2] * 0.5, 0.6, 3.2); shy(w, s.x + s.d[0] * 0.15, s.y + s.d[1] * 0.15, s.z + s.d[2] * 0.15, 0.35, 4);
+      const l = hyp(...w) || 1; for (let i = 0; i < 3; i++) w[i] /= l; shy(w, s.x + s.d[0] * 0.5, s.y + s.d[1] * 0.5, s.z + s.d[2] * 0.5, 0.6, 3.2); shy(w, s.x + s.d[0] * 0.6, s.y + s.d[1] * 0.6, s.z + s.d[2] * 0.6, 0.45, 1.6, stems); shy(w, s.x + s.d[0] * 0.15, s.y + s.d[1] * 0.15, s.z + s.d[2] * 0.15, 0.35, 4);
       // How it swims: a slow wave runs down the whole blade and pushes the water back. Two to four strokes, then it stretches out and glides until it has lost its way.
       const rush = s.alarm > 0.1 ? 1 : 0, Ln = s.size * 2 * Math.max(0.05, s.grown), off = 1 - dot(s.d, unit(w));
       if (s.strokes > 0) { if (s.strokes < 1e-6) s.strokes = 0; } else if ((s.glide -= dt * (1 + off * 1.5 + (lost > 2.4 ? 1 : 0))) < 0) { s.strokes = rnd(1.6, 4.2); s.glide = rnd(0.7, 3.2) * (s.idle ? 2 : 1); }
