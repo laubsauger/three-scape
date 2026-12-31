@@ -63,7 +63,7 @@ export function createCloth({ rings, gates, ropes }) {
         if (first) break;
         const down = (S * 2.8) / (nk - 1);
         for (let it = 0; it < 5; it++) {
-          for (let k = 1; k < nk; k++) { const f = k / (nk - 1), L = (TAU * S * (1 - 0.2 * f) * 1.05) / nu; for (let a = 0; a < nu; a++) { const n = at + k * nu + a, e = at + k * nu + ((a + 1) % nu); tie(n - nu, n, down, k === 1 ? 0 : 1, 1, 0.9, 0.3); tie(n, e, L, 1, 1, 0.8, 0.16); if (it === 0) { tie(e - nu, n, Math.hypot(down, L), k === 1 ? 0 : 1, 1, 0.3, 0); if (k > 1) tie(n - 2 * nu, n, down * 2, k === 2 ? 0 : 1, 1, 0.3, 1); tie(n, at + k * nu + ((a + 2) % nu), L * 1.9, 1, 1, 0.22, 1); } } }
+          for (let k = 1; k < nk; k++) { const f = k / (nk - 1), L = (TAU * S * (1 - 0.2 * f) * 1.05) / nu; for (let a = 0; a < nu; a++) { const n = at + k * nu + a, e = at + k * nu + ((a + 1) % nu); tie(n - nu, n, down, k === 1 ? 0 : 1, 1, 0.9, 0.3); tie(n, e, L, 1, 1, 0.8, 0.16); if (it === 0) { tie(e - nu, n, Math.hypot(down, L), k === 1 ? 0 : 1, 1, 0.3, 0); if (k > 1) tie(n - 2 * nu, n, down * 2, k === 2 ? 0 : 1, 1, 0.3, 1); tie(n, at + k * nu + ((a + 2) % nu), L * 1.94, 1, 1, 0.22 + 0.2 * f, 1); } } }
         }
         for (const [sx, sy, sz, sr] of spheres) for (let n = at + nu; n < at + nV; n++) { const x = data[n * 4] - sx, y = data[n * 4 + 1] - sy, z = data[n * 4 + 2] - sz, d2 = x * x + y * y + z * z; if (d2 < sr * sr) { const d = Math.sqrt(d2) || 1e-6, f = ((sr - d) / d) * 0.5; data[n * 4] += x * f; data[n * 4 + 1] += y * f; data[n * 4 + 2] += z * f; } }
         for (let n = at + nu; n < at + nV; n++) { P[0] = data[n * 4]; P[1] = data[n * 4 + 1]; P[2] = data[n * 4 + 2]; keep(P); data[n * 4] = P[0]; data[n * 4 + 1] = P[1]; data[n * 4 + 2] = P[2]; }
