@@ -331,7 +331,7 @@ export function buildLife(world) {
   /** Whoever stands or lies on the sand shades it there: dark right under a foot, soft under a shell high above. */
   function ground() {
     contact.begin(); for (const a of stilts) { contact.add(a.cx, a.cz, a.size * 1.05, 0.3); for (const f of a.feet) { const h = Math.max(0, f.y - bed(f.x, f.z)); contact.add(f.x, f.z, 0.4 + h * 0.5, 0.8 * Math.exp(-h * 5)); contact.add(f.x, f.z, 0.24 + h * 0.3, Math.exp(-h * 9)); } }
-    for (const p of pennies) { const c = Math.cos(p.th) ** 2; contact.add(p.x, p.z, p.size * (0.5 + 0.85 * c) + 0.05, 0.5); } for (const a of cast.shingles) contact.add(a.x, a.z, a.size * 0.62, 0.6); contact.end();
+    for (const p of pennies) { const c = Math.cos(p.th) ** 2; contact.add(p.x, p.z, p.size * (0.5 + 0.85 * c) + 0.05, 0.5); } for (const a of cast.shingles) contact.add(a.x, a.z, a.size * 0.95, 0.75); contact.end();
   }
   const touching = [];
   function touch(c) { // what gives way: plants before whoever swims, walks or rolls
