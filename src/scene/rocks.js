@@ -132,12 +132,12 @@ export function makeRock({ h, seed, res, q, c, ground, fill = 0.72, cave = null,
     const j = i * 3, nx = n0[j], ny = n0[j + 1], nz = n0[j + 2];
     const x = pos[j] * k + ox, y = pos[j + 1] * k + oy, z = pos[j + 2] * k + oz, side = 1 - (nx * U.x + ny * U.y + nz * U.z) ** 2;
     // Bedding: every bed keeps its own overhang, which drifts along the face.
-    const bw = (pos[j] * U.x + pos[j + 1] * U.y + pos[j + 2] * U.z) * k + lift + 0.16 * (noise3(x * 0.45, y * 0.45, z * 0.45) - 0.5);
+    const bw = (pos[j] * U.x + pos[j + 1] * U.y + pos[j + 2] * U.z) * k + lift + 0.16 * (noise3(x * 0.45, y * 0.45, z * 0.45) - 0.5) + (big && BEDS ? stray(x, y, z) : 0);
     const [bed, fr, th] = strata(bw), sw = Math.min(0.6, Math.max(0.08, (1.7 * res * k) / th)); // a step never narrower than the mesh can carry, or it breaks into teeth
     const over = (b) => (hash(b, 3) - 0.5) * 0.9 + (noise3(b * 7.31, x * 0.4, z * 0.4) - 0.5) * 1.5;
     const st = sstep(1 - sw, 1, fr), gr = Math.max(0, 1 - Math.abs(fr - 1 + sw * 0.6) / sw);
     const lay = big && BEDS ? BEDS * sstep(0.32, 0.58, noise3(x * 0.55 + 4, y * 0.55, z * 0.55)) : 0, calm = 1 - 0.6 * lay; // here the grain lies open, there a face has broken across it
-    let d = side * (1 + 0.3 * lay) * ((0.1 + 0.3 * Math.min(1, th)) * (over(bed) * (1 - st) + over(bed + 1) * st) + 0.07 * (fr * (1 - st) - 0.5) - (0.08 + 0.13 * lay) * gr);
+    let d = side * (1 + 0.3 * lay) * ((0.1 + 0.3 * Math.min(1, th)) * (over(bed) * (1 - st) + over(bed + 1) * st) + 0.07 * (fr * (1 - st) - 0.5) - (0.08 + 0.13 * lay) * gr * (big && BEDS ? open(bed, x, y, z) : 1));
     // Fracture blocks: tilted facets with a step at each joint.
     let w = cells(x * 0.8, y * 1.15, z * 0.95);
     const sk = sstep(0.42, 0.62, noise3(x * 0.9, y * 0.9, z * 0.9) * 0.7 + 0.3 * noise3(x * 2.1, y * 2.1, z * 2.1));
@@ -194,6 +194,9 @@ export function makeRock({ h, seed, res, q, c, ground, fill = 0.72, cave = null,
   }
   return levels({ pos, nrm, idx, attrs: { aA: A, aB: B } }, Math.min(...h), buried);
 }
+// Where stone is all grain, no parting runs straight or open from edge to edge: the beds sway, slip a little against each other at every large joint, and a crack that gapes here has healed over a hand further on.
+const stray = (x, y, z) => { const w = cells(x * 0.62 + 11, y * 0.62, z * 0.62), e = sstep(0, 0.16, w[1] - w[0]); return BEDS * (0.15 * (w[2] - 0.5) * e + 0.24 * (noise3(x * 0.7 + 5, y * 0.7, z * 0.7) - 0.5) + 0.08 * (noise3(x * 2.1, y * 2.1 + 5, z * 2.1) - 0.5)); };
+const open = (bed, x, y, z) => { const n = 0.3 + 0.7 * sstep(0.33, 0.6, noise3(x * 0.95 + bed * 3.7, y * 0.95, z * 0.95 + bed * 1.9)), own = hash(bed, 9); return 1 - BEDS + BEDS * n * (0.6 + 1.3 * own * own); };
 const wob = (x, y, z) => noise3(x * 1.7, y * 1.7, z * 1.7) - 0.5;
 
 /** Baked stone tiles, shared with the wood shader for its stains, films and fuzz. */

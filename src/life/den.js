@@ -2,7 +2,9 @@
 import { HALF } from '../config.js';
 import { clamp, ease, wrap, quat } from './brain.js';
 import { STRIDE } from './rig.js';
+import { pose, clearOf } from './collide.js';
 
+const SPOTS = [0.36, 0, -0.38]; // head, middle and tail of a young one
 const STEP = 0.12, OUT = 1.15, MOUTH = 0.62; // spacing of the measured sections; where the way in begins and where the roof ends, from the middle of the cave towards the open
 export const EGGS = 80, FRY = 42, YOUNG = 15; // of the young, so many stay until they are half grown
 
@@ -65,7 +67,7 @@ export function createBrood(M, base) {
     if (eggs.some((o) => Math.hypot(o.x - p[0], o.y - p[1], o.z - p[2]) < 0.023)) continue; eggs.push({ x: p[0], y: p[1] - 0.005, z: p[2], size: 0.0195 + r() * 0.003, at: r(), hatch: r(), yaw: r() * 6.28, seed: r() });
   }
   eggs.sort((p, q) => Math.hypot(p.x - eggs[0].x, p.z - eggs[0].z) - Math.hypot(q.x - eggs[0].x, q.z - eggs[0].z));
-  for (let i = 0; i < FRY; i++) { const p = d.place(0.1 + (r() - 0.5) * 0.3, 0, (r() - 0.5) * 0.2, [0, 0, 0]); fry.push({ x: p[0], y: p[1] + 0.02, z: p[2], vx: 0, vy: 0, vz: 0, yaw: r() * 6.28, pitch: 0, yr: 0, phase: r(), beat: 0, next: r(), sp: 0, len: 0.06, ox: 0, oy: 0.1, oz: 0, px: 0, py: 0, pz: 0, pick: false, held: 0, door: false, rest: 0, stray: 0, gone: 0, q: [0, 0, 0, 1], seed: r(), big: 0.85 + r() * 0.3, on: 0, tx: p[0], ty: p[1], tz: p[2] }); }
+  for (let i = 0; i < FRY; i++) { const p = d.place(0.1 + (r() - 0.5) * 0.3, 0, (r() - 0.5) * 0.2, [0, 0, 0]); fry.push({ x: p[0], y: p[1] + 0.02, z: p[2], vx: 0, vy: 0, vz: 0, yaw: r() * 6.28, pitch: 0, yr: 0, under: 0, wall: false, turn: r() < 0.5 ? -1 : 1, len2: 0, phase: r(), beat: 0, next: r(), sp: 0, len: 0.06, ox: 0, oy: 0.1, oz: 0, px: 0, py: 0, pz: 0, pick: false, held: 0, door: false, rest: 0, stray: 0, gone: 0, q: [0, 0, 0, 1], seed: r(), big: 0.85 + r() * 0.3, on: 0, tx: p[0], ty: p[1], tz: p[2] }); }
   const brood = {
     stage: 'ready', k: 0, eggs, fry, x: d.mouth[0], y: d.mouth[1], z: d.mouth[2], tightT: 0, t0,
     /** What the parents defend: the entrance, or the young wherever they are. */
@@ -73,6 +75,7 @@ export function createBrood(M, base) {
     egg: () => 0.12,
   };
   const o = [0, 0, 0], g = [0, 0, 0], parties = [0, 1, 2].map((i) => ({ x: 0, z: 0, until: 0, i }));
+  const sexed = (f) => 1 + ((f.seed * 7.3) % 1 >= 0.5 ? 0.05 + 0.1 * ((f.seed * 23.7) % 1) : -0.05) * (M.layout?.young === 'striped' ? 0 : 1) * (brood.stage === 'young' ? brood.k : 1); // males outgrow their sisters
   const size = () => (brood.stage === 'wrigglers' ? 0.052 : brood.stage === 'fry' ? 0.062 + 0.05 * brood.k : brood.stage === 'young' ? 0.115 + 0.2 * brood.k : 0.315);
   const roomy = (x, z, h = 0.18) => { const y = n.live(x, z) + h; return Math.abs(x) < HALF.x - 0.4 && Math.abs(z) < HALF.z - 0.4 && n.hard(x, y, z) > 0.14 && n.leaf(x, y, z) < 0.4 && !d.holds(x, y, z, 0.1); };
   /** One that has strayed too far, for their mother to fetch; the one that has been gone longest. */
@@ -84,6 +87,7 @@ export function createBrood(M, base) {
     const want = far ? Math.min(v, 0.05 + (l - near) * 1.3) * (0.3 + 0.7 * Math.max(0, Math.cos(err))) * (0.88 + 0.12 * Math.sin(M.t * (1.6 + f.seed) + f.seed * 50)) : 0; f.sp += (want - f.sp) * ease(want > f.sp ? 2.6 : 1.8, dt);
     f.yr += (clamp(err * 2.6, -3.4, 3.4) * (far ? 1 : 0.4) - f.yr) * ease(6, dt); f.yaw = wrap(f.yaw + f.yr * dt);
     const e = Math.exp(-dt * 2.5); f.px *= e; f.py *= e; f.pz *= e; f.vx = Math.cos(f.yaw) * f.sp + f.px; f.vz = Math.sin(f.yaw) * f.sp + f.pz; f.vy += (clamp(dy * 1.3, -v * 0.6, v * 0.6) + f.py - f.vy) * ease(3.5, dt); f.x += f.vx * dt; f.y += f.vy * dt; f.z += f.vz * dt;
+    f.arc = (f.arc || 0) + (clamp(f.yr * 0.24 + 0.2 * Math.sin(M.t * (1.1 + 0.6 * f.seed) + f.seed * 60), -0.8, 0.8) - (f.arc || 0)) * ease(7, dt); // the rear follows a turn late, and is never quite straight
     f.beat += (clamp(f.sp * 1.5 + Math.abs(f.yr) * 0.12 + 0.05, 0, 1) - f.beat) * ease(4, dt); f.phase = (f.phase + dt * (1.6 + 5.5 * f.beat)) % 1;
     f.pitch += ((f.pick && !far && Math.abs(dy) < 0.05 ? -0.75 - 0.2 * Math.sin(M.t * 3 + f.seed * 30) : clamp(Math.atan2(f.vy, f.sp + 0.12) * 0.8, -0.5, 0.5)) - f.pitch) * ease(3.5, dt);
   };
@@ -117,10 +121,10 @@ export function createBrood(M, base) {
     // Now and then one follows its nose too far.
     if (st === 'fry' && brood.out && !night && !scared && !home && M.t > (brood.strayT ??= M.t + 12 + r() * 14)) { brood.strayT = M.t + 75 + r() * 90; const t0 = r() * 6.28; for (let j = 0; j < 14; j++) { const c = t0 + j * 0.9, q = 1.15 + r() * 0.6, x = brood.x + Math.cos(c) * q, z = brood.z + Math.sin(c) * q; if (!roomy(x, z, 0.24) || !n.reachable(x, n.live(x, z) + 0.35, z) || n.hard((x + brood.x) / 2, n.live(x, z) + 0.2, (z + brood.z) / 2) < 0.1) continue; const some = 1 + ((r() * 2.4) | 0); let k = 0; for (const f of fry) if (!f.rest && !f.stray && k < some && r() < 0.15) { k++; f.stray = M.t + r() * 2; f.sx = x + (r() - 0.5) * 0.25; f.sz = z + (r() - 0.5) * 0.25; f.next = 0; } break; } }
     if (st === 'leaving' && !brood.away) { let b = null, bs = -9; for (let j = 0; j < 500; j++) { const x = (r() * 2 - 1) * (HALF.x - 0.8), z = (r() * 1.4 - 1) * (HALF.z - 0.7), y = n.live(x, z) + 0.4; if (!n.reachable(x, y, z)) continue; const v = Math.min(0.5, n.leaf(x, y, z)) * 2 - z * 0.2 - Math.abs(Math.hypot(x - brood.x, z - brood.z) - 4) * 0.1; if (v > bs) { bs = v; b = [x, y, z]; } } b ||= d.gate; brood.away = { p: b, f: n.flood(b) }; } else if (st !== 'leaving') brood.away = null;
-    const fishes = M.near(brood.x, brood.y, brood.z, grown ? 2.2 : 1.9).filter((b) => b.swims && !b.attached), R = (st === 'fry' ? 0.34 + 0.3 * brood.k : 0.5) * brood.spread, count = grown && !(st === 'young' && brood.k < 0.15) ? YOUNG : FRY;
+    const fishes = M.near(brood.x, brood.y, brood.z, grown ? 2.4 : 2).filter((b) => b.swims && !b.attached && !b.gone), R = (st === 'fry' ? 0.34 + 0.3 * brood.k : 0.5) * brood.spread, count = grown && !(st === 'young' && brood.k < 0.15) ? YOUNG : FRY;
     if (grown) for (const q of parties) if (M.t > q.until || Math.hypot(q.x - brood.x, q.z - brood.z) > 1.5) { q.until = M.t + 11 + r() * 16; for (let j = 0; j < 12; j++) { const c = q.i * 2.1 + r() * 3 + j, w = (0.35 + 0.75 * r()) * brood.spread; q.x = brood.x + Math.cos(c) * w; q.z = brood.z + Math.sin(c) * w; if (roomy(q.x, q.z)) break; } }
     for (let i = 0; i < count; i++) {
-      const f = fry[i], big = grown && i < YOUNG, L = f.len = L0 * f.big * (big || !grown ? 1 : 0.112 / L0); if (f.held) { quat(she.yaw, 0, 0, f.q); continue; }
+      const f = fry[i], big = grown && i < YOUNG, L = f.len = L0 * f.big * (big ? sexed(f) : grown ? 0.112 / L0 : 1); if (f.held) { quat(she.yaw, 0, 0, f.q); continue; }
       const stays = st === 'young' && !big ? clamp((0.13 * (0.25 + 0.75 * f.seed) - brood.k) * 50, 0, 1) : st === 'leaving' && (f.gone || brood.k > 0.85) ? 0 : 1; f.on += (stays - f.on) * ease(stays ? 1.6 : 0.6, dt); f.next -= dt;
       if (crawl) { // a wriggling heap in a hollow of the floor
         if (f.next <= 0) { f.next = 0.4 + r() * 2.5; const a = i * 2.4, q = 0.085 * Math.sqrt((i + 0.5) / FRY); f.tx = brood.x + Math.cos(a) * q; f.tz = brood.z + Math.sin(a) * q; f.wag = (r() - 0.5) * 2.4; }
@@ -142,21 +146,28 @@ export function createBrood(M, base) {
           const tidy = scared ? 0.55 : 1; x = p.x + f.ox * tidy; z = p.z + f.oz * tidy; }
         const l = Math.hypot(x - f.x, z - f.z); if (l > 0.9) hurry *= 1.35; y = n.live(x, z) + f.oy; lane(f, x, y, z, false); x = way2[0]; y = way2[1]; z = way2[2];
       }
-      // Nobody swims through the young, and they keep out of each other's way.
-      for (const b of fishes) { if (b === she && she.state === 'fetch') continue; const c = Math.cos(b.yaw), h = Math.sin(b.yaw), u = clamp((f.x - b.x) * c + (f.z - b.z) * h, -b.len * 0.7, b.len * 0.45), qx = f.x - b.x - c * u, qy = f.y - b.y - Math.sin(b.pitch) * u, qz = f.z - b.z - h * u, l = Math.hypot(qx, qy, qz) || 1e-3, w = b.len * 0.2 + 0.05 + L * 0.45; if (l < w) { const k = ((w - l) / w / l) * 4.5 * dt; f.px += qx * k; f.py += qy * k; f.pz += qz * k; if (l < w * 0.6) { const m = ((w * 0.6 - l) / l) * ease(7, dt); f.x += qx * m; f.y += qy * m; f.z += qz * m; } } }
-      { const w = L * (grown ? 1.05 : 0.75); for (let j = i + 1; j < count; j++) { const b = fry[j], qx = f.x - b.x, qz = f.z - b.z, qy = f.y - b.y; if (Math.abs(qx) > w || Math.abs(qz) > w || Math.abs(qy) > w || b.held) continue; const l = Math.hypot(qx, qy, qz) || 1e-3; if (l < w) { const k = ((w - l) / w / l) * 0.7 * dt; f.px += qx * k; f.py += qy * k; f.pz += qz * k; b.px -= qx * k; b.py -= qy * k; b.pz -= qz * k; } } }
       swim(f, x, y, z, dt, hurry, L);
-      const lo = n.live(f.x, f.z) + 0.012 + L * (f.pitch < -0.3 ? 0.34 : 0.2); if (f.y < lo) { f.y += (lo - f.y) * ease(14, dt); f.vy = Math.max(0, f.vy); }
+      // Stones too small for the map of the tank: it feels for the drawn ones, below and ahead.
+      if ((f.feel = (f.feel ?? r() * 0.15) - dt) <= 0) { f.feel = grown ? 0.09 : 0.2; const c = Math.cos(f.yaw), h = Math.sin(f.yaw), bed = n.live(f.x, f.z); let top = bed; for (const u of [0.42, -0.35]) { const q = n.surface(f.x + c * L * u, f.y, f.z + h * L * u, 0, 1, 0, 0.12 + L * 0.3, 0.25); if (q !== null) top = Math.max(top, f.y + q); } f.under = d.holds(f.x, f.y, f.z) || top - bed > 0.45 ? 0 : top - bed; const q = n.surface(f.x, f.y, f.z, -c, 0, -h, 0, L * 0.8 + 0.05); f.wall = q !== null; }
+      if (f.wall) { f.sp *= Math.exp(-dt * 5); f.py += 0.5 * dt; f.yr += f.turn * 6 * dt; }
+      const lo = n.live(f.x, f.z) + (f.under || 0) + 0.012 + L * (f.pitch < -0.3 ? 0.34 : 0.2); if (f.y < lo) { f.y += (lo - f.y) * ease(14, dt); f.vy = Math.max(0, f.vy); }
       if (d.holds(f.x, f.y, f.z)) d.hold(f, 0.02 + L * 0.2, 0.004 + L * 0.2, 0.5); else { const w = 0.02 + L * 0.3, h = n.hard(f.x, f.y, f.z); if (h < w) { n.grad(f.x, f.y, f.z, g, n.hard); const m = (w - h) * ease(9, dt); f.x += g[0] * m; f.y += Math.max(0, g[1]) * m; f.z += g[2] * m; } if (big && st !== 'leaving' && n.leaf(f.x, f.y, f.z) > 0.45) { n.grad(f.x, f.y, f.z, g, n.leaf); const l = Math.hypot(...g) || 1; f.px -= (g[0] / l) * 0.5 * dt; f.pz -= (g[2] / l) * 0.5 * dt; } }
       f.x = clamp(f.x, -HALF.x + 0.05 + L * 0.5, HALF.x - 0.05 - L * 0.5); f.z = clamp(f.z, -HALF.z + 0.05 + L * 0.5, HALF.z - 0.05 - L * 0.5); quat(f.yaw, f.pitch, -f.yr * 0.06, f.q);
     }
+    if (crawl) return;
+    // Nobody swims through the young, and they do not swim through each other: three points along each of them, against the whole body and the fins of the others.
+    for (const b of fishes) pose(b); const e = ease(16, dt), room = grown ? 0.17 : 0.13;
+    for (let i = 0; i < count; i++) { const f = fry[i]; if (f.held || f.on < 0.3) continue; const L = f.len, c = Math.cos(f.yaw) * Math.cos(f.pitch), h = Math.sin(f.yaw) * Math.cos(f.pitch), v = Math.sin(f.pitch);
+      for (const b of fishes) { if ((b === she && she.state === 'fetch' && !grown) || Math.hypot(b.x - f.x, b.y - f.y, b.z - f.z) > b.len * 1.2 + L) continue; let deep = 0, ox = 0, oy = 0, oz = 0; for (const u of SPOTS) { const k = clearOf(b, f.x + c * L * u, f.y + v * L * u, f.z + h * L * u, L * room + 0.012, g); if (k > deep) { deep = k; ox = g[0]; oy = g[1]; oz = g[2]; } } if (deep) { const m = Math.min(deep, 0.06) * e; f.x += ox * m; f.y += oy * m; f.z += oz * m; f.px += ox * deep * 5 * dt; f.pz += oz * deep * 5 * dt; f.beat = Math.min(1, f.beat + deep * 6 * dt); } }
+      for (let j = i + 1; j < count; j++) { const b = fry[j], l = b.len, far = (L + l) * 0.62; if (b.held || b.on < 0.3 || Math.abs(f.x - b.x) > far || Math.abs(f.z - b.z) > far || Math.abs(f.y - b.y) > far) continue; const c2 = Math.cos(b.yaw) * Math.cos(b.pitch), h2 = Math.sin(b.yaw) * Math.cos(b.pitch), v2 = Math.sin(b.pitch); let best = 1, bx = 0, by = 0, bz = 0; for (const u of SPOTS) for (const w of SPOTS) { const x = f.x + c * L * u - b.x - c2 * l * w, y = f.y + v * L * u - b.y - v2 * l * w, z = f.z + h * L * u - b.z - h2 * l * w, k = Math.hypot(x, y, z) / ((L + l) * room + 0.012); if (k < best) { best = k; bx = x; by = y; bz = z; } }
+        if (best < 1) { const q = Math.hypot(bx, by, bz) || 1e-4, deep = (1 / Math.max(best, 0.05) - 1) * q, m = Math.min(deep, (L + l) * room) * 0.5 * e; if (q < 1e-3) { bx = 1; by = bz = 0; } else { bx /= q; by /= q; bz /= q; } f.x += bx * m; f.y += by * m; f.z += bz * m; b.x -= bx * m; b.y -= by * m; b.z -= bz * m; const p = 0.35 * dt * (1 - best); f.px += bx * p; f.pz += bz * p; b.px -= bx * p; b.pz -= bz * p; } } }
   };
   /** Eggs first, then the young: position, size, turn; what it is, how far it has grown, beat of the tail. */
   brood.write = (D) => {
     const st = brood.stage, k = brood.k, laid = st === 'spawn' ? k * 1.15 : st === 'eggs' || (st === 'wrigglers' && k < 0.25) ? 9 : 0, age = st === 'eggs' ? k : st === 'wrigglers' ? 1 : 0;
     for (let i = 0; i < EGGS; i++) { const e = eggs[i]; let p = (base + i) * STRIDE * 4; const on = e ? clamp((laid - i / EGGS) * 12, 0, 1) * (st === 'wrigglers' ? clamp((e.hatch * 0.22 + 0.03 - k) * 60, 0, 1) : 1) : 0; D[p] = e?.x ?? 0; D[p + 1] = e?.y ?? 0; D[p + 2] = e?.z ?? 0; D[p + 3] = on ? e.size * on : 0; quat(e?.yaw ?? 0, 0, 0, o4); for (let q = 0; q < 4; q++) D[p + 4 + q] = o4[q]; D[p + 8] = 0; D[p + 9] = age; D[p + 10] = 0; D[p + 11] = 0; D[p + 23] = e?.seed ?? 0; }
     const live = st === 'wrigglers' || st === 'fry' || st === 'young' || st === 'leaving', grown = st === 'young' || st === 'leaving', L0 = size(); brood.shows = { eggs: laid > 0, fry: st === 'wrigglers' || st === 'fry' || (st === 'young' && k < 0.15), young: grown };
-    for (let i = 0; i < FRY; i++) { const f = fry[i]; let p = (base + EGGS + i) * STRIDE * 4; const born = st === 'wrigglers' ? clamp((k - (i / FRY) * 0.2) * 12, 0, 1) : 1; D[p] = f.x; D[p + 1] = f.y; D[p + 2] = f.z; D[p + 3] = live && f.on > 0.02 ? (grown && i >= YOUNG ? 0.112 : L0) * f.big * f.on * born : 0; for (let q = 0; q < 4; q++) D[p + 4 + q] = f.q[q]; D[p + 8] = f.phase; D[p + 9] = st === 'wrigglers' ? 0 : st === 'fry' ? k : i >= YOUNG ? 1 : 2 + (st === 'young' ? k : 1); D[p + 10] = 0.2 + f.beat * 0.9; D[p + 11] = 0; D[p + 23] = f.seed; }
+    for (let i = 0; i < FRY; i++) { const f = fry[i]; let p = (base + EGGS + i) * STRIDE * 4; const born = st === 'wrigglers' ? clamp((k - (i / FRY) * 0.2) * 12, 0, 1) : 1; D[p] = f.x; D[p + 1] = f.y; D[p + 2] = f.z; D[p + 3] = live && f.on > 0.02 ? (grown ? (i >= YOUNG ? 0.112 : L0 * sexed(f)) : L0) * f.big * f.on * born : 0; for (let q = 0; q < 4; q++) D[p + 4 + q] = f.q[q]; D[p + 8] = f.phase; D[p + 9] = st === 'wrigglers' ? 0 : st === 'fry' ? k : i >= YOUNG ? 1 : 2 + (st === 'young' ? k : 1); D[p + 10] = 0.32 + f.beat * 0.85; D[p + 11] = f.arc || 0; D[p + 23] = f.seed; }
   };
   const o4 = [0, 0, 0, 1];
   return brood;

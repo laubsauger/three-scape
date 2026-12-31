@@ -9,10 +9,12 @@ export function makeShoals(M, species, fish, n) {
   fish.forEach((a, i) => { a.shoal = a.home = shoals[i % n]; });
   return shoals;
 }
+/** The distances below were found with tetras of 3 cm. A larger fish in the same part needs more room: at the places it goes to, among its own, and before a stone. */
+const bulk = (a) => Math.max(1, Math.min(2.6, a.len / 0.36));
 /** How crowded a place is, or is about to be, with other shoals. */
 const crowd = (M, s, p) => { let v = 0; for (const o of M.shoals) if (o !== s && o.goal && o.size > 2) for (const q of [[o.x, o.y, o.z], o.goal]) v += (o.species === s.species ? 0.6 : 1.3) * Math.exp(-((p[0] - q[0]) ** 2 + 1.5 * (p[1] - q[1]) ** 2 + (p[2] - q[2]) ** 2) / 7); return v; };
 function newGoal(M, s) {
-  const night = M.day < 0.12, r = M.rand; s.route = null;
+  const night = M.day < 0.12, r = M.rand, roomy = 0.35 + 0.28 * (bulk(M.by[s.species][0]) - 1); s.route = null;
   // The day has a shape: busy mornings, a rest in the shade at noon, the outflow towards evening, down among the stems before night.
   if (!night) {
     const h = M.hour, bell = (c, w) => Math.exp(-(((h - c) / w) ** 2)), k = r();
@@ -23,14 +25,14 @@ function newGoal(M, s) {
     if (g && crowd(M, s, g.p) < 0.6) return g;
     // Otherwise they travel: to the place they have not seen for longest, the further the better, and never where another shoal is.
     const far = s.species === 'rummynose'; let best = null, bs = -1e9;
-    for (const q of M.stations) { const p = q.p, d = Math.hypot(p[0] - s.x, p[1] - s.y, p[2] - s.z); if (d < 2.5) continue; const v = 1.5 * Math.min(1, (M.t - (q.t[s.species] ?? -r() * 900)) / 500) + (far ? 0.9 : 0.35) * Math.min(1, d / 13) - crowd(M, s, p) + r() * 0.5; if (v > bs) { bs = v; best = q; } }
+    for (const q of M.stations) { const p = q.p, d = Math.hypot(p[0] - s.x, p[1] - s.y, p[2] - s.z); if (d < 2.5 || (roomy > 0.4 && M.nav.clear(...p) < roomy)) continue; const v = 1.5 * Math.min(1, (M.t - (q.t[s.species] ?? -r() * 900)) / 500) + (far ? 0.9 : 0.35) * Math.min(1, d / 13) - crowd(M, s, p) + r() * 0.5; if (v > bs) { bs = v; best = q; } }
     if (best && (far || r() < 0.8)) { best.f ||= M.nav.flood(best.p); s.route = best; return { p: best.p, mode: far ? 'travel' : 'relocate', t: 12 + Math.hypot(best.p[0] - s.x, best.p[2] - s.z) * 2.6 }; }
   }
   let best = null, bs = -1e9;
   for (let i = 0; i < 14; i++) {
-    const p = night || r() < 0.4 ? M.nav.open(r, 0.9, night ? 2.4 : 5.2, 0.45, 0.4) : [s.x + (r() - 0.5) * 5, s.y + (r() - 0.5) * 2.4, s.z + (r() - 0.5) * 4];
+    const p = night || r() < 0.4 ? M.nav.open(r, 0.9, night ? 2.4 : 5.2, 0.45, r() < 0.2 ? 0.8 : 0.4) : [s.x + (r() - 0.5) * 5, s.y + (r() - 0.5) * 2.4, s.z + (r() - 0.5) * 4];
     p[1] = clamp(p[1], M.nav.bedAt(p[0], p[2]) + 0.6, WATER_Y - 0.8);
-    if (M.nav.clear(...p) < 0.35 || !M.nav.reachable(...p)) continue;
+    if (M.nav.clear(...p) < roomy || !M.nav.reachable(...p)) continue;
     const v = r() * 0.5 - crowd(M, s, p) + (night ? Math.min(0.25, M.nav.leaf(...p)) * 1.6 - p[1] * 0.2 - 0.04 * Math.hypot(p[0] - s.x, p[2] - s.z) : 0); // lower and among stems at night
     if (v > bs) { bs = v; best = p; }
   }
@@ -48,10 +50,10 @@ export function thinkShoals(M) {
     for (const q of M.stations) if (Math.hypot(q.p[0] - s.x, q.p[1] - s.y, q.p[2] - s.z) < 1.5) q.t[s.species] = M.t;
     if (!s.leader || s.leader.shoal !== s || M.t > s.leadUntil) { s.leader = b; b.lead = clamp((b.lead || 0) + 0.1, 0, 0.6); s.leadUntil = M.t + 15 + M.rand() * 70; for (const a of M.by[s.species]) a.lead = (a.lead || 0) * 0.97; }
     if (s.fresh) { // frightened: away from it, to a place with some cover
-      s.fresh = false; let best = null, bs = -1e9; const ax = s.x - s.from[0], az = s.z - s.from[1], al = Math.hypot(ax, az) || 1;
-      for (let i = 0; i < 16; i++) { const p = M.nav.open(M.rand, 0.9, 4, 0.45, 0.4), dx = p[0] - s.x, dz = p[2] - s.z, d = Math.hypot(dx, dz), v = (dx * ax + dz * az) / al / (d + 0.3) - Math.abs(d - 3.6) * 0.3 + M.nav.leaf(...p) * 0.5 - p[1] * 0.08; if (v > bs) { bs = v; best = p; } }
+      s.fresh = false; const big = 0.35 + 0.28 * (bulk(b) - 1); let best = null, bs = -1e9; const ax = s.x - s.from[0], az = s.z - s.from[1], al = Math.hypot(ax, az) || 1;
+      for (let i = 0; i < 16; i++) { const p = M.nav.open(M.rand, 0.9, 4, 0.45, 0.4), dx = p[0] - s.x, dz = p[2] - s.z, d = Math.hypot(dx, dz), v = (dx * ax + dz * az) / al / (d + 0.3) - Math.abs(d - 3.6) * 0.3 + M.nav.leaf(...p) * 0.5 - p[1] * 0.08 - Math.max(0, big - M.nav.clear(...p)) * 3; if (v > bs) { bs = v; best = p; } }
       s.goal = best; s.route = null; s.mode = 'flee'; s.until = M.t + 3 + M.rand() * 1.5; s.calm = M.t + 14 + M.rand() * 12;
-    } else if (s.mode === 'flee' && M.t > s.until) { s.mode = 'huddle'; s.until = M.t + 8 + M.rand() * 7; if (M.nav.clear(s.x, s.y, s.z) > 0.4 && M.nav.reachable(s.x, s.y, s.z)) s.goal = [s.x, s.y, s.z]; } // where most of them are
+    } else if (s.mode === 'flee' && M.t > s.until) { s.mode = 'huddle'; s.until = M.t + 8 + M.rand() * 7; if (M.nav.clear(s.x, s.y, s.z) > 0.12 + 0.28 * bulk(b) && M.nav.reachable(s.x, s.y, s.z)) s.goal = [s.x, s.y, s.z]; } // where most of them are
     else if (s.mode === 'huddle' && M.t > s.until) { s.mode = 'drift'; s.until = s.calm; }
     if (s.mode === 'flee' || s.mode === 'huddle') continue;
     const there = s.goal && Math.hypot(s.goal[0] - s.x, s.goal[1] - s.y, s.goal[2] - s.z) < 0.9 + n * 0.012;
@@ -89,7 +91,7 @@ export function thinkSchool(M, a) {
   else if (M.t > a.until) setState(M, a, a.shoal.mode, 3);
 }
 export function steerSchool(M, a) {
-  const s = a.shoal, L = a.len, rummy = a.species === 'rummynose', night = M.day < 0.12, t = M.t; a.wash = 0;
+  const s = a.shoal, L = a.len, B = bulk(a), wider = Math.sqrt(B), rummy = a.species === 'rummynose', night = M.day < 0.12, t = M.t; a.wash = 0;
   if (feed(M, a, (f) => f.y > M.nav.bedAt(f.x, f.z) + 0.12 || f.age > 25, 2.6 + a.active * 1.6)) return avoid(M, a, 0.35, 0.15);
   if (a.state === 'spar' && a.rival) { // side by side, fins out, circling slowly
     const b = a.rival, side = a.hand, f = Math.atan2(b.wz, b.wx);
@@ -104,7 +106,7 @@ export function steerSchool(M, a) {
     a.face = a.yaw + 0.05 * a.hand; a.wx = a.wy = a.wz = 0; a.ws = 0; a.spreadT = 1; a.nose = -0.1; a.shimmy = Math.sin(t * 2.3 + a.seed * 9) > 0; if (t > a.until) { a.nose = 0; setState(M, a, 'drift', 3); } return avoid(M, a, 0.3, 0.2); }
   if (a.state === 'pick') { const l = toward(a, a.tx, a.ty, a.tz, 1.5); if (l < L * 0.6 || t > a.until) { a.bite = 1; setState(M, a, 'drift', 2); } return avoid(M, a, 0.4, 0.2); }
   let rx = 0, ry = 0, rz = 0, ax = 0, az = 0, cx = 0, cy = 0, cz = 0, n = 0, na = 0;
-  const mode = s.mode, ease = clamp(1 - a.fear * 4, 0, 1) * (mode === 'flee' || mode === 'huddle' || mode === 'stream' ? 0 : a.leafs?.length ? 0.2 : 1), loose = night ? 1.5 : (mode === 'forage' ? 1.7 : mode === 'shade' ? 1.4 : mode === 'stream' ? 1.05 : rummy ? 1.1 + 0.35 * ease : 1.25) * (mode === 'huddle' ? 0.62 : 1 - 0.45 * clamp(a.fear * 1.6, 0, 1)), rep = L * 1.25 * loose, sight = L * (night ? 3.5 : 6.5);
+  const mode = s.mode, ease = clamp(1 - a.fear * 4, 0, 1) * (mode === 'flee' || mode === 'huddle' || mode === 'stream' ? 0 : a.leafs?.length ? 0.2 : 1), loose = night ? 1.5 : (mode === 'forage' ? 1.7 : mode === 'shade' ? 1.4 : mode === 'stream' ? 1.05 : rummy ? 1.1 + 0.35 * ease : 1.25) * (mode === 'huddle' ? Math.min(1, 0.62 * wider) : 1 - (0.45 / wider) * clamp(a.fear * 1.6, 0, 1)), rep = L * 1.25 * loose, sight = L * (night ? 3.5 : 6.5);
   const fx = Math.cos(a.yaw), fz = Math.sin(a.yaw);
   for (const b of M.near(a.x, a.y, a.z, sight)) {
     if (b === a) continue;
@@ -116,10 +118,10 @@ export function steerSchool(M, a) {
     const w = ahead * clamp((d / L - 1.6) / 4, 0, 1); cx += dx / d * w; cy += dy / d * w; cz += dz / d * w; n += w;
   }
   const g = s.goal || [0, 3, 2], lead = s.leader === a;
-  const own = mode === 'huddle' ? 0.22 : mode === 'flee' ? 0.7 : 1; // everyone keeps a place of his own, a closer one when afraid
-  const gx = g[0] - a.x + Math.sin(a.seed * 77) * 0.6 * own, gy = g[1] - a.y + Math.sin(a.seed * 133) * (rummy ? 0.45 : 1.0) * own * (own < 1 ? 0.7 : 1), gz = g[2] - a.z + Math.cos(a.seed * 91) * 0.6 * own;
+  const own = (mode === 'huddle' ? 0.22 * B : mode === 'flee' ? 0.7 : 1) * wider; // everyone keeps a place of his own, a closer one when afraid
+  const gx = g[0] - a.x + Math.sin(a.seed * 77) * 0.6 * own, gy = g[1] - a.y + Math.sin(a.seed * 133) * (rummy ? 0.45 : 1.0) * own * (mode === 'huddle' || mode === 'flee' ? 0.7 : 1), gz = g[2] - a.z + Math.cos(a.seed * 91) * 0.6 * own;
   const gl = Math.hypot(gx, gy, gz) + 1e-3; let ux = gx / gl, uy = gy / gl, uz = gz / gl; if (s.route && gl > 1.4 && M.nav.along(s.route.f, a.x, a.y, a.z, s.route.p, way)) [ux, uy, uz] = way;
-  const wide = { drift: 1.5, forage: 2.3, shade: 1.2, settle: 1.7, mill: 0.9, huddle: 0.05, stream: 0.5 }[mode] ?? 0.35, area = wide * (1 - 0.5 * clamp(a.fear * 1.3, 0, 1));
+  const wide = { drift: 1.5, forage: 2.3, shade: 1.2, settle: 1.7, mill: 0.9, huddle: 0.05, stream: 0.5 }[mode] ?? 0.35, area = (wide + 0.5 * (B - 1)) * (1 - 0.5 * clamp(a.fear * 1.3, 0, 1));
   const pull = clamp((gl - area) / 1.4, 0, 1) * (lead ? 1.5 : mode === 'huddle' ? 2 : mode === 'flee' ? 1.3 : mode === 'travel' || mode === 'relocate' ? 0.75 : 0.6) + (gl > 5 ? 0.4 : 0);
   const kA = na > 0 ? (night ? 0.1 : rummy ? 1.15 - 0.5 * ease : mode === 'drift' || mode === 'shade' ? 0.45 : mode === 'forage' ? 0.15 : mode === 'huddle' ? 0.5 : 0.85) * (lead ? 0.3 : 1) / Math.max(na, 1e-3) * clamp(na, 0, 1) : 0;
   const kC = n > 0 ? (rummy ? 0.85 : 0.5) * a.social * 1.4 * (1 + 1.8 * clamp(a.fear * 1.6, 0, 1)) * (mode === 'forage' ? 0.45 : mode === 'huddle' ? 1.8 : 1) * (lead ? 0.35 : 1) / Math.max(1, n) : 0;
@@ -138,7 +140,7 @@ export function steerSchool(M, a) {
   if (a.state === 'dawdle' && mode !== 'flee') { a.ws = 0.12; a.nose = 0; a.lonely = 1; return avoid(M, a, 0.5, 0.4); }
   const base = { drift: 0.5, relocate: 1.45, travel: 1.8, mill: 0.95, settle: 0.12, forage: 0.75, shade: 0.22, flee: 3.4, huddle: 0.55 }[mode] ?? 0.6;
   a.ws = (night ? 0.1 + 0.05 * a.active + (gl > 2.6 ? 0.3 : 0) + (a.state === 'relocate' ? 0.4 : 0) : base * (0.75 + a.active * 0.5) + a.lonely * 1.4 + (mode === 'huddle' ? 0.2 : 0.8) * a.fear) * (0.8 + 0.35 * Math.sin(t * 0.31 + s.id * 2.1) * (mode === 'shade' ? 0 : 1)) * (1 - 0.15 * a.belly) + clamp((gl - 2.5) * 0.12, 0, 0.5);
-  if (mode === 'huddle') a.ws += clamp((gl - 0.25) * 2.4, 0, 2.6); // hurry back to the others
+  if (mode === 'huddle') a.ws += clamp((gl - 0.25 * B) * 2.4, 0, 2.6); // hurry back to the others
   a.ws *= a.gait.pace ?? 1; if (rummy && ease) { a.ws *= 1 + 0.16 * ease * Math.sin(t * (0.35 + 0.3 * a.seed) + a.seed * 40); a.nose += 0.05 * ease * Math.sin(t * (0.23 + 0.2 * a.seed) + a.seed * 70); }
   if (river) a.ws = into;
   if (t < a.freeze) a.ws = 0.05;
@@ -167,7 +169,7 @@ export function flash(M, species = M.rand() < 0.65 ? 'cardinal' : 'rummynose') {
 // ---- hatchetfish ----
 /** The group hangs in one part of the surface for some minutes, then slips over to another. */
 function moveHome(M) {
-  M.hatchT = M.t + 100 + M.rand() * 200; const h = M.hatchHome, free = (x, z) => M.nav.clear(x, WATER_Y - 0.35, z) > 0.45 && M.nav.leaf(x, WATER_Y - 0.5, z) < 0.25 && M.nav.reachable(x, WATER_Y - 0.6, z); M.hatchSeen ||= []; let best = null, bs = -1e9;
+  M.hatchT = M.t + 100 + M.rand() * 200; const h = M.hatchHome, room = Math.max(0.45, M.by.hatchet[0].len * 0.75), free = (x, z) => M.nav.clear(x, WATER_Y - 0.35, z) > room && M.nav.leaf(x, WATER_Y - 0.5, z) < 0.45 && M.nav.reachable(x, WATER_Y - 0.6, z); M.hatchSeen ||= []; let best = null, bs = -1e9;
   for (let i = 0; i < 60; i++) {
     const x = (M.rand() * 2 - 1) * (HALF.x - 1.4), z = (M.rand() * 2 - 1) * (HALF.z - 1.1), d = Math.hypot(x - h[0], z - h[1]); if (d < 2.5 || !free(x, z)) continue;
     let ok = true; for (let k = 1; k < d / 0.4 && ok; k++) ok = free(h[0] + ((x - h[0]) * k * 0.4) / d, h[1] + ((z - h[1]) * k * 0.4) / d); if (!ok) continue;
@@ -194,7 +196,7 @@ export function steerHatchet(M, a) {
   const h = a.home || M.hatchHome, night = M.day < 0.12, r = a.rand, t = M.t; let rx = 0, rz = 0; const own = a.len * (1.4 + a.seed * 2.2);
   for (const b of M.near(a.x, a.y, a.z, own)) if (b !== a) { const dx = b.x - a.x, dz = b.z - a.z, d = Math.hypot(dx, dz) + 1e-3, k = 1 - d / own; if (k > 0) { rx -= dx / d * k; rz -= dz / d * k; } }
   // Everyone has a spot of his own and gives it up for another at his own time.
-  if (!a.spot || t > a.spotT) { for (let i = 0; i < 5; i++) { const k = r() * 6.28, q = Math.sqrt(r()); a.spot = [Math.cos(k) * q * (0.7 + 1.5 * r()), Math.sin(k) * q * 0.9]; if (M.nav.leaf(h[0] + a.spot[0], hang, h[1] + a.spot[1]) < 0.25) break; } a.spotT = t + 6 + r() * 30; a.lean = (r() - 0.5) * 1.9; a.idle = r() < 0.65; a.tip = (a.seed * 7.3 % 1 - 0.5) * 0.16 + (r() - 0.5) * 0.18; } // and hangs at an angle of his own to the current
+  if (!a.spot || t > a.spotT) { for (let i = 0; i < 9; i++) { const k = r() * 6.28, q = Math.sqrt(r()); a.spot = [Math.cos(k) * q * (0.7 + 1.5 * r()), Math.sin(k) * q * 0.9]; if (M.nav.leaf(h[0] + a.spot[0], hang, h[1] + a.spot[1]) < 0.25 + 0.5 * r() ** 2 && M.nav.clear(h[0] + a.spot[0], hang, h[1] + a.spot[1]) > a.margin + a.len * 0.2) break; } a.spotT = t + 6 + r() * 30; a.lean = (r() - 0.5) * 1.9; a.idle = r() < 0.65; a.tip = (a.seed * 7.3 % 1 - 0.5) * 0.16 + (r() - 0.5) * 0.18; } // and hangs at an angle of his own to the current
   if (t > (a.lookT || 0)) { a.look = (r() - 0.5) * (r() < 0.2 ? 2 : 0.7); a.lookT = t + 0.8 + r() ** 2 * 9; a.sink = r() ** 2 * 0.3; } // a small turn of the body, a little deeper or higher
   const dx = h[0] + a.spot[0] - a.x, dz = h[1] + a.spot[1] - a.z, d = Math.hypot(dx, dz), c = M.flowAt(a.x, a.y, a.z), v = Math.hypot(c[0], c[2]) + 1e-3, ux = -c[0] / v, uz = -c[2] / v;
   const bob = Math.sin(t * 2.3 + a.x * 2.1 + a.z) * 0.012 + Math.sin(t * 3.7 - a.z * 2.6 + a.seed * 5) * 0.007, up = clamp((hang - (a.sink || 0) + bob - a.y) * 4, -0.6, 0.6);
@@ -208,6 +210,7 @@ export function steerHatchet(M, a) {
   if (t > (a.strokeT || 0) && t > a.freeze && a.face === null) { a.kt = 0; M.ripple(a.x - Math.cos(a.yaw) * a.len * 0.4, a.z - Math.sin(a.yaw) * a.len * 0.4, 0.13, 0.012 + 0.008 * r()); a.strokeT = t + (a.state === 'regroup' || d > 1.2 ? 0.35 + r() * 0.7 : 0.7 + r() ** 2 * 4.5) * (night ? 2 : 1); if (r() < 0.25) a.strokeT = t + 0.3; } // single strokes, sometimes two or three together
   a.flut = a.kick > 0 ? 1.1 : t < a.strokeT - 0.4 && t > a.strokeT - 0.8 ? 0.6 : 0.12 + 0.12 * a.seed; a.wy = up;
   avoid(M, a, 0.6, 0.2); a.wy = clamp(a.wy, -0.7, 0.7);
+  if (a.len > 0.6 && a.face === null && M.nav.hard(a.x, a.y, a.z) < a.len * 0.6) a.ws = Math.max(a.ws, 0.6); // a long one does not let itself drift among the roots, not even asleep
 }
 export function jump(M, a) { // a rare leap through the surface: ballistic, body straight, fins shut
   if (a.air || M.nav.hard(a.x + Math.cos(a.yaw) * 1.5, WATER_Y + 0.4, a.z + Math.sin(a.yaw) * 1.5) < 0.6) return false;

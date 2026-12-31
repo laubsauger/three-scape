@@ -5,6 +5,7 @@ import {
 } from 'three/tsl';
 import { ambientAt } from '../core/medium.js';
 import { n3 } from './noise.js';
+import { SCAPE as SC } from '../scapes/index.js';
 import { Geo, multi, rot, curve, norm, sub, cr, sstep, mixp } from './rig.js';
 
 const SPEC = { position: 3, normal: 3, aux: 4, base: 4 };
@@ -424,11 +425,16 @@ export function fryGeo() {
   for (const s of [1, -1]) g.grid(8, 1, (u, v) => ({ position: [0.14 - u * 0.44, s * (0.05 + (1 - u) * 0.028 + v * 0.045 * Math.sin(u * 3.14)), 0], normal: [0, 0, 1], aux: [3, u, v, 0] }));
   return g.build();
 }
+/** The young bend like the grown: a wave that gets wider and shorter towards the tail (size, beat), and an even curve of the rear, 2.w: how far the tail is turned, rad. */
+const wriggle = (p, N, w, back, size, waves) => {
+  const a = back.mul(waves).add(back.mul(back).mul(2.2)).sub(w.x.mul(6.2832)).toVar(), swing = back.mul(back).mul(size).mul(w.z).toVar(), k = w.w.div(0.55).toVar();
+  p.z.addAssign(sin(a).mul(swing).add(k.mul(back).mul(back).mul(0.5))); p.x.addAssign(k.mul(k).mul(back).mul(back).mul(back).div(6)); // it keeps its length in the curve
+  return N.add(vec3(cos(a).mul(swing).mul(back.mul(4.4).add(waves)).add(sin(a).mul(back).mul(2 * size).mul(w.z)).add(k.mul(back)).mul(N.z), 0, 0));
+};
 export const fryPose = (st) => {
   const P = attribute('position', 'vec3'), N = attribute('normal', 'vec3'), A = attribute('aux', 'vec4'), w = st(2).toVar(), back = P.x.sub(0.3).negate().max(0);
   const yolk = abs(A.x.sub(2)).lessThan(0.3), c = vec3(0.17, -0.06, 0), p = select(yolk, P.sub(c).mul(smoothstep(0.16, 0, w.y)).add(c.add(vec3(0, 0.03, 0).mul(w.y))), P).toVar();
-  const a = back.mul(5.2).sub(w.x.mul(6.2832)), swing = back.mul(back).mul(0.42).mul(w.z); p.z.addAssign(sin(a).mul(swing));
-  const o = place(st, p, N.add(vec3(cos(a).mul(swing).mul(4), 0, 0).mul(abs(N.z)))); o.p = mix(o.p, st(0).xyz, step(1.5, w.y)); return o; // those that grew on are drawn by the next one
+  const o = place(st, p, wriggle(p, N, w, back, 0.5, 4.8)); o.p = mix(o.p, st(0).xyz, step(1.5, w.y)); return o; // those that grew on are drawn by the next one
 };
 export const frySurface = (rig, base) => () => {
   const A = varying(attribute('aux', 'vec4')), P = varying(attribute('position', 'vec3')), s2 = varying(rig.state(base)(2)), h = varying(rig.state(base)(5)).w, { N, s } = facing(), V = normalize(cameraPosition.sub(positionWorld));
@@ -454,11 +460,17 @@ export function youngGeo() {
   }
   return g.build();
 }
+/** Every young one is somebody: sex, how early it colours up, how yellow it is, how strong its band is. The same sums run in den.js for the size.
+ *  Cockatoo cichlids start to colour at eight to ten weeks. The strongest males get the first orange in the tail and longer front rays; weaker ones stay pale and pass for females.
+ *  Females turn sandy yellow, with a black front edge on the breast fins. In a tank with `young: 'striped'` both sexes are alike, as their parents are there. */
+const STRIPED = SC.young === 'striped';
+const who = (h, grown) => { const male = STRIPED ? float(0) : step(0.5, fract(h.mul(7.3))), lead = fract(h.mul(23.7)); return { male, lead, flame: male.mul(smoothstep(0.35, 0.8, lead)).mul(smoothstep(0.15, 0.7, grown)), warm: fract(h.mul(41.3)), mark: fract(h.mul(67.9)) }; };
 export const youngPose = (st) => {
   const P = attribute('position', 'vec3'), N = attribute('normal', 'vec3'), A = attribute('aux', 'vec4'), w = st(2).toVar(), back = P.x.sub(0.28).negate().max(0), grown = w.y.sub(2).clamp(0, 1);
-  const a = back.mul(4.6).sub(w.x.mul(6.2832)), swing = back.mul(back).mul(0.3).mul(w.z), p = P.toVar(); p.y.mulAssign(mix(0.85, 1.12, grown)); // deeper in the body as they grow
-  const row = abs(A.w).mul(select(A.x.greaterThan(2.5), 1, 0)).mul(A.y).mul(sin(w.x.mul(6.2832).add(A.z.mul(0.9))).mul(0.05)); p.z.addAssign(sin(a).mul(swing).add(row.mul(A.w))); p.x.subAssign(row.mul(0.6));
-  const o = place(st, p, N.add(vec3(cos(a).mul(swing).mul(4), 0, 0).mul(abs(N.z)))); o.p = mix(st(0).xyz, o.p, step(1.5, w.y)); return o;
+  const p = P.toVar(); p.y.mulAssign(mix(0.85, 1.12, grown).mul(STRIPED ? 0.78 : 1)); // deeper in the body as they grow
+  const crest = abs(A.x.sub(2)).lessThan(0.3).and(P.y.greaterThan(0.06)).and(P.x.greaterThan(-0.05)).select(1, 0).mul(who(st(5).w, grown).flame).mul(A.z.mul(A.z)).mul(sin(A.y.mul(5.2).min(3.14))); p.y.addAssign(crest.mul(0.075)); p.x.subAssign(crest.mul(0.02));
+  const row = abs(A.w).mul(select(A.x.greaterThan(2.5), 1, 0)).mul(A.y).mul(sin(w.x.mul(6.2832).add(A.z.mul(0.9))).mul(0.05)); p.z.addAssign(row.mul(A.w)); p.x.subAssign(row.mul(0.6));
+  const o = place(st, p, wriggle(p, N, w, back, 0.4, 4.2)); o.p = mix(st(0).xyz, o.p, step(1.5, w.y)); return o;
 };
 export const youngSurface = (rig, base) => () => {
   const A = varying(attribute('aux', 'vec4')), P = varying(attribute('position', 'vec3')), s2 = varying(rig.state(base)(2)), h = varying(rig.state(base)(5)).w, { N, s } = facing(), V = normalize(cameraPosition.sub(positionWorld)), grown = s2.y.sub(2).clamp(0, 1);
@@ -466,10 +478,16 @@ export const youngSurface = (rig, base) => () => {
   const up = smoothstep(-0.09, 0.11, P.y), line = smoothstep(0.03, 0.012, abs(P.y.sub(0.008).add(soft.mul(0.006)))).mul(smoothstep(0.33, 0.29, P.x)), spot = smoothstep(0.045, 0.024, length(vec2(P.x.add(0.262), P.y))), cheek = smoothstep(0.016, 0.006, abs(P.x.sub(0.335).sub(P.y.mul(0.42)))).mul(smoothstep(0.03, 0, P.y));
   const bars = smoothstep(0.25, 0.85, sin(P.x.mul(46).add(soft.mul(0.8))).mul(0.5).add(0.5)).mul(smoothstep(0.3, 0.2, P.x)).mul(smoothstep(-0.07, 0.03, P.y)).mul(0.24), scales = smoothstep(0.3, 0.9, abs(sin(P.x.mul(92).add(P.y.mul(60))).mul(sin(P.x.mul(92).sub(P.y.mul(60)))))).mul(0.2);
   const gill = smoothstep(0.011, 0.003, abs(length(vec2(P.x.sub(0.34), P.y.add(0.015).mul(0.95))).sub(0.115))).mul(smoothstep(0.31, 0.27, P.x)), lips = smoothstep(0.006, 0.002, abs(P.y.add(0.012).add(P.x.sub(0.5).mul(-0.35)))).mul(smoothstep(0.445, 0.455, P.x));
-  const skin = mix(mix(color(0xa89a72), color(0x5e5334), up), color(0xa07a2a), h.mul(0.4).add(0.15).mul(grown)), dark = line.mul(0.72).add(spot.mul(0.8)).add(cheek.mul(0.65)).add(bars.mul(P.x.lessThan(0.23).select(1, 0))).add(scales.mul(smoothstep(0.24, 0.2, P.x))).add(gill.mul(0.4)).add(lips.mul(0.7)).min(0.9);
-  const sheen = color(0x4f9aa6).mul(smoothstep(0.1, 0.6, rim)).mul(smoothstep(0.42, 0.75, soft.mul(0.5).add(0.5))).mul(smoothstep(0.32, 0.2, P.x)).mul(0.34), body = mix(skin, color(0x2c2419), dark).mul(soft.mul(0.1).add(0.95)).add(sheen);
-  const rays = sin(A.y.mul(70)).mul(0.5).add(0.5), edge = smoothstep(0.78, 0.98, A.z), finC = mix(mix(color(0xa89458), color(0x5a4c30), rays.mul(0.6)), color(0xb8642a), edge.mul(grown).mul(0.75));
+  const { male, flame, warm, mark } = who(h, grown), girl = male.oneMinus(), tail = P.x.lessThan(-0.284).select(1, 0), band = line.mul(mix(0.45, 0.85, mark)).mul(smoothstep(-0.55, 0.1, sin(P.x.mul(23).add(warm.mul(9))).add(mark))); // the band is whole on some and broken up on others
+  const flank = smoothstep(0.05, 0.025, length(vec2(P.x.sub(0.03), P.y.sub(0.01)))).mul(girl).mul(smoothstep(0.5, 0.8, warm)).mul(0.5);
+  let skin = mix(mix(mix(color(0xa89a72), color(0x8f9480), male.mul(0.7)), mix(color(0x5e5334), color(0x46503f), male.mul(0.6)), up), color(0xb0801c), girl.mul(0.42).add(warm.mul(0.28)).mul(grown.mul(0.7).add(0.3)).mul(smoothstep(0.13, 0, P.y).mul(0.5).add(0.5))), dark = band.add(flank).add(spot.mul(0.8)).add(cheek.mul(0.65)).add(bars.mul(mark.oneMinus().mul(1.4).add(0.3)).mul(P.x.lessThan(0.23).select(1, 0))).add(scales.mul(smoothstep(0.24, 0.2, P.x))).add(gill.mul(0.4)).add(lips.mul(0.7)).min(0.9);
+  if (STRIPED) { const st3 = (at) => smoothstep(0.019, 0.01, abs(P.y.sub(at).add(soft.mul(0.003)))); skin = mix(color(0xb79a5a), color(0xa8781e), up); dark = st3(0.012).max(st3(0.058)).max(st3(0.102)).mul(smoothstep(-0.27, -0.22, P.x)).max(spot).mul(0.88).add(lips.mul(0.4)).min(0.9); }
+  const sheen = color(0x4f9aa6).mul(smoothstep(0.1, 0.6, rim)).mul(smoothstep(0.42, 0.75, soft.mul(0.5).add(0.5))).mul(smoothstep(0.32, 0.2, P.x)).mul(male.mul(0.4).add(0.16)), body = mix(skin, color(0x2c2419), dark).mul(soft.mul(0.1).add(0.95)).add(sheen);
+  let finC; const rays = sin(A.y.mul(70)).mul(0.5).add(0.5), edge = smoothstep(0.78, 0.98, A.z), clear = mix(mix(color(0xa89458), color(0x5a4c30), rays.mul(0.6)), STRIPED ? color(0x3a2c18) : color(0xb8742a), edge.mul(grown).mul(STRIPED ? 0.7 : warm.mul(0.4).add(0.15)));
+  const lobe = smoothstep(0.48, 0.75, A.z).mul(tail).mul(smoothstep(0.1, 0.45, A.y)).max(smoothstep(0.55, 0.95, A.z).mul(tail.oneMinus()).mul(smoothstep(0, 0.05, P.y))).mul(flame), dots = smoothstep(0.35, 0.6, n3(P.x.mul(60), P.y.mul(60), h.mul(31))).mul(tail).mul(flame); // the first orange, high in the tail and along the back, with the first dark dots
+  finC = mix(mix(clear, color(0xd2581a), lobe.mul(0.85)), color(0x1c1610), dots.mul(0.7));
+  const breast = is(3).and(abs(A.w).lessThan(0.5)).select(1, 0), ink = breast.mul(smoothstep(1.05, 0.5, A.z)).mul(girl).mul(STRIPED ? 0 : 1).mul(grown.mul(0.6).add(0.4)); finC = mix(mix(finC, color(0xc08428), breast.mul(0.5)), vec3(0.012), ink.mul(0.92));
   const eye = mix(vec3(0.004), mix(color(0xc08a30), color(0x4a3a20), smoothstep(0.5, 0.15, A.w)), smoothstep(0.84, 0.76, A.w));
   const c = select(is(1), eye, select(A.x.greaterThan(1.5), finC, body));
-  return { color: c, roughness: select(is(1), 0.08, 0.36), alpha: select(is(3), 0.24, select(is(2), rays.mul(0.16).add(0.42), 1)), mask: A.x.greaterThan(-1), airy: true, depthWrite: true, translucency: select(is(1), vec3(0), c.mul(0.4)), normal: N.mul(s) };
+  return { color: c, roughness: select(is(1), 0.08, 0.36), alpha: select(is(3), breast.mul(0.25).add(ink.mul(0.5)).add(0.24), select(is(2), rays.mul(0.16).add(0.42).add(lobe.mul(0.25)), 1)), mask: A.x.greaterThan(-1), airy: true, depthWrite: true, translucency: select(is(1), vec3(0), c.mul(0.4)), normal: N.mul(s) };
 };

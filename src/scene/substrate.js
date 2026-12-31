@@ -1,7 +1,7 @@
 // Bed, land terrace and the layered cross-section behind the glass. Grains are a baked tile marched with parallax
 // occlusion; real instanced stones sit on the path, along its edge and behind the front pane.
 import { BufferGeometry, BufferAttribute, DataTexture, DataUtils, RGFormat, RGBAFormat, InstancedBufferAttribute, HalfFloatType, LinearFilter, Matrix4, Mesh, Quaternion, Vector3, Euler } from 'three/webgpu';
-import { Fn, If, vec2, vec3, vec4, float, uniform, uv, attribute, positionWorld, positionLocal, positionGeometry, normalWorldGeometry, mix, smoothstep, abs, normalize, color, texture, max, min, dot, dFdx, dFdy, exp, fract, floor, length, select, sin, cos, step, varying, mat4 } from 'three/tsl';
+import { Fn, If, cameraPosition, vec2, vec3, vec4, float, uniform, uv, attribute, positionWorld, positionLocal, positionGeometry, normalWorldGeometry, mix, smoothstep, abs, normalize, color, texture, max, min, dot, dFdx, dFdy, exp, fract, floor, length, select, sin, cos, step, varying, mat4 } from 'three/tsl';
 import { rng, noise3, hash1, hash2 } from '../core/noise.js';
 import { bake } from '../core/bake.js';
 import { tankMaterial, path } from '../core/material.js';
@@ -71,7 +71,7 @@ function pileTile(renderer, size, n, tile, { round, name, tint }) {
   return { c: texture(c), m: texture(m) };
 }
 
-function materials(renderer, dug) {
+function materials(renderer, dug, groundSkin) {
   const digAt = (p) => dug(p).level(0).x;
   const face = { glow: uniform(2.8), room: uniform(0.5) }; // the cut face at the glass: light that comes by way of the lamps, and by way of the room
   const soilT = pileTile(renderer, 1024, 38, SOIL, { round: false, name: 'soil', tint: soilColor });
@@ -145,7 +145,8 @@ function materials(renderer, dug) {
     const c = mix(cn, cs.mul(fresh.mul(-0.25).add(1)), isSoil).mul(nook), nx = mix(nm.xy, sm.xy, isSoil).sub(0.5).mul(2).mul(blur.mul(isSoil.oneMinus()).mul(-0.6).add(1)).add(nn2.xy.sub(0.5).mul(drift).mul(0.9)).toVar();
     const contact = smoothstep(-0.05, 0.4, g.y).mul(0.5).add(0.5);
     const ao = mix(mix(nm.z, 0.85, blur.mul(0.6)), sm.z, isSoil).mul(contact).mul(nook), gloss = nm.w.mul(0.24).add(0.34).add(flock.mul(0.4)).add(blur.mul(0.04)); // a wet film over every stone
-    const m = tankMaterial({ name: 'ground', solid: true, position: positionLocal.add(vec3(0, digAt(positionLocal.xz).mul(g.z.oneMinus()), 0)), color: layout0.mud ? mix(vec3(dot(c, vec3(0.3, 0.6, 0.1))), c, 0.4).mul(vec3(0.8, 0.84, 0.8)) : c, /* mud is grey, only its skin has some brown */ normal: normalize(N.mul(dot(nx, nx).oneMinus().max(0.05).sqrt()).add(vec3(nx.x, 0, nx.y)).add(lean)), ao, roughness: mix(gloss, float(0.92), isSoil), specular: mix(mix(float(0.5), 0.3, under), 0.12, isSoil) });
+    const own2 = groundSkin?.(xz); // a world of its own may shade and light its ground
+    const m = tankMaterial({ name: 'ground', solid: true, position: positionLocal.add(vec3(0, digAt(positionLocal.xz).mul(g.z.oneMinus()), 0)), color: layout0.mud ? mix(vec3(dot(c, vec3(0.3, 0.6, 0.1))), c, 0.4).mul(vec3(0.8, 0.84, 0.8)) : own2 ? c.mul(own2.shade) : c, /* mud is grey, only its skin has some brown */ normal: normalize(N.mul(dot(nx, nx).oneMinus().max(0.05).sqrt()).add(vec3(nx.x, 0, nx.y)).add(lean)), ao, roughness: mix(gloss, float(0.92), isSoil), specular: mix(mix(float(0.5), 0.3, under), 0.12, isSoil) });
     m.castShadowPositionNode = positionLocal.add(vec3(0, digAt(positionLocal.xz).sub(0.03).mul(g.z.oneMinus()), 0)); // a little lower: the coarse mesh that casts must not shade the fine one
     return m;
   })();
@@ -229,7 +230,7 @@ function materials(renderer, dug) {
     // In the evening the sand behind lies in long shadows, so the face steps back a little too.
     const even = max(smoothstep(1, 11, dot(U.keyColor, vec3(0.3, 0.6, 0.1))).mul(0.45).add(0.55), U.moon.mul(1.5)).toVar();
     const lit = lamp.mul(layout0.sand && layout0.litter > 20 ? 0.3 : 1).mul(U.gi).mul(face.glow).mul(CLEAN ? 0.8 : m0.y.mul(0.88).add(0.12)).mul(mix(exp(below.max(0).mul(-2.2)), 1, U.moon.mul(0.4).add(0.2))).mul(even), rim = exp(below.max(0).mul(-14)).mul(m0.y).mul(layout0.sand ? 0.35 : 1).toVar();
-    return tankMaterial({ name: 'section', solid: true, emissive: c.mul(lit).mul(tm.z.mul(0.7).add(0.3)), mask: P2.y.sub(g.z).lessThan(sand.c(P2).w.sub(0.62).max(-0.2).mul(0.09)) /* the top row stands up grain by grain */, color: c, normal: normalize(N.add(across.mul(nn.x)).add(vec3(0, nn.y.add(rim.mul(2.2)), 0))), ao: tm.z.mul(mix(face.room.add(U.moon.mul(0.35)), 1, rim)), roughness: mix(float(0.92), 0.6, deep), specular: mix(float(0.1), 0.35, deep) });
+    return tankMaterial({ name: 'section', solid: true, emissive: c.mul(lit).mul(tm.z.mul(0.7).add(0.3)), mask: P2.y.sub(g.z).lessThan(sand.c(P2).w.sub(0.62).max(-0.2).mul(groundSkin ? select(dot(normalWorldGeometry, cameraPosition.sub(positionWorld)).greaterThan(0), 0.09, -0.02) : 0.09)) /* the top row stands up grain by grain */, color: c, normal: normalize(N.add(across.mul(nn.x)).add(vec3(0, nn.y.add(rim.mul(2.2)), 0))), ao: tm.z.mul(mix(face.room.add(U.moon.mul(0.35)), 1, rim)), roughness: mix(float(0.92), 0.6, deep), specular: mix(float(0.1), 0.35, deep) });
   })();
 
   // ---- the bank behind the rear and left panes: aS = (u along the pane, height, top of the ground, depth behind the glass) ----
@@ -305,7 +306,7 @@ export function buildSubstrate(world) {
   // Digging fish and the hand that planted it leave the bed uneven along the front glass: 1 to 4 cm, gone 5 cm further in.
   const heave = (x, z) => { const k = sstep(3.95, 4.4, z); return k && k * (0.55 * (noise3(x * 0.62, 1, 7) - 0.42) + 0.2 * (noise3(x * 2.1, 4, 7) - 0.5)) * (world.ground.pathEdge(x, 4.45) < -0.3 ? 0.55 : 1); };
   const frontBed = (x, z) => Math.max(0.16, world.ground.bed(x, z) + heave(x, z));
-  const { ground: G, layout } = world, M = materials(world.renderer, dug), r = rng(layout.seed * 17 + 9);
+  const { ground: G, layout } = world, M = materials(world.renderer, dug, world.groundSkin), r = rng(layout.seed * 17 + 9);
   const X = HALF.x - 0.012, Z = HALF.z - 0.012;
   // Faint current ripples on open sand: uneven crests that fork and die out, about 5 cm apart.
   const [RIPPLES, RISE] = layout.ripples ?? [1, 0.014]; // how much closer than usual the crests lie, and how high they stand
