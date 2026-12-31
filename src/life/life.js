@@ -19,7 +19,7 @@ import { createBits } from './bits.js';
 import { MOTION } from './motion.js';
 import { createGrains } from './grains.js';
 import { makeLoaches, thinkLoach, moveLoach, writeLoach } from './loach.js';
-import { collide, dodge, offWalls } from './collide.js';
+import { collide, dodge, offWalls, remeasure } from './collide.js';
 import { createLeaves } from './leaves.js';
 import { createDen, createBrood, EGGS, FRY, YOUNG } from './den.js';
 
@@ -28,7 +28,7 @@ const BODY = { cardinal: [0.2, 0.09], rummynose: [0.22, 0.1], ram: [0.26, 0.25],
 const NAMES = { ram: ['Bruno', 'Alma'], cory: ['Pip', 'Moss', 'Tilda', 'Bean', 'Otis', 'Juno', 'Fern', 'Rollo'], oto: ['Dot', 'Dash', 'Suki', 'Nib', 'Wren', 'Ink'], kuhli: ['Noodle', 'Ribbon', 'Ziti', 'Eddy', 'Loop', 'Twist', 'Lace'], snail: ['Marble', 'Humbug', 'Zebedee', 'Pearl', 'Onyx', 'Stripe'], frog: ['Kiko', 'Sol'] };
 
 export function buildLife(world) {
-  const LY = world.layout, POSED = LY.arrange && new URLSearchParams(location.search).has('posed'); LY.fish?.(FISH, MOTION, BODY, NAMES); // a tank casts its own animals in the parts written here, and leaves out what it has no use for
+  const LY = world.layout, POSED = LY.arrange && new URLSearchParams(location.search).has('posed'); LY.fish?.(FISH, MOTION, BODY, NAMES); remeasure(); // a tank casts its own animals in the parts written here, and leaves out what it has no use for
   const fixed = new URLSearchParams(location.search).has('shot'); // pictures and tests repeat, visitors never meet the same crowd
   const rand = rng(fixed ? 20261228 % 9973 + 11 : (Date.now() % 1e9) + 1), rig = createRig(world), nav = createNav(world);
   const agents = [], by = Object.fromEntries([...KINDS.map(([n]) => n), 'kuhli', 'amano', 'cherry', 'snail', 'frog'].map((n) => [n, []])), cells = Array.from({ length: 28 * 12 }, () => []), hits = [], log = [], lights = [];
