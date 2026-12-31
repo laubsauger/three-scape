@@ -9,9 +9,10 @@ export const TANKS = {
   tide: { name: 'Low Tide', mood: 'warm, drowsy', ready: true, load: () => import('./tide.js') },
   far: { name: 'Far From Here', mood: 'strange, tender', ready: true, load: () => import('./far.js') },
 };
-const asked = new URLSearchParams(globalThis.location?.search ?? '').get('tank');
+const query = new URLSearchParams(globalThis.location?.search ?? ''), asked = query.get('tank');
 let last; try { last = localStorage.dioTank; } catch { /* storage is off */ }
 const has = (id) => id != null && Object.hasOwn(TANKS, id);
-/** The tank in the address wins, then the last one chosen here, then the first. */
-export const TANK = has(asked) ? asked : has(last) && TANKS[last].ready ? last : 'bank';
+/** The tank in the address wins, then the last one chosen here, then the first.
+ *  An address that asks for a stage of the brood without naming a tank means the first one: not every pair has a cave. */
+export const TANK = has(asked) ? asked : !query.has('brood') && has(last) && TANKS[last].ready ? last : 'bank';
 export const SCAPE = (await TANKS[TANK].load()).default;
