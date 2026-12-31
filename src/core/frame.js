@@ -195,15 +195,15 @@ export function createFrame({ renderer, scene, camera, tier, water, lights, cull
   const taaQuad = quad('taa', Fn(() => {
     const px = vec2(1).div(uIn);
     const eyeZ = (z) => near.mul(far).div(far.sub(far.sub(near).mul(z)));
-    const best = vec3(0, 0, 2).toVar(), alive = float(0).toVar(), ds = [];
+    const best = vec3(0, 0, 2).toVar(), alive = float(0).toVar(), fringe = float(0).toVar(), ds = [];
     for (const [x, y] of [[0, 0], [1, 1], [-1, 1], [1, -1], [-1, -1]]) {
       const o = vec2(x, y).mul(px), d = tDepth.sample(screenUV.add(o)).level(0).x.toVar(); ds.push(eyeZ(d));
-      alive.assign(max(alive, step(tNrm.sample(screenUV.add(o)).level(0).w, 0.1).mul(step(d, 0.99999))));
+      const who = tNrm.sample(screenUV.add(o)).level(0).w.toVar(); alive.assign(max(alive, step(who, 0.1).mul(step(d, 0.99999)))); fringe.assign(max(fringe, step(0.1, who).mul(step(who, 0.2)))); // fringe: hairs and veils of slow swimmers. They are smoothed over time, but nothing is held on to for them
       best.assign(select(d.lessThan(best.z), vec3(o, d), best));
     }
     const v = tVel.sample(screenUV.add(best.xy)).level(0).xy.toVar();
     // Nothing was drawn here, so nobody wrote a motion. What shows is the void or a mirror image: that stands still behind its mirror, and only the camera moves.
-    If(best.z.greaterThan(0.99999), () => {
+    If(best.z.greaterThan(0.99999).and(fringe.lessThan(0.5)), () => { // a veil before the void has brought its own
       const p = vec4(worldAt(screenUV, tMirrorDepth.sample(screenUV).level(0).x), 1).toVar(), a = U.viewProj.mul(p).toVar(), b = uPrevVP.mul(p).toVar();
       v.assign(select(b.w.greaterThan(0.01), a.xy.div(a.w).sub(b.xy.div(b.w)), vec2(0)));
     });
@@ -229,7 +229,7 @@ export function createFrame({ renderer, scene, camera, tier, water, lights, cull
     }
     // Only fine things in front of others, leaves and grass, need their history defended. On open ground it would keep the shadow
     // of whoever has just passed.
-    const thin = smoothstep(0.0015, 0.006, max(max(abs(ds[1].add(ds[4]).sub(ds[0].mul(2))), abs(ds[2].add(ds[3]).sub(ds[0].mul(2)))), wide.mul(uWide).mul(0.4)).div(ds[0])).mul(alive.oneMinus()).mul(uThin).add(uThin.oneMinus()).toVar();
+    const thin = smoothstep(0.0015, 0.006, max(max(abs(ds[1].add(ds[4]).sub(ds[0].mul(2))), abs(ds[2].add(ds[3]).sub(ds[0].mul(2)))), wide.mul(uWide).mul(0.4)).div(ds[0])).mul(alive.oneMinus()).mul(fringe.oneMinus()).mul(uThin).add(uThin.oneMinus()).toVar();
     const m1 = vec3(0).toVar(), m2 = vec3(0).toVar();
     // The new picture alone, smoothly drawn between its samples: what shows where there is no history to trust.
     const soft = vec3(0).toVar(), softW = float(0).toVar();

@@ -48,6 +48,8 @@ export function createNav(world) {
     const l = (n) => f[n] * (1 - a) + f[n + 1] * a;
     return (l(q) * (1 - b) + l(q + s) * b) * (1 - c) + (l(q + t) * (1 - b) + l(q + t + s) * b) * c;
   };
+  // Grass casts little shade, but it is there: as high as it stands, the water in it counts as planted.
+  if (world.canopy) for (let k = 0, q = 0; k < NZ; k++) for (let j = 0; j < NY; j++) for (let i = 0; i < NX; i++, q++) { const x = i * C - HALF.x, y = j * C, z = k * C - HALF.z; if (y > WATER_Y || dens[q] > 0.35) continue; const b = bedAt(x, z), c = world.tallAt?.(x, z) ?? world.canopy(x, z, b); if (c !== null && c - b > 0.22 && c - b < 1.4 && y < c && y > b - C) dens[q] = Math.max(dens[q], 0.35); }
   const hard = vol(sdf), leaf = vol(dens);
 
   // ---- surface graph ----
@@ -183,7 +185,7 @@ export function createNav(world) {
   const floor = { free: new Uint8Array(NX * NZ), low: new Uint8Array(NX * NZ), even: new Float32Array(NX * NZ), cost: new Float32Array(NX * NZ), h: new Float32Array(NX * NZ) };
   for (let k = 1; k < NZ - 1; k++) for (let i = 1; i < NX - 1; i++) {
     const x = i * C - HALF.x, z = k * C - HALF.z, y = bedAt(x, z), q = i + NX * k; floor.h[q] = y;
-    floor.free[q] = !ground.isLand(x, z) && Math.min(hard(x, y + 0.15, z), hard(x, y + 0.3, z)) > 0.15 ? 1 : 0; floor.low[q] = !ground.isLand(x, z) && hard(x, y + 0.06, z) > 0.07 ? 1 : 0; floor.even[q] = 1 + (sandAt(x, z) < 0 ? 0.4 : 0); /* thin ones slip under stones and through grass */ floor.cost[q] = 1 + leaf(x, y + 0.2, z) * 2.5 + clamp(0.22 - roofAt(x, z), 0, 0.36) * 80 + (sandAt(x, z) > 0 ? 0.35 : 0);
+    floor.free[q] = !ground.isLand(x, z) && Math.min(hard(x, y + 0.15, z), hard(x, y + 0.3, z)) > 0.15 ? 1 : 0; floor.low[q] = !ground.isLand(x, z) && hard(x, y + 0.06, z) > 0.07 ? 1 : 0; floor.even[q] = 1 + (sandAt(x, z) < 0 ? 0.4 : 0); /* thin ones slip under stones and through grass */ floor.cost[q] = 1 + leaf(x, y + 0.2, z) * 1.3 /* grass is a little slower, no wall */ + clamp(0.22 - roofAt(x, z), 0, 0.36) * 80 + (sandAt(x, z) > 0 ? 0.35 : 0);
   }
 
   // Walkers live on top of the carpet and the moss, not among their stems.

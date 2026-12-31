@@ -20,6 +20,7 @@ import { MOTION, waveSize } from './motion.js';
 import { createGrains } from './grains.js';
 import { makeLoaches, thinkLoach, moveLoach, spineAt, writeLoach } from './loach.js';
 import { collide, dodge, offWalls, remeasure } from './collide.js';
+import { mood } from './thicket.js';
 import { createLeaves } from './leaves.js';
 import { createDen, createBrood, EGGS, FRY, YOUNG } from './den.js';
 
@@ -159,7 +160,7 @@ export function buildLife(world) {
     if (shell.life > 0) { shell.life -= dt; const c = M.flowAt(shell.x, shell.y, shell.z), f = nav.bedAt(shell.x, shell.z) + 0.05; if (shell.y > f && nav.hard(shell.x, shell.y, shell.z) > 0.03) { shell.y -= dt * 0.06; shell.x = clamp(shell.x + c[0] * 0.05 * dt, -11.8, 11.8); shell.z = clamp(shell.z + c[2] * 0.05 * dt, -4.4, 4.4); } if (shell.life <= 0) shell.gone = true; }
     for (const a of agents) {
       a.stateT += dt;
-      if (M.t > a.nextThink) { needs(M, a, 1); THINK[a.species](M, a); if (STEER[a.species]) unstick(a); a.nextThink = M.t + 0.85 + a.rand() * 0.3; }
+      if (M.t > a.nextThink) { needs(M, a, 1); THINK[a.species](M, a); mood(M, a); if (STEER[a.species]) unstick(a); a.nextThink = M.t + 0.85 + a.rand() * 0.3; }
       const mv = MOVE[a.species]; if (mv) { mv(M, a, dt); continue; }
       if (a.air && a.species === 'hatchet') { school.flyHatchet(M, a, dt); }
       else if (M.t > a.nextSteer) { STEER[a.species](M, a); if (!a.tight) dodge(M, a); if (a.shoal && M.den) bottom.respect(M, a); if (M.leaves && !a.air && !a.tight) M.leaves.steer(a);

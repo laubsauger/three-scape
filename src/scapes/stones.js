@@ -35,7 +35,7 @@ export default base({
       const near = clamp(1.2 - world.solid(p.x, p.y + 0.2, p.z)), t = clamp(0.3 + drift(p.x, p.z, 1.1) * 1.1 + near * 0.35 - p.z * 0.05), v = clamp(Math.floor(t * 4 + r() * 0.8), 0, 3);
       world.occ.splat(p.x, p.y + 0.12, p.z, 0.16, 0.015, [0.1, 0.2, 0.03]);
       return { m: placeMatrix([p.x, p.y, p.z], [0.42 + (r() - 0.5) * 0.25, 1, (r() - 0.5) * 0.25], r() * 6.28, 0.85 + r() * 0.35), v: v * 2 + (r() < 0.5 ? 1 : 0), s: seeds(r, 0.55, 0.5 + drift(p.x, p.z, 0.7)) };
-    }), { shadow: false, mirror: () => true });
+    }), { shadow: false, mirror: () => true, tall: 0.8 });
     plant('monteCarlo', many(5, (i) => S.makeMonteCarlo(100 + i)), S.MAT.monteCarlo(), sow(box, 0.125, 1, (x, z) => mc(x, z) * 0.95, 0.07).map((p) => ({ m: placeMatrix([p.x, p.y, p.z], [(r() - 0.5) * 0.4, 1, (r() - 0.5) * 0.4 + 0.1], r() * 6.28, 0.8 + r() * 0.4), v: Math.floor(r() * 5), s: seeds(r, 0.45) })), { shadow: false, mirror: () => true });
   },
   // One school, and nothing else that draws the eye: green rasboras that turn over the grass like a flock, small grazers below.

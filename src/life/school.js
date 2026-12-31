@@ -30,7 +30,7 @@ function newGoal(M, s) {
   }
   let best = null, bs = -1e9;
   for (let i = 0; i < 14; i++) {
-    const p = night || r() < 0.4 ? M.nav.open(r, 0.9, night ? 2.4 : 5.2, 0.45, 0.4) : [s.x + (r() - 0.5) * 5, s.y + (r() - 0.5) * 2.4, s.z + (r() - 0.5) * 4];
+    const p = night || r() < 0.4 ? M.nav.open(r, 0.9, night ? 2.4 : 5.2, 0.45, r() < 0.2 ? 0.8 : 0.4) : [s.x + (r() - 0.5) * 5, s.y + (r() - 0.5) * 2.4, s.z + (r() - 0.5) * 4];
     p[1] = clamp(p[1], M.nav.bedAt(p[0], p[2]) + 0.6, WATER_Y - 0.8);
     if (M.nav.clear(...p) < roomy || !M.nav.reachable(...p)) continue;
     const v = r() * 0.5 - crowd(M, s, p) + (night ? Math.min(0.25, M.nav.leaf(...p)) * 1.6 - p[1] * 0.2 - 0.04 * Math.hypot(p[0] - s.x, p[2] - s.z) : 0); // lower and among stems at night
@@ -169,7 +169,7 @@ export function flash(M, species = M.rand() < 0.65 ? 'cardinal' : 'rummynose') {
 // ---- hatchetfish ----
 /** The group hangs in one part of the surface for some minutes, then slips over to another. */
 function moveHome(M) {
-  M.hatchT = M.t + 100 + M.rand() * 200; const h = M.hatchHome, room = Math.max(0.45, M.by.hatchet[0].len * 0.75), free = (x, z) => M.nav.clear(x, WATER_Y - 0.35, z) > room && M.nav.leaf(x, WATER_Y - 0.5, z) < 0.25 && M.nav.reachable(x, WATER_Y - 0.6, z); M.hatchSeen ||= []; let best = null, bs = -1e9;
+  M.hatchT = M.t + 100 + M.rand() * 200; const h = M.hatchHome, room = Math.max(0.45, M.by.hatchet[0].len * 0.75), free = (x, z) => M.nav.clear(x, WATER_Y - 0.35, z) > room && M.nav.leaf(x, WATER_Y - 0.5, z) < 0.45 && M.nav.reachable(x, WATER_Y - 0.6, z); M.hatchSeen ||= []; let best = null, bs = -1e9;
   for (let i = 0; i < 60; i++) {
     const x = (M.rand() * 2 - 1) * (HALF.x - 1.4), z = (M.rand() * 2 - 1) * (HALF.z - 1.1), d = Math.hypot(x - h[0], z - h[1]); if (d < 2.5 || !free(x, z)) continue;
     let ok = true; for (let k = 1; k < d / 0.4 && ok; k++) ok = free(h[0] + ((x - h[0]) * k * 0.4) / d, h[1] + ((z - h[1]) * k * 0.4) / d); if (!ok) continue;
@@ -196,7 +196,7 @@ export function steerHatchet(M, a) {
   const h = a.home || M.hatchHome, night = M.day < 0.12, r = a.rand, t = M.t; let rx = 0, rz = 0; const own = a.len * (1.4 + a.seed * 2.2);
   for (const b of M.near(a.x, a.y, a.z, own)) if (b !== a) { const dx = b.x - a.x, dz = b.z - a.z, d = Math.hypot(dx, dz) + 1e-3, k = 1 - d / own; if (k > 0) { rx -= dx / d * k; rz -= dz / d * k; } }
   // Everyone has a spot of his own and gives it up for another at his own time.
-  if (!a.spot || t > a.spotT) { for (let i = 0; i < 9; i++) { const k = r() * 6.28, q = Math.sqrt(r()); a.spot = [Math.cos(k) * q * (0.7 + 1.5 * r()), Math.sin(k) * q * 0.9]; if (M.nav.leaf(h[0] + a.spot[0], hang, h[1] + a.spot[1]) < 0.25 && M.nav.clear(h[0] + a.spot[0], hang, h[1] + a.spot[1]) > a.margin + a.len * 0.2) break; } a.spotT = t + 6 + r() * 30; a.lean = (r() - 0.5) * 1.9; a.idle = r() < 0.65; a.tip = (a.seed * 7.3 % 1 - 0.5) * 0.16 + (r() - 0.5) * 0.18; } // and hangs at an angle of his own to the current
+  if (!a.spot || t > a.spotT) { for (let i = 0; i < 9; i++) { const k = r() * 6.28, q = Math.sqrt(r()); a.spot = [Math.cos(k) * q * (0.7 + 1.5 * r()), Math.sin(k) * q * 0.9]; if (M.nav.leaf(h[0] + a.spot[0], hang, h[1] + a.spot[1]) < 0.25 + 0.5 * r() ** 2 && M.nav.clear(h[0] + a.spot[0], hang, h[1] + a.spot[1]) > a.margin + a.len * 0.2) break; } a.spotT = t + 6 + r() * 30; a.lean = (r() - 0.5) * 1.9; a.idle = r() < 0.65; a.tip = (a.seed * 7.3 % 1 - 0.5) * 0.16 + (r() - 0.5) * 0.18; } // and hangs at an angle of his own to the current
   if (t > (a.lookT || 0)) { a.look = (r() - 0.5) * (r() < 0.2 ? 2 : 0.7); a.lookT = t + 0.8 + r() ** 2 * 9; a.sink = r() ** 2 * 0.3; } // a small turn of the body, a little deeper or higher
   const dx = h[0] + a.spot[0] - a.x, dz = h[1] + a.spot[1] - a.z, d = Math.hypot(dx, dz), c = M.flowAt(a.x, a.y, a.z), v = Math.hypot(c[0], c[2]) + 1e-3, ux = -c[0] / v, uz = -c[2] / v;
   const bob = Math.sin(t * 2.3 + a.x * 2.1 + a.z) * 0.012 + Math.sin(t * 3.7 - a.z * 2.6 + a.seed * 5) * 0.007, up = clamp((hang - (a.sink || 0) + bob - a.y) * 4, -0.6, 0.6);
