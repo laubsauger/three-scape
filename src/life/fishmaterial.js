@@ -253,7 +253,7 @@ const SKIN = {
 };
 const COUNT = { cardinal: 32, rummynose: 33, ram: 25, cory: 26, oto: 26, hatchet: 31, kuhli: 85 };
 const IRIS = { // ring near the pupil, upper iris, lower iris
-  cardinal: [0x3c5c60, 0x18a4c4, 0x2a3032], rummynose: [0x8a6430, 0xa03018, 0x5c4438], ram: [0xf6cc62, 0xb4501c, 0xd69a3a],
+  cardinal: [0x3c5c60, 0x18a4c4, 0x2a3032], rummynose: [0x8a6430, 0xa03018, 0x5c4438], ram: [0xe8c878, 0x8a4a26, 0xb88c4a],
   cory: [0xe8b35c, 0x7a5a30, 0xb08a50], oto: [0xe6c070, 0x7d6434, 0xc0a468], hatchet: [0xe8dca0, 0x5d5430, 0x9a9880], kuhli: [0x6a4a30, 0x2a1a10, 0x3e2a1c], ...SC.iris,
 };
 
@@ -262,6 +262,7 @@ const BAND = 0.95; // how strongly the blue line answers to soft light
 const FLESHY = { cardinal: 0x7a1410, rummynose: 0x8a8a50, ram: 0x4a4636, hatchet: 0x9a9060, cory: 0x5a4a34, oto: 0x6a5a3a, kuhli: 0x7a4028, ...SC.flesh };
 export function bodySurface(name, sp, rig, base) {
   const PUP = { cardinal: 0.62, rummynose: 0.59, hatchet: 0.54, ram: 0.46 }[name] || 0.5; // pupil radius, 1 is the rim of the iris
+  const NOTCH = { cardinal: 0.07, rummynose: 0.08, cory: 0.08, oto: 0.05, kuhli: 0, ram: 0.17, hatchet: 0.13 }[name] ?? 0.12; // how far the pupil runs out in front
   const SMALL = name === 'cardinal' || name === 'rummynose'; // their eyes are a few pixels wide: no drawn ring, a stronger glint
   const CUT = tailEnd(sp), EY = eyeFrame(sp), ax = (v) => vec3(...v);
   return (T0) => {
@@ -333,7 +334,7 @@ export function bodySurface(name, sp, rig, base) {
       const gape = smoothstep(0.0032, 0.0008, abs(arc)).mul(smoothstep(sp.mouth * 1.12, sp.mouth * 0.92, s)).mul(smoothstep(0.001, 0.007, s)).mul(body).mul(sp.sucker ? 0 : 1).max(inMouth).toVar();
       c.assign(mix(c, mix(vec3(0.03, 0.008, 0.006), vec3(0.006, 0.002, 0.002), inMouth), gape.mul(0.85)));
       const socket = length(vec2(s.sub(sp.eye[0]), y.sub(sp.eye[1]))).div(sp.eye[2] * 0.5);
-      c.mulAssign(smoothstep(1.1, 0.97, socket).mul(0.72).add(smoothstep(1.7, 1.05, socket).mul(0.2)).mul(body).oneMinus()); // a thin dark rim that runs out into the skin
+      c.mulAssign(smoothstep(1.12, 0.95, socket).mul(smoothstep(-0.03, 0.03, y.sub(sp.eye[1])).mul(0.22).add(0.42)).add(smoothstep(1.7, 1.05, socket).mul(0.2)).mul(body).oneMinus()); // a thin dark rim that runs out into the skin
       const g = (k.g ? vec2(k.g).mul(root.oneMinus()).add(sc.grad.mul(k.relief)) : sc.grad.mul(k.relief)).add(glint).mul(headMask).toVar();
       g.x.addAssign(slit.mul(0.5)); g.y.addAssign(gape.mul(inMouth.oneMinus()).mul(arc.sign()).mul(0.3));
       // Nostrils, the crease of the preopercle and small sunken scales on the cheek.
@@ -374,25 +375,26 @@ export function bodySurface(name, sp, rig, base) {
       const into = vec3(dot(V, ef), dot(V, eu), dot(V, eo).max(0.3)).toVar(); // clamped, so a grazing look does not run off under the rim
       const disc = ed.xy.sub(into.xy.mul(ed.z.mul(DOME).sub(0.1).max(0).div(into.z))).toVar(); // where this line of sight meets the iris
       const h = disc.sub(vec2(sin(s4.x), sin(s4.y)).mul(0.42)).toVar(), hr = length(h).toVar(), hd = h.div(hr.max(0.01)).toVar();
-      const ang = hr.sub(smoothstep(0.2, 1, hd.x).mul(name === 'ram' ? 0.1 : 0.05)).toVar(), soft = fwidth(ang).max(0.012).toVar(); // the pupil runs out to a point in front
+      const nose = hd.x.mul(0.96).sub(hd.y.mul(0.28)).max(0), ang = hr.mul(hd.y.mul(hd.y).mul(0.05).oneMinus()).sub(nose.pow(5).mul(NOTCH)).toVar(), soft = fwidth(ang).max(0.012).toVar(); // a pear: round, with a small gap in front of the lens
       const iris = mix(color(IRIS[name][2]), color(IRIS[name][1]), smoothstep(-0.25, 0.45, disc.y)).toVar();
       // Radial fibres in two sizes over a mottled ground: noise along the direction only, so it has no seam.
       const fib = n3(hd.x.mul(8), hd.y.mul(8).add(ang.mul(1.4)), s5.w.mul(9)).toVar(), hair = n3(hd.x.mul(22), hd.y.mul(22).add(ang.mul(2)), s5.w.mul(9).add(2)).toVar(), mot = n3(disc.x.mul(9), disc.y.mul(9), s5.w.mul(5).add(3)).toVar();
       iris.mulAssign(fib.mul(0.26).add(hair.mul(0.2)).add(mot.mul(0.6)).add(0.85).max(0.12)); iris.assign(mix(iris, color(IRIS[name][0]), smoothstep(0.2, 0.6, hair.mul(0.6).add(mot)).mul(0.4)));
-      const inner = smoothstep(PUP + 0.1, PUP + 0.045, ang).toVar(), limb = smoothstep(0.84, 0.98, length(disc)).toVar(), fleck = smoothstep(0.12, 0.42, n3(disc.x.mul(27), disc.y.mul(27), s5.w.mul(3).add(5)).add(mot.mul(0.35))).toVar(); // fleck: loose grains of metal
+      const inner = smoothstep(PUP + 0.1, PUP + 0.045, ang).toVar(), rimR = length(disc.mul(vec2(1, 1.05))).add(mot.mul(0.05)).add(smoothstep(0.1, 0.9, disc.y).mul(0.06)).toVar(), limb = smoothstep(0.86, 1.02, rimR).toVar(), fleck = smoothstep(0.12, 0.42, n3(disc.x.mul(27), disc.y.mul(27), s5.w.mul(3).add(5)).add(mot.mul(0.35))).toVar(); // fleck: loose grains of metal
       iris.assign(mix(iris, color(IRIS[name][0]).mul(hair.mul(0.35).add(1.05)), inner.mul(smoothstep(-0.5, 0.25, mot.add(fib.mul(0.5)))).mul(SMALL ? 0.35 : 0.75))); iris.addAssign(color(IRIS[name][0]).mul(fleck).mul(0.3)); iris.mulAssign(smoothstep(0.55, 0.95, length(disc)).mul(0.5).oneMinus());
       const blue = name === 'cardinal' && !SC.skins?.cardinal; // only the real one wears its line across the eye
       const belt = blue ? smoothstep(0.02, 0.24, disc.y.add(mot.mul(0.12))).mul(smoothstep(0.98, 0.78, disc.y)) : float(1); // the blue line runs on through the upper half of the eye, the rest is dark
       if (name === 'cory') iris.mulAssign(far.mul(0.7).add(1)); // the pale ring keeps the eye in sight from afar
       if (blue) iris.mulAssign(belt.mul(0.9).add(0.35));
-      if (name === 'ram') iris.mulAssign(smoothstep(0.24, 0.12, abs(disc.x.add(disc.y.mul(0.3)))).mul(0.62).oneMinus()); // the face stripe runs through the eye
+      if (name === 'ram') iris.mulAssign(smoothstep(0.34, 0.1, abs(disc.x.add(disc.y.mul(0.35)).add(mot.mul(0.12)))).mul(0.7).oneMinus().mul(smoothstep(0.05, 0.6, disc.y.add(mot.mul(0.25))).mul(0.45).oneMinus())); // the face stripe runs through the eye
       if (name === 'oto') iris.mulAssign(smoothstep(0.34, 0.16, abs(disc.y.add(0.1))).mul(0.55).oneMinus().mul(0.62));
       iris.mulAssign(smoothstep(0.35, 1.0, disc.y).mul(0.45).oneMinus()); // the lid shades it from above
       const hole = smoothstep(soft, soft.negate(), ang.sub(PUP + 0.015)).toVar();
       const irisN = normalize(eo.add(ef.mul(hd.x).add(eu.mul(hd.y)).mul(fib.mul(0.5).add(hair.mul(0.28)).add(0.3)))).toVar(); // a shallow cone, crumpled along the fibres
       const lens = smoothstep(PUP * 0.55, PUP, ang).mul(smoothstep(0, 0.5, hd.y.negate())).mul(vec3(0.006, 0.01, 0.013)); // the edge of the ball lens in the pupil
-      const metal = hole.oneMinus().mul(limb.oneMinus()).toVar();
-      const ec = mix(mix(iris.mul(0.34), vec3(0.004, 0.0035, 0.003), limb), lens.mul(0.6).add(0.0006), hole).toVar();
+      const brow = smoothstep(0.8, 1.0, rimR.add(fib.mul(0.05))).mul(hole.oneMinus()).mul(name === 'kuhli' || name === 'oto' ? 0.5 : 0.8).toVar(); // clear skin with the colours of the head runs in over the rim
+      const metal = hole.oneMinus().mul(limb.oneMinus()).mul(brow.oneMinus()).toVar();
+      const ec = mix(mix(iris.mul(0.34), c.mul(0.22), brow).mul(limb.mul(0.72).oneMinus()), lens.mul(0.6).add(0.0006), hole).toVar();
       if (name === 'kuhli') ec.assign(mix(ec.mul(0.6), c, 0.35)); // a fold of clear skin lies over the eye
       const eye = select(isEye, 1, 0);
       const nn = normalize(mix(n, irisN.add(vec3(0, 0.3, 0)), eye));
