@@ -133,6 +133,10 @@ export function buildFlora(world) {
   const put = (list, x, z, s, sy, yaw, w) => { rooted(x, z, 0.3 * s + 0.12, 0.42);  q.setFromUnitVectors(Y, slope(x, z).clone().lerp(Y, 0.4).normalize()).multiply(q2.setFromAxisAngle(Y, yaw)); list.push({ m: new Matrix4().compose(V(x, bed(x, z) - 0.03, z), q, V(s, s * sy, s)), s: [r(), cl(noise3(x * 0.5 + 40, z * 0.8, 3) * 1.7 - 0.35 + (r() - 0.5) * 0.25), r(), w ?? s * sy] }); };
   const send = (geos, mat, lists, where, opt) => geos.forEach((g, i) => lists[i].length && world.place(world.instances(g, mat, lists[i].map((o) => o.m), lists[i].map((o) => o.s)), where, opt));
 
+  // Where the stiff and tall ones stand, for whoever has to go round them: [x, y, z, how thick].
+  const at = V(0, 0, 0), stiff = (geos, lists, thick) => geos.forEach((g, i) => { const P = g.attributes.position; for (const o of lists[i]) { let last = null; for (let k = 0; k < P.count; k += 3) { at.fromBufferAttribute(P, k).applyMatrix4(o.m); if (at.y > WATER_Y || (last && last.distanceToSquared(at) < 0.02)) continue; last = at.clone(); world.tallAt.push([at.x, at.y, at.z, thick]); } } });
+  world.tallAt = [];
+
   // The meadow. Low and thin where it meets the open sand, deep and high away from it, with bald patches between the clumps.
   const pal = { dark: 0x071012, lit: 0x4c6f66, glow: 0x74300f, glow2: 0x5a1626 }, wet = skin('hoops', { stand: 1, night: [0x067f9c, 0x18c98c], wake: 0.15, bright: 0.8, ...pal });
   const tufts = [0, 1, 2, 3, 4].map((i) => tuft(100 + i, i < 3 ? 7 : 9, { spread: 0.42, h: i < 3 ? [0.4, 1.0] : [0.28, 0.6], w: i < 3 ? 0.03 : 0.02, seg: 20 })), low = [0, 1].map((i) => tuft(200 + i, 11, { spread: 0.3, h: [0.12, 0.3], w: 0.011, seg: 10 })), L = (tufts.forEach((g) => { g.userData.shortAt = 0.0055; }), low.forEach((g) => { g.userData.shortAt = 0.004; }), tufts.map(() => [])), S = low.map(() => []);
@@ -149,11 +153,11 @@ export function buildFlora(world) {
   // Old ones, that went on growing: single great hoops that stand out of the meadow in loose groups.
   const olds = [0, 1, 2].map((i) => tuft(150 + i, 3, { spread: 0.3, h: [1.2, 2.3], w: 0.05, seg: 32 })), O = olds.map(() => []);
   for (const [cx, cz, k] of [[-10.4, 1.6, 4], [-7.2, 2.6, 3], [-5.9, -1.6, 4], [3.2, -2.9, 4], [8.0, -1.9, 4], [10.4, 2.7, 3], [0.6, -3.7, 3], [4.7, -0.6, 2]]) for (let i = 0; i < k; i++) for (let t = 0; t < 20; t++) { const x = cx + (r() - 0.5) * 2.2, z = cz + (r() - 0.5) * 1.3; if (Math.abs(x) > 11 || Math.abs(z) > 3.7 || glade(x, z) < 0.2 || world.solid(x, bed(x, z) + 0.8, z) < 0.55) continue; put(O[(r() * 3) | 0], x, z, 0.75 + r() * 0.35, 0.85 + r() * 0.25, r() * TAU); break; }
-  send(olds, wet, O, 'wet', { mirror: true });
+  send(olds, wet, O, 'wet', { mirror: true }); stiff(olds, O, 0.03);
   // Straps: a kind of its own, broad and dark, folded along the middle, in a few heavy clumps.
   const straps = [0, 1, 2].map((i) => { const k = rng(620 + i), K = new Kit(); for (let j = 0; j < 6; j++) { const H = 0.75 + 0.75 * k(), a = k() * TAU; hoop(K, k, Math.cos(a) * 0.2, Math.sin(a) * 0.16, k() * TAU, H * (0.8 + 0.5 * k()), H, (k() - 0.5) * 0.7, 0.05 + 0.04 * k(), 30, 2, k(), 0.32, 0.62); } return K.build(); }), ST = straps.map(() => []);
   for (const [cx, cz, k, big] of [[-3.4, 3.1, 4, 0.8], [-7.6, 0.6, 5, 1.15], [3.2, -1.7, 3, 0.95], [7.9, 1.0, 5, 1.1], [10.3, 3.0, 3, 0.8], [-10.6, 3.0, 3, 0.85]]) for (let i = 0; i < k; i++) for (let t = 0; t < 30; t++) { const x = cx + (r() - 0.5) * 1.9, z = cz + (r() - 0.5) * 1.1; if (Math.abs(x) > 11 || Math.abs(z) > 3.55 || glade(x, z) < 0.12 || world.solid(x, bed(x, z) + 0.5, z) < 0.45) continue; put(ST[(r() * 3) | 0], x, z, big * (0.8 + r() * 0.4), 0.85 + r() * 0.35, r() * TAU); break; }
-  send(straps, skin('straps', { stand: 1, night: [0x3a1fc8, 0x8a2fd8], wake: 0.45, bright: 1.5, dark: 0x0a0d18, lit: 0x3a4a58, glow: 0x33203a, glow2: 0x4c1a26, rough: 0.36, soft: 0.17 }), ST, 'wet', { mirror: true });
+  send(straps, skin('straps', { stand: 1, night: [0x3a1fc8, 0x8a2fd8], wake: 0.45, bright: 1.5, dark: 0x0a0d18, lit: 0x3a4a58, glow: 0x33203a, glow2: 0x4c1a26, rough: 0.36, soft: 0.17 }), ST, 'wet', { mirror: true }); stiff(straps, ST, 0.05);
   // Cushions: low rings of dense felt that creep out from the meadow over the sand.
   const pads = [0, 1, 2].map((i) => { const K = new Kit(), k = rng(640 + i), pts = []; for (let j = 0; j <= 30; j++) { const w = (j / 30) * TAU, e = 0.24 * (1 + 0.16 * Math.sin(w * 2 + i) + 0.1 * Math.sin(w * 3 + i * 2)); pts.push([Math.cos(w) * e, 0.03, Math.sin(w) * e * 0.9, 0.15 * (1 + 0.22 * Math.sin(w * 3 + i) + 0.1 * Math.sin(w * 7)), 0.13 * (1 + 0.2 * Math.sin(w * 2 + 2 * i)), 0]); } K.strand(pts, 12, k(), () => Y, 0); return K.build(); }), PD = pads.map(() => []), padAt = [];
   for (let i = 0; i < 900 && padAt.length < 26; i++) { const x = (r() * 2 - 1) * 11, z = (r() * 2 - 1) * 3.9, e = glade(x, z), s = 0.55 + r() ** 2 * 1.3; if (e < 0.0 || e > 0.3 || world.solid(x, bed(x, z) + 0.1, z) < 0.35 || layout.breathers.some((b) => hyp(b[0] / 10 - x, b[1] / 10 - z) < 1) || padAt.some((o) => hyp(o[0] - x, o[1] - z) < 0.5)) continue; padAt.push([x, z, s]); put(PD[(r() * 3) | 0], x, z, s, 0.8 + r() * 0.5, r() * TAU); }
@@ -169,7 +173,7 @@ export function buildFlora(world) {
   for (const [cx, cz, k, big] of [[-10.3, -2.6, 5, 1.15], [-4.9, -2.9, 4, 1], [6.0, -2.9, 5, 1.1], [10.7, 1.6, 4, 0.85], [-9.2, 1.2, 3, 0.75], [2.9, -3.6, 3, 0.9]]) for (let i = 0; i < k; i++) {
     for (let t = 0; t < 30; t++) { const a = r() * TAU, d = Math.sqrt(r()) * 1.25, x = cx + Math.cos(a) * d * 1.3, z = cz + Math.sin(a) * d * 0.7; if (Math.abs(x) > 11.3 || Math.abs(z) > 4.1 || glade(x, z) < 0.35 || world.solid(x, bed(x, z) + 0.6, z) < 0.5) continue; put(H[(r() * H.length) | 0], x, z, big * (0.75 + r() * 0.4), 0.9 + r() * 0.25, (r() - 0.5) * 1.5, big); break; }
   }
-  send(harps, hs, H, 'wet');
+  send(harps, hs, H, 'wet'); stiff(harps, H, 0.03); stiff(sails, SL, 0.03);
   if (world.sand) for (const l of [...H, ...ST, ...SL, ...O]) for (const o of l) { const e = o.m.elements, x = e[12], z = e[14]; world.sand.fill(x, z, 0.32, 0.035); rooted(x, z, 0.5, 0.35); }
 
   // Loopers: long stems that go up through the surface, dip into the air and come back, and the lines that hang from the great arch.
@@ -181,7 +185,7 @@ export function buildFlora(world) {
     if (crown.length) for (const [a, b, h, c] of [[-6.5, -3.4, 3.1, 1], [-6.1, -4.5, 1.9, 2], [-5.4, -4.1, 0.9, 3], [-4.4, -1.9, 1.7, 1], [-2.7, 0.5, 2.3, 0], [-1.2, 0.1, 0.8, 2]]) looper(K2, r, near(a), near(b), h, c, [0.1, 0.27], { hang: true, w: 0.024, coins: [0.36, 0.66], bow: 0.3 });
   }
   const stem = { dark: 0x12120d, lit: 0x454430, glow: 0x9c8750, glow2: 0x6b4a30 };
-  for (const [K, name, where, dry] of [[K1, 'coins', 'both', false], [K2, 'hanging coins', 'both', true]]) if (K.size) { const g = K.build(), I = [new Matrix4()], sd = [[0.4, 0.5, 0.5, 1]]; void I; void sd; for (const film of ['rest', 'clear']) { const m = world.instances(g, skin(`${name} ${film}`, { stand: 1, foot: 0.02, night: dry ? [0x2f7ad8, 0x7ad0e0] : [0x9ab818, 0xd8d040], wake: 0.2, bright: 0.8, ...(dry ? { dark: 0x14150f, lit: 0x3d4030, glow: 0x6b663f, glow2: 0x5a4028 } : stem), dry, film, soft: dry ? 0.12 : 0.17 }), I, sd); m.renderOrder = film === 'clear' ? 3 : 0; m.userData.whole = true; world.place(m, where, { shadow: film === 'rest', mirror: film === 'rest' }); } }
+  for (const [K, name, where, dry] of [[K1, 'coins', 'both', false], [K2, 'hanging coins', 'both', true]]) if (K.size) { const g = K.build(), I = [new Matrix4()]; if (!dry) stiff([g], [[{ m: I[0] }]], 0.03); const sd = [[0.4, 0.5, 0.5, 1]]; void I; void sd; for (const film of ['rest', 'clear']) { const m = world.instances(g, skin(`${name} ${film}`, { stand: 1, foot: 0.02, night: dry ? [0x2f7ad8, 0x7ad0e0] : [0x9ab818, 0xd8d040], wake: 0.2, bright: 0.8, ...(dry ? { dark: 0x14150f, lit: 0x3d4030, glow: 0x6b663f, glow2: 0x5a4028 } : stem), dry, film, soft: dry ? 0.12 : 0.17 }), I, sd); m.renderOrder = film === 'clear' ? 3 : 0; m.userData.whole = true; world.place(m, where, { shadow: film === 'rest', mirror: film === 'rest' }); } }
 
   // What grows on the arches in the air: a fur of tiny hoops on top, and rings of pale green crust.
   const fur = tuft(400, 12, { spread: 0.2, h: [0.06, 0.17], w: 0.0075, seg: 8 }), fl = [];

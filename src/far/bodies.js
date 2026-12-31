@@ -98,7 +98,7 @@ export const gateSurface = (rig, base, side) => () => {
 };
 
 // ---- stilt: a limpet of a shell carried on one cord, that runs down into five feet and up again under the shell ----
-const HALFLEG = 6, UNEVEN = 0.82, BEND = 0.83; // long bones from a foot to the shoulder, the short ones at the foot; from BEND on each is a soft joint
+const EYES = 7, HALFLEG = 6, UNEVEN = 0.82, BEND = 0.83; // long bones from a foot to the shoulder, the short ones at the foot; from BEND on each is a soft joint
 export function stiltGeo() {
   const g = new Geo(SPEC);
   const rough = (u) => { const f = u * 5, i = Math.floor(f) % 5, k = f - Math.floor(f), y = Math.sin(Math.PI * k) ** 2, a = ((i + k) / 5) * TAU, R = 1.05 - 0.4 * y; return [Math.cos(a) * R, y * 1.9, Math.sin(a) * R]; };
@@ -118,7 +118,7 @@ export const stiltPose = (cloth) => (st) => {
   const ground = F[0].y.add(F[1].y).add(F[2].y).add(F[3].y).add(F[4].y).div(5).toVar();
   const at = (u) => {
     const f = fract(u.add(1)).mul(5).toVar(), i = floor(f).min(4).toVar(), k = f.sub(i).toVar(), a = pick(i).toVar(), b = pick(i.add(1).mod(5)).toVar(), ang = s1.y.add(i.add(0.5).mul(TAU / 5)), way = vec3(cos(ang), 0, sin(ang)).toVar(), lean = sin(i.mul(2.4).add(s1.w.mul(20))).toVar();
-    const down = a.w, high = s0.y.add(lean.mul(0.035).mul(S)).mul(s1.x.oneMinus()).add(ground.add(S.mul(0.05)).mul(s1.x)), top = vec3(s0.x, mix(high, ground.add(S.mul(0.1)), down), s0.z).add(way.mul(S.mul(mix(mix(float(0.38).add(lean.mul(0.04)), 1.1, s1.x), 1.0, down)))).toVar();
+    const down = a.w, high = s0.y.sub(S.mul(0.12)).add(lean.mul(0.02).mul(S)).mul(s1.x.oneMinus()).add(ground.add(S.mul(0.05)).mul(s1.x)), top = vec3(s0.x, mix(high, ground.add(S.mul(0.1)), down), s0.z).add(way.mul(S.mul(mix(mix(float(0.3).add(lean.mul(0.03)), 1.1, s1.x), 1.0, down)))).toVar();
     const near = k.lessThan(0.5), foot = select(near, a.xyz, b.xyz).toVar(), h = select(near, k, k.oneMinus()).mul(2).toVar(); // 0 at the foot, 1 on the shoulder
     // Round the middle at one pace, in and out at another: so it swings through the ground, and over the shoulder, without a corner.
     const go = h.add(sin(h.mul(TAU)).mul(0.1)).toVar(), up = smoothstep(0, 1, h).mul(0.55).add(sin(h.mul(Math.PI / 2)).pow(2).mul(0.45));
@@ -150,8 +150,8 @@ export const stiltSurface = (rig, base) => () => {
   const blotch = smoothstep(0.1, 0.24, abs(sn.add(sf.mul(0.12)).sub(0.12))).oneMinus().toVar();
   let s = mix(color(0x0b1f1e), color(0x2f6a5c), ST.w.mul(0.9).add(fract(floor(ringAt).mul(0.37)).mul(0.25))); s = mix(s, mix(color(0x56210f), color(0xb8662a), ST.w), blotch.mul(0.8)); s = mix(s, mix(color(0x8f8462), color(0xdcd2ac), ST.w), worn.mul(0.9)); s = mix(s, color(0x0b0f10), rib.mul(0.45)); s = mix(s, color(0xcfc29a), lip.mul(0.2)); s = mix(s, color(0xd9a05a), edge);
   const gill = thread(u.mul(38 / TAU), 0.2), under = mix(mix(color(0x43182c), color(0xa86a6c), smoothstep(0.05, 0.6, k)), color(0x1c0a14), gill.mul(0.75)), band = thread(u.mul(9), 0.18);
-  // The eye goes all the way round: a band of dark glass, and in it three slits that wander to whatever they are looking at.
-  const gazes = [0, 1, 2].map((j) => { const at = sin(U.time.mul(0.11 + j * 0.03).add(seed.mul(3 + j))).mul(1.1).add(sin(U.time.mul(0.37).add(j * 2).add(seed)).pow(9).mul(0.5)).add(j * TAU / 3), d = abs(fract(u.sub(at).div(TAU).add(0.5)).sub(0.5)).mul(TAU).toVar(), w = sin(v).div(0.75); return { iris: smoothstep(0.17, 0.12, d.mul(d).add(w.mul(w).mul(0.022)).sqrt()), slit: smoothstep(0.02, 0.012, d).mul(smoothstep(0.95, 0.75, abs(w))), d }; }), irisAt = max(gazes[0].iris, max(gazes[1].iris, gazes[2].iris)).toVar(), slitAt = max(gazes[0].slit, max(gazes[1].slit, gazes[2].slit)), rays = thread(u.mul(70).add(sin(v.mul(6)).mul(0.4)), 0.2), eyeC = mix(mix(color(0x04070c), mix(color(0x4d5f38), color(0xc7bd6a), rays), irisAt), color(0x010102), slitAt);
+  // The eye goes all the way round: a band of dark glass, and in it seven irises, each with its slit, that wander by themselves.
+  const lane = u.mul(EYES / TAU).toVar(), one = floor(lane), h2 = fract(sin(one.mul(7.13).add(seed)).mul(437.5)), shift = sin(U.time.mul(0.23).add(h2.mul(30))).mul(0.12).add(sin(U.time.mul(0.61).add(h2.mul(50))).pow(5).mul(0.1)), gd = fract(lane).sub(0.5).sub(shift).mul(TAU / EYES).toVar(), gw = sin(v).toVar(), gr = gd.mul(gd).add(gw.mul(gw).mul(0.0125)).sqrt().div(h2.mul(0.25).add(0.85)).toVar(), irisAt = smoothstep(0.125, 0.112, gr).toVar(), slitAt = smoothstep(0.036, 0.026, abs(gd)).mul(smoothstep(0.085, 0.07, gr)).toVar(), halo = smoothstep(0.115, 0.1, gr).oneMinus().mul(irisAt), rays = thread(atan(gw.mul(0.11), gd).mul(17 / TAU).add(gr.mul(14)), 0.25), eyeC = mix(mix(mix(color(0x06090f), color(0x2a2030), smoothstep(0.24, 0.12, gr).mul(0.8)), mix(mix(color(0x7a5a20), color(0xe8d27a), rays), color(0x9fc6a0), smoothstep(0.05, 0.1, gr).mul(0.6)), irisAt), color(0x010102), slitAt.max(halo.mul(0.8)));
   const col = select(leg, c, select(top, s, select(soft, under, select(orb, eyeC, mix(mix(color(0xa08a7c), color(0x2c1a2a), band), color(0xd8d2a8), smoothstep(0.86, 0.92, u))))));
   const speak = JADE.mul(select(leg, speech(u.mul(TAU), s1.z, 0.5).mul(gap.mul(1.4).add(0.25)), select(top, speech(u, s1.z, 0.5).mul(rib.add(0.2)), 0))).mul(0.6), climb = exp(pow(fract(h.mul(0.5).sub(U.time.mul(0.11)).add(floor(u.mul(5).add(0.5)).mul(0.4))).sub(0.5).div(0.13), 2).negate()).add(0.035);
   // At night points of light stand along its legs in rows, large and small, and climb them; on the shell they lie in the furrows.
