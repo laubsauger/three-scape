@@ -79,14 +79,14 @@ export function collide(M, dt) {
   };
   const stands = (a) => a.attached && !a.swims, rank = (a) => (a.trail || (a.species === 'oto' && a.attached) ? 3 : a.species === 'snail' ? 2 : stands(a) ? 1 : 0); // the higher does not give way to the lower
   const part = (a, b, again, mixed) => {
-    const c = mixed ? contact(a, b, tailed(a) ? N + 1 : N, tailed(b) ? N + 1 : N, NEAR) : contact(a, b, whole(a), whole(b)), skin = a.low && b.low ? 0.045 : 0.022; // on the ground they keep a little more room
+    const c = mixed ? contact(a, b, tailed(a) ? N + 1 : N, tailed(b) ? N + 1 : N, NEAR) : contact(a, b, whole(a), whole(b)), size = a.low || b.low || mixed ? 1 : clamp((a.len + b.len) / 0.8, 1, 2.2), skin = a.low && b.low ? 0.045 : 0.022 * size ** 1.5; /* large bodies need more warning and a longer way */ // on the ground they keep a little more room
     if (mixed && c.d > -NEAR) { const f = tailed(a) ? a : b, w = f === a ? b : a, s = f === a ? -1 : 1, i = f === a ? c.i : c.j, X = c.x * s, Y = c.y * s, Z = c.z * s, v = moving(f, i, tmp); felt(M, w, f, c.d, X, Y, Z, Math.max(v[0] * X + v[1] * Y + v[2] * Z, 0.6 * Math.hypot(v[0], v[1], v[2])), i === FIN); }
     if (c.d < -skin) return;
     const soft = (c.i >= FIN || c.j >= FIN) && !a.low && !b.low; // a fin gives way gently, or a dense school would twitch
     const ra = rank(a), rb = rank(b), both = ra === 3 && rb === 3 && !a.trail && !b.trail, ma = !both && (ra === 3 || ra > rb) ? 0 : b.len ** 2, mb = !both && (rb === 3 || rb > ra) ? 0 : a.len ** 2, sum = ma + mb; if (!sum) return; let wa = !!a.low === !!b.low || !ma || !mb ? ma / sum : a.low ? 0.15 : 0.85; // one that lies on the ground cannot give way downwards
     const d = c.d; let { x, y, z } = c, need = 1; if (a.presses === b) wa = 0.15 + 0.75 * Math.abs(y) * (b.low ? 1 : 0); else if (b.presses === a) wa = 0.85 - 0.75 * Math.abs(y) * (a.low ? 1 : 0); // whoever is pushed on purpose is the one that moves
       if (a.low || b.low) { y = a.low && b.low ? 0 : y; const l = Math.hypot(x, y, z); if (l < 0.2) { x = a.axes[6]; z = a.axes[8]; } else { x /= l; y /= l; z /= l; need = 1 / Math.max(l, 0.4); } } // on the ground they part sideways, and that takes a longer way
-    const m = Math.min(Math.max(d, 0) * (soft ? 0.3 : 0.85) * need + skin * k * 0.5 * Math.min(1, (d + skin) / skin), (both ? 0.25 : soft ? 0.5 : 1.8) * dt); // two otos on one spot slide apart slowly
+    const m = Math.min(Math.max(d, 0) * (soft ? 0.3 * size ** 0.7 : 0.85) * need + skin * k * 0.5 * Math.min(1, (d + skin) / skin), (both ? 0.25 : soft ? 0.5 * size : 1.8 * size) * dt); // two otos on one spot slide apart slowly
     for (const [f, w, s] of [[a, wa, 1], [b, 1 - wa, -1]]) { if (!w) continue; shift(f, x * s, y * s, z * s, m * w); if (!again && !f.anim && !f.attached) f.yr += clamp((-f.axes[2] * x + f.axes[0] * z) * s, -1, 1) * w * dt * (soft ? 4 : 9); } // and turns away from it
     if ((again || 0) < 3 && d > (again ? 0.004 : 0) && a.low && b.low) { pose(a); pose(b); part(a, b, (again || 0) + 1); } // a tail freed may leave a flank stuck
   };

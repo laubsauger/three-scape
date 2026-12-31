@@ -42,6 +42,7 @@ export default base({
   shoalAt: [[-2, 5.6, 1.6], [0.5, 6.8, 0.4], [4.4, 0, 2.2], [0, 0, 3]],
   bands: { cardinal: [4.2, 8], rummynose: [0, 2.6] },
   fish(F, MOTION, BODY, NAMES) {
+    BODY.cardinal = [0.32, 0.14]; // nine centimetres long, so it keeps further off the stones than a tetra
     const st = (t) => t.trim().split(/\s+/).map(Number);
     F.oto.count = F.cory.count = F.hatchet.count = 0;
     Object.assign(F.cardinal, { // Cyprichromis leptosoma

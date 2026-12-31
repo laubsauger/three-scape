@@ -83,7 +83,7 @@ export default base({
   bands: { cardinal: [1.2, 3.8] },
   fish(F, MOTION, BODY, NAMES) {
     const st = (t) => t.trim().split(/\s+/).map(Number);
-    F.rummynose.count = F.cory.count = F.oto.count = F.ram.count = 0; BODY.hatchet = [0.3, 0.16];
+    F.rummynose.count = F.cory.count = F.oto.count = F.ram.count = 0; BODY.hatchet = [0.42, 0.16];
     Object.assign(F.hatchet, { // Toxotes jaculatrix: flat back, eyes and mouth close under the surface
       label: 'Banded archerfish', count: 5, len: 0.9, rings: 104, seg: 60, cols: 4, coarse: 0.5, keel: false,
       U: st('.010 .045 .075 .100 .125 .150 .165 .150 .115 .070 .060'), D: st('.012 .060 .110 .150 .185 .200 .200 .170 .115 .065 .055'), W: st('.010 .035 .055 .070 .078 .078 .070 .056 .038 .022 .012'), eye: [0.13, 0.028, 0.085],
