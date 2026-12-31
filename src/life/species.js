@@ -80,3 +80,10 @@ export const WAITING = {
     pectoral: { s: 0.15, y: -0.024, len: 0.066, w: 40, rays: 8, seg: 6, droop: 0.12 }, pelvic: { s: 0.6, len: 0.036, w: 34, rays: 6, seg: 4 },
   },
 };
+
+/** The same fish half grown: a big eye in a short head, a small mouth, and fins that have yet to grow. Fewer rings, for it is small. */
+export function youngOf(sp) {
+  const few = (f, k, k1 = k) => f && { ...f, h: f.h * k, ...(f.h1 && { h1: f.h1 * k1 }), rays: Math.max(6, Math.round(f.rays * 0.7)), seg: Math.min(f.seg, 6) }, [s, y, d] = sp.eye, soft = !!sp.she;
+  return { ...sp, eyeAt: undefined, rings: 72, seg: 44, coarse: 0.7, mouth: sp.mouth * 0.88, eye: [s * 0.95, y, d * 1.24], dorsal: { ...few(sp.dorsal, 0.95, soft ? 0.5 : 0.95), ...(sp.dorsal.crest && { crest: 0.05 }) }, anal: few(sp.anal, 0.95, soft ? 0.5 : 0.95),
+    caudal: { ...sp.caudal, len: sp.caudal.len * 0.86, rays: 14, seg: 8, ...(sp.caudal.streamer && { streamer: 0.03 }) }, pectoral: { ...sp.pectoral, rays: 9, seg: 5 }, pelvic: { ...sp.pelvic, len: sp.pelvic.len * (soft ? 0.55 : 1), rays: 5, seg: 5 }, ...(soft && { she: { dorsal: 0.085, anal: 0.09, caudal: 0.205, pelvic: 0.13 } }) };
+}

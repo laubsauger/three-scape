@@ -1,5 +1,5 @@
 // A view as an address: the tank, where the camera stands, the light and what stands around the tank. What the animals do is not in it.
-// ?tank=tea&cam=14,3.1,27,-1.4,5.1,0,50&hour=18.6&warmth=0.2&table=0
+// tea/?cam=14,3.1,27,-1.4,5.1,0,50&hour=18.6&warmth=0.2&table=0   The page of the tank gives a chat its picture (vite.config.js). ?tank=tea&cam=... works as well.
 // cam: eye x,y,z, spot looked at x,y,z, lens in mm; or cam=window. Whatever equals the default is left out, and then the default holds for
 // the visitor too. Picture quality, sound and names belong to whoever is watching: they are never sent.
 import { TANK } from '../scapes/index.js';
@@ -22,11 +22,11 @@ export function readView(search, defaults) {
 }
 
 /** Writes one. `cam` as rig.where() gives it. */
-export function writeView({ cam, hour, set, defaults, tank = TANK, base = location.href }) {
-  const to = new URL(base), parts = [`tank=${tank}`, `cam=${cam === 'window' ? cam : [...cam.p, ...cam.t, cam.mm].map(near).join(',')}`, set.mood ? `mood=${set.mood}` : `hour=${near(hour)}`];
+export function writeView({ cam, hour, set, defaults, tank = TANK, base = document.baseURI }) {
+  const parts = [`cam=${cam === 'window' ? cam : [...cam.p, ...cam.t, cam.mm].map(near).join(',')}`, set.mood ? `mood=${set.mood}` : `hour=${near(hour)}`];
   for (const k in RANGE) if (near(set[k]) !== near(defaults[k])) parts.push(`${k}=${near(set[k])}`);
   for (const k of ONOFF) if (set[k] !== defaults[k]) parts.push(`${k}=${+set[k]}`);
-  return `${to.origin}${to.pathname}?${parts.join('&')}`;
+  return `${new URL(`./${tank}/`, base)}?${parts.join('&')}`;
 }
 
 /** The address without a shared view: for another tank, where the camera would stand in the wrong place, and for a fresh start. */

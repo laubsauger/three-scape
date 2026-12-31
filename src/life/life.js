@@ -3,7 +3,7 @@ import { WATER_Y, HALF } from '../config.js';
 import { rng } from '../core/noise.js';
 import { U } from '../core/env.js';
 import { createRig, MAX } from './rig.js';
-import { FISH } from './species.js';
+import { FISH, youngOf } from './species.js';
 import * as kinds from './species.js';
 import { fishBody, fishFins } from './fishmesh.js';
 import { bodyPose, finPose } from './fishpose.js';
@@ -92,12 +92,13 @@ export function buildLife(world) {
   M.butterfly = land.makeButterfly(M, rig.alloc(1)); const bitBase = rig.alloc(200), walkers = loachShade, shadeBase = rig.alloc(walkers.length); M.bits = createBits(M, bitBase, 200); land.initTails(M);
   M.puff = (x, z, n) => { if (!sim.mute) M.bits.puff(x, z, n); }; M.bubbles = (x, y, z) => { if (!sim.mute) M.bits.bubbles(x, y, z); }; M.scent = M.bits.scent; M.crumble = M.bits.crumble;
   const GRAINS = 480, grainBase = rig.alloc(GRAINS); M.grains = createGrains(M, grainBase, GRAINS); M.gang = bottom.makeGang(M); if (by.kuhli.length) makeLoaches(M, by.kuhli);
-  const broodBase = M.den && by.ram.length === 2 ? rig.alloc(EGGS + FRY) : -1; if (broodBase >= 0) M.brood = createBrood(M, broodBase);
+  const broodBase = M.den && by.ram.length === 2 ? rig.alloc(EGGS + FRY + YOUNG) : -1; if (broodBase >= 0) M.brood = createBrood(M, broodBase);
 
   // ---- draw ----
+  const skinOf = (k) => ({ color: k.c, roughness: k.r, metalness: k.m, normal: k.n, emissive: k.e, ao: k.ao, specular: k.sp, mask: k.a.greaterThan(0.5), translucency: k.tr, plates: [k.gn, k.gp], solid: true });
   for (const [name, sp] of KINDS) {
     const where = name === 'hatchet' ? 'both' : 'wet';
-    rig.draw({ name: `${name} body`, geometry: fishBody(sp), base: sp.base, count: sp.count, where, pose: bodyPose(sp), surface: (T) => { const k = bodySurface(name, sp, rig, sp.base)(T); return { color: k.c, roughness: k.r, metalness: k.m, normal: k.n, emissive: k.e, ao: k.ao, specular: k.sp, mask: k.a.greaterThan(0.5), translucency: k.tr, plates: [k.gn, k.gp], solid: true }; } });
+    rig.draw({ name: `${name} body`, geometry: fishBody(sp), base: sp.base, count: sp.count, where, pose: bodyPose(sp), surface: (T) => skinOf(bodySurface(name, sp, rig, sp.base)(T)) });
     rig.draw({ name: `${name} fins`, geometry: fishFins(sp), base: sp.base, count: sp.count, where, pose: finPose(sp), surface: finSurface(name, sp, rig, sp.base), shadow: false, order: 1 });
   }
   rig.draw({ name: 'shrimp inner', geometry: small.shrimpInner(), base: shrimpBase, count: AMANO + CHERRY, pose: small.shrimpPose, surface: small.shrimpSurface(rig, shrimpBase, true), shadow: false });
@@ -112,7 +113,11 @@ export function buildLife(world) {
   let nursery = null; if (M.brood) {
     const eggs = rig.draw({ name: 'cichlid eggs', geometry: small.eggGeo(), base: broodBase, count: EGGS, pose: small.eggPose, surface: small.eggSurface(rig, broodBase), mirror: false, shadow: false });
     const fry = rig.draw({ name: 'young cichlids', geometry: small.fryGeo(), base: broodBase + EGGS, count: FRY, pose: small.fryPose, surface: small.frySurface(rig, broodBase + EGGS), mirror: false, shadow: false, order: 1 });
-    const young = rig.draw({ name: 'half-grown cichlids', geometry: small.youngGeo(), base: broodBase + EGGS, count: YOUNG, pose: small.youngPose, surface: small.youngSurface(rig, broodBase + EGGS), mirror: false, order: 1 }); nursery = { eggs, fry, young };
+    // Half grown they are small copies of their parents: the same body, mouth and skin, with a larger eye, a shorter snout and short soft fins.
+    const kid = youngOf(FISH.ram), kids = broodBase + EGGS + FRY, body = { geometry: fishBody(kid), pose: bodyPose(kid), skin: bodySurface('ram', kid, rig, kids) };
+    const young = rig.draw({ name: 'half-grown cichlids', geometry: body.geometry, base: kids, count: YOUNG, pose: body.pose, surface: (T) => skinOf(body.skin(T)) });
+    const youngFins = rig.draw({ name: 'half-grown fins', geometry: fishFins(kid), base: kids, count: YOUNG, pose: finPose(kid), surface: finSurface('ram', kid, rig, kids), shadow: false, order: 1 });
+    nursery = { eggs, fry, young, youngFins };
   }
 
   // ---- the director of rare events ----
@@ -133,8 +138,15 @@ export function buildLife(world) {
   const STEER = { cardinal: school.steerSchool, rummynose: school.steerSchool, hatchet: school.steerHatchet, ram: bottom.steerRam, cory: bottom.steerCory };
   const MOVE = { oto: walk.moveOto, amano: walk.moveShrimp, cherry: walk.moveShrimp, snail: walk.moveSnail, frog: land.moveFrog, kuhli: moveLoach };
   const out = [0, 0, 0];
+  /** The known way out did not help: whichever way has the most room for its body, a little differently each time. */
+  const gap = (a) => {
+    let best = null, bs = -9; for (let i = 0; i < 26; i++) {
+      const t = i * 2.4, v = ((i + 0.5) / 26) * 1.7 - 0.7, h = Math.sqrt(1 - v * v), x = Math.cos(t) * h, z = Math.sin(t) * h; let room = 9; for (const d of [0.2, 0.4, 0.65, 0.9]) room = Math.min(room, nav.hard(a.x + x * d, a.y + v * d, a.z + z * d) + 0.02 * d);
+      const s = Math.min(room, 0.4) + 0.3 * Math.min(1, nav.hard(a.x + x * 0.9, a.y + v * 0.9, a.z + z * 0.9)) + a.rand() * 0.12 * a.deadEnds; if (s > bs) { bs = s; best = [x, v, z]; }
+    } return best;
+  };
   const unstick = (a) => { if (a.tight) { a.mark = null; return; } // wants to go somewhere, gets nowhere: take the known way out for a few seconds
-    if (!a.mark || M.t - a.mark[3] > 9) { if (a.mark && a.trying > 5 && Math.hypot(a.x - a.mark[0], a.y - a.mark[1], a.z - a.mark[2]) < 0.35) { a.free = M.t + 5 + a.rand() * 4; a.until = 0; if (a.species === 'cory') a.goal = null; } a.mark = [a.x, a.y, a.z, M.t]; a.trying = 0; }
+    if (!a.mark || M.t - a.mark[3] > 9) { if (a.mark && a.trying > 5 && Math.hypot(a.x - a.mark[0], a.y - a.mark[1], a.z - a.mark[2]) < 0.35) { a.deadEnds = (a.deadEnds || 0) + 1; a.exit = a.deadEnds > 1 && a.species !== 'cory' ? gap(a) : a.species === 'cory' ? a.exit : null; a.free = M.t + 5 + a.rand() * 4; a.until = 0; if (a.species === 'cory') a.goal = null; } else a.deadEnds = 0; a.mark = [a.x, a.y, a.z, M.t]; a.trying = 0; }
     if (a.ws > (a.species === 'cory' ? 1 : 0.3) && !(a.pausing > 0) && !(a.species === 'hatchet' && a.state !== 'regroup')) a.trying++;
   };
   /** An animal whose numbers broke goes back to its last good place, still and straight, and the others never notice. */
@@ -165,7 +177,7 @@ export function buildLife(world) {
       if (a.air && a.species === 'hatchet') { school.flyHatchet(M, a, dt); }
       else if (M.t > a.nextSteer) { STEER[a.species](M, a); if (!a.tight) dodge(M, a); if (a.shoal && M.den) bottom.respect(M, a); if (M.leaves && !a.air && !a.tight) M.leaves.steer(a);
         if (a.species === 'cardinal' || a.species === 'rummynose') { a.lost = nav.reachable(a.x, a.y, a.z) ? 0 : (a.lost || 0) + 1; if (a.lost > 30) { a.free = M.t + 4; a.lost = 0; a.deep = (a.deep || 0) + 1; } else if (!a.lost) a.deep = 0; } // drifted into a dead end behind the rocks
-        if (a.free > M.t && nav.wayOut(a.x, a.y, a.z, out)) { a.hover = false; a.face = null; a.wx = out[0]; a.wy = out[1]; a.wz = out[2]; a.ws = 1.1; } a.nextSteer = M.t + 0.075 + a.rand() * 0.02; }
+        if (a.free > M.t && (a.exit && a.species !== 'cory' ? ([out[0], out[1], out[2]] = a.exit) : nav.wayOut(a.x, a.y, a.z, out))) { a.hover = false; a.face = null; a.wx = out[0]; a.wy = out[1]; a.wz = out[2]; a.ws = 1.1; } a.nextSteer = M.t + 0.075 + a.rand() * 0.02; }
       if (a.air && a.species === 'hatchet') { const x = a.x, y = a.y, z = a.z; swim(M, a, dt); a.x = x; a.y = y; a.z = z; a.spread = 0; a.pecOpen = 0; } else swim(M, a, dt);
       if (a.species === 'cory') { bottom.ground(M, a, dt); const h = nav.hard(a.x, a.y, a.z); if (h < 0.03) { nav.grad(a.x, a.y, a.z, out, nav.hard); const k = Math.min((0.03 - h) * (1 - Math.exp(-dt * 16)), 2 * dt); a.x += out[0] * k; a.y += Math.max(0, out[1]) * k; a.z += out[2] * k; } } // sinking onto the sand never ends inside a stone
       if (a.speed > 1.7 && M.t > (a.stirT || 0)) { const h = a.y - nav.live(a.x, a.z), k = clamp((a.speed * a.len - 0.7) / 2.6, 0.03, 1) * clamp(1.25 - h / 0.5, 0, 1); a.stirT = M.t + 0.14 + 0.1 * a.seed; if (k > 0.02) bottom.stir(M, a, k); } // the faster and the closer over the ground, the more it whirls up
@@ -205,7 +217,7 @@ export function buildLife(world) {
     const d = rig.data;
     for (const [n] of KINDS) for (const a of by[n]) if (n === 'oto') walk.writeCling(a, d, writeFish); else if (n === 'kuhli') writeLoach(a, d); else writeFish(a, d);
     for (const a of by.amano) walk.writeShrimp(a, d); for (const a of by.cherry) walk.writeShrimp(a, d); walk.writeShrimp(shell, d);
-    for (const a of by.snail) walk.writeSnail(a, d); for (const a of by.frog) land.writeFrog(a, d); land.writeButterfly(M.butterfly, d); M.bits.write(d); if (M.brood) { M.brood.write(d); for (const k in nursery) nursery[k].hidden = !M.brood.shows[k]; } /* only what is there costs a draw */ M.bits.shades(d, shadeBase, walkers); M.grains.write(d, d.length / 2); fly.hidden = M.butterfly.state === 'away';
+    for (const a of by.snail) walk.writeSnail(a, d); for (const a of by.frog) land.writeFrog(a, d); land.writeButterfly(M.butterfly, d); M.bits.write(d); if (M.brood) { M.brood.write(d); for (const k in nursery) nursery[k].hidden = !M.brood.shows[k === 'youngFins' ? 'young' : k]; } /* only what is there costs a draw */ M.bits.shades(d, shadeBase, walkers); M.grains.write(d, d.length / 2); fly.hidden = M.butterfly.state === 'away';
   }
   const viewer = { x: 0, y: 0, z: 0, calm: 0 }; let cpu = 0, paused = false;
   world.onUpdate((dt0, camera) => {
