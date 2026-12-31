@@ -71,7 +71,7 @@
 - At night it hangs under the great arch with its sleeve gathered.
 
 **Stilts** (3; 22 cm wide, 20 high)
-- They carry a ribbed shell, like a limpet, on one cord that runs down into five feet and up again under it. The cord is made of long bones with soft pleated joints, near black at the feet and bone at the shoulder. A single band of dark glass runs round under the rim, with seven eyes in it.
+- They carry a ribbed shell, like a limpet, on one cord that runs down into five feet and up again under it. The cord is made of long bones with soft pleated joints, near black at the feet and bone at the shoulder. Under seven scallops of the rim sit seven eyes, each in a socket of its own skin. They glance about in small jumps and close one at a time.
 - Five feelers hang from under the shell. They pat about, take hold of something and carry it up to the mouth.
 - They feel tremors through their feet. The steps run round the feet like a wave, never more than two in the air, and the shell glides on almost level.
 - To graze, the cord sinks between two feet for 25 s and crops hoops. Hoops they tread in take root.

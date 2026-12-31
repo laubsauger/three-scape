@@ -32,4 +32,4 @@ let marks = []; export const contact = {
 };
 export const rooted = (x, z, r, amount) => { const s = SX / 24, cx = (x + 12) * s, cz = (z + 4.5) * s, R = r * s; for (let j = Math.max(0, Math.floor(cz - R)); j <= Math.min(SZ - 1, cz + R); j++) for (let i = Math.max(0, Math.floor(cx - R)); i <= Math.min(SX - 1, cx + R); i++) { const d = Math.hypot(i + 0.5 - cx, j + 0.5 - cz) / R; if (d >= 1) continue; const n = (j * SX + i) * 4, w = (1 - d * d) ** 1.5 * amount; shadePx[n] = Math.min(255, shadePx[n] + (255 - shadePx[n]) * w); } shadeMap.needsUpdate = true; };
 /** What the ground of the far sea adds to itself at p: shade where things are rooted. */
-export const groundSkin = (p) => { const s = texture(shadeMap, p.add(vec2(12, 4.5)).div(vec2(24, 9))).level(0); return { shade: s.x.mul(-0.82).add(1).mul(s.y.mul(-0.85).add(1)) }; };
+export const groundSkin = (p) => { const s = texture(shadeMap, p.add(vec2(12, 4.5)).div(vec2(24, 9))).level(0); return { shade: s.x.mul(-0.82).add(1).mul(s.y.mul(-0.93).add(1)) }; };
