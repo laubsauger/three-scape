@@ -38,7 +38,7 @@ arch('E', [76, -42], [114, -38], 72, { n: 4, r: 1.5, gap: 2.2, twist: 2.4, skew:
   const o = [60, 20], R = 13, n = 4;
   for (let i = 0; i < n; i++) { const pts = [], w = q() * 9; for (let k = 0; k <= 16; k++) { const a = (k / 16) * 6.283, b = a + (i / n) * 6.283, up = 0.5 - 0.5 * Math.sin(a), x = o[0] + Math.cos(a) * (R + Math.cos(b) * (1.6 + 0.9 * Math.sin(a * 2 + i))), z = o[1] + Math.sin(a) * R * 0.62 + Math.sin(b * 1.0) * 1.2; pts.push([x, bedAt(o[0], o[1]) - 9.5 + 17.5 * up + Math.sin(b) * 1.5 + Math.cos(a) * 1.5, z, [1.5, 1.0, 0.65, 0.45][i] * (1 + 0.2 * Math.sin(w + a * 2))]); } wood.push({ id: `R${i}`, group: 'R', ring: true, dead: 1, pts }); }
 }
-const day = kelvinLook(0.05, 1.25, (U) => { U.godray.value = 1.6; U.mist.value = 0.00001; U.halo.value = 0.35; U.backSky.value = 1; U.backPool.value.setRGB(0.35, 0.245, 0.135); U.backAt.value.set(-2.0, 6.1, 0); U.backReach.value.set(6.2, 3.9, 0); U.backWash.value.setRGB(0.075, 0.042, 0.092); });
+const day = kelvinLook(0.05, 1.25, (U) => { U.godray.value = 1.6; U.mist.value = 0.00001; U.halo.value = 0.35; U.backSky.value = 1; U.backPool.value.setRGB(0.33, 0.3, 0.095); U.backAt.value.set(-2.0, 6.1, 0); U.backReach.value.set(6.2, 3.9, 0); U.backWash.value.setRGB(0.042, 0.021, 0.098); });
 export default base({
   name: 'Far From Here', water: 5.9, hour: 14, pace: 0.62, washTop: 0, openSea: [9, 3.6, 1.9],
   words: { hardscape: 'Rings are growing out of the sand.', aquatic: 'The plants are finding their way back down.', life: 'Something is waking up.', light: 'A red star is rising.' },
@@ -47,20 +47,21 @@ export default base({
     inside: { p: [70, 25, 39], t: [2, 24, -16], mm: 31, f: 72 }, macro: { p: [2, 17, 112], t: [6, 12, 14], mm: 62, f: 100 }, left: { p: [118, 40, 275], t: [-4, 45, 0], mm: 38, f: 290 },
   },
   bed: { x: BX, z: BZ, y: BY }, bedAt,
-  path: [[-119, 0, 70], [119, 0, 70]], rocks: [], wood, sand: true, rubble: 0, litter: 0, leaves: 0, floaters: 0, frogbit: 0, pearls: 0, sandTone: [0.3, 0.47, 0.46], paneTint: [1.5, 1.2, 1.5],
+  path: [[-119, 0, 70], [119, 0, 70]], rocks: [], wood, sand: true, rubble: 0, litter: 0, leaves: 0, floaters: 0, frogbit: 0, pearls: 0, sandTone: [0.22, 0.4, 0.44], paneTint: [1.5, 1.2, 1.5],
   glade: [[74, 45, 17], [40, 30, 16], [6, 16, 13], [-16, 2, 11], [-24, -14, 8], [-10, -30, 5], [6, -44, 4]], // open sand: from the front right through the great arch and out behind it: x, z, half width
-  breathers: [[-53, 27, 5.4], [-39, 32, 3.6], [47, 6, 4.8], [20, -21, 4.0], [27, 37, 4.4]], // x, z, size
+  breathers: [[-53, 27, 5.4], [47, 6, 4.8], [27, 37, 3.6]], // x, z, size
   noEpi: true, epi: { anub: 0, buce: 0, bolb: 0, wood: 0, stone: 0, tufts: 0, sprigs: 0 },
-  chemistry: { absorb: [0.046, 0.08, 0.026], scatter: 0.0032, haze: [0.16, 0.105, 0.24] },
+  chemistry: { absorb: [0.05, 0.064, 0.024], scatter: 0.0014, haze: [0.12, 0.075, 0.28] },
   look: (U, lights) => { day(U, lights); const set = lights.setHour; lights.setHour = function (h) { // night here is the light of the great planet it circles: dim, but never gone
-    set.call(this, h); const n = lights.night, k = U.keyColor.value, s = U.skyColor.value, l = (k.r + k.g + k.b) / 3, m = (s.r + s.g + s.b) / 3; U.godray.value = 1.6 + 0.3 * n; k.lerp({ r: l * 3.2, g: l * 3.2, b: l * 4.8 }, n * 0.9); s.lerp({ r: m * 0.7, g: m * 0.6, b: m * 1.15 }, n * 0.9); U.halo.value = 0.35 - 0.27 * n; U.mist.value = 0.00001; U.backWash.value.lerp({ r: 0.0062, g: 0.0036, b: 0.0125 }, n); U.backPool.value.lerp({ r: 0.009, g: 0.006, b: 0.0042 }, n);
+    set.call(this, h); { const f = U.fillColor.value; f.setRGB(f.r * 0.9, f.g * 2.3, f.b * 2.1); } /* the giant's light rims whatever stands at the back and the ends */ const n = lights.night, k = U.keyColor.value, s = U.skyColor.value; s.multiplyScalar(0.62 - 0.22 * n); k.multiplyScalar(1.18 - 0.38 * n); /* less light from everywhere, more from the two suns: shadows with an edge. The night is dark enough for what lives in it to be seen by its own light */ const l = (k.r + k.g + k.b) / 3, m = (s.r + s.g + s.b) / 3; U.godray.value = 1.6 + 0.3 * n; k.lerp({ r: l * 3.2, g: l * 3.2, b: l * 4.8 }, n * 0.9); s.lerp({ r: m * 0.7, g: m * 0.6, b: m * 1.15 }, n * 0.9); U.halo.value = 0.35 - 0.27 * n; U.mist.value = 0.00001; U.backWash.value.lerp({ r: 0.0062, g: 0.0036, b: 0.0125 }, n); U.backPool.value.lerp({ r: 0.009, g: 0.006, b: 0.0042 }, n);
     const e = Math.exp(-(((h - 19.2) / 1.2) ** 2)) + Math.exp(-(((h - 6.8) / 0.9) ** 2)) * 0.7; // the star sinks: a low red light from behind through the arch
-    k.lerp({ r: Math.max(l, 0.55) * 2.9, g: Math.max(l, 0.55) * 1.08, b: Math.max(l, 0.55) * 0.42 }, e * 0.95); s.lerp({ r: m * 0.75, g: m * 0.42, b: m * 0.85 }, e * 0.8); U.godray.value += 1.5 * e; U.backPool.value.lerp({ r: 0.36, g: 0.14, b: 0.045 }, e * 0.85); U.backAt.value.y = 6.1 + 0.6 * e; U.backWash.value.lerp({ r: 0.1, g: 0.026, b: 0.05 }, e * 0.85);
+    k.lerp({ r: Math.max(l, 0.55) * 2.9, g: Math.max(l, 0.55) * 1.08, b: Math.max(l, 0.55) * 0.42 }, e * 0.95); s.lerp({ r: m * 0.75, g: m * 0.42, b: m * 0.85 }, e * 0.8); U.godray.value += 1.5 * e; U.backPool.value.lerp({ r: 0.36, g: 0.2, b: 0.04 }, e * 0.8); U.backAt.value.y = 6.1 + 0.6 * e; U.backWash.value.lerp({ r: 0.1, g: 0.026, b: 0.05 }, e * 0.85);
   }; lights.setHour(lights.hour); },
-  rig: { lamps: [
-    { x: 9, z: -8, power: 4.6, aim: [-3.5, 5, 0], cone: [7, 25], tint: [1.1, 0.98, 0.84] }, // the star, low behind the right shoulder: edges light up, faces stay soft
-    { x: -9, z: -3, power: 2.6, aim: [0.8, 1.2, 2.2], cone: [5, 15], tint: [1.05, 0.98, 0.86] },
-    { x: 0, z: 8, power: 0.45, aim: [-1, 3, 0], cone: [22, 42], tint: [0.9, 0.95, 1.08] }] },
+  detail: 1.15,
+  rig: { lamps: [ // two suns: the red dwarf, low behind the right shoulder, and the giant this moon circles, which throws a cold green light back from the left. Every shadow has a second colour in it
+    { x: 9.5, z: -8, power: 5.2, aim: [-3.2, 4.6, 0], cone: [7, 24], tint: [1.22, 0.96, 0.62] },
+    { x: -9.5, z: -7, power: 3.1, aim: [1.5, 1.6, 1.6], cone: [6, 19], tint: [0.5, 1.02, 0.98] },
+    { x: -2, z: 8, power: 0.5, aim: [0, 2.6, 0], cone: [20, 40], tint: [0.72, 0.98, 1.1] }] },
   plant() {}, settle: 240,
   modules: {
     hardscape: () => import('../far/grown.js').then((m) => m.buildGround),
