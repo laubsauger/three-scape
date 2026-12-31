@@ -2,6 +2,7 @@
 import { CatmullRomCurve3, Vector3 } from 'three/webgpu';
 import { Fn, vec2, vec3, vec4, float, uv, attribute, positionWorld, cameraViewMatrix, normalWorldGeometry, mix, smoothstep, abs, floor, step, normalize, color, cross, texture, max, dot, positionLocal, normalLocal, cameraPosition, cameraProjectionMatrix, screenSize, dFdx, dFdy, length } from 'three/tsl';
 import { rng, noise3, tnoise, hash2 } from '../core/noise.js';
+import { createNear, taper } from '../core/near.js';
 import { tankMaterial, path } from '../core/material.js';
 import { WATER_Y } from '../config.js';
 import { stone } from './rocks.js';
@@ -32,6 +33,7 @@ function spine(pts, rings, seed, wander) {
  */
 function makeLimb(o) {
   const { seed, segs, gnarl = 1, knots = [], others = null, blend = 0.5 } = o;
+  const near = others && createNear(others, (c, x, y, z) => field([c], x, y, z, 1e9), taper, blend * 1.7); // beyond that a neighbour no longer pulls
   const sp = spine(o.pts, o.rings, seed, o.wander ?? 0.5), R0 = o.pts[0][3], L = sp.len;
   // Extra rings close the ends: a torn dome at the start, a taper or splinters at the tip.
   const T = sp.map((q, i) => sp[Math.min(i + 1, sp.length - 1)].p.clone().sub(sp[Math.max(i - 1, 0)].p).normalize());
@@ -110,7 +112,7 @@ function makeLimb(o) {
       if (others) {
         // Smooth union with the neighbours: push the surface out to where the blended field is zero.
         for (let it = 0; it < 4; it++) {
-          const rad = rr + grow, dO = field(others, q.x + dir.x * rad, q.y + dir.y * rad, q.z + dir.z * rad);
+          const rad = rr + grow, X = q.x + dir.x * rad, Y = q.y + dir.y * rad, Z = q.z + dir.z * rad, dO = field(near(X, Y, Z), X, Y, Z);
           if (it === 0 && dO < -0.22) { hide[v] = 1; break; }
           const h = Math.max(blend - Math.abs(grow - dO), 0) / blend, sm = Math.min(grow, dO) - h * h * blend * 0.25;
           if (sm > -0.002) break;
@@ -141,8 +143,7 @@ function makeLimb(o) {
   return levels({ pos, nrm, idx: ix, attrs: { aW: A, aT: B, aU }, spine: sp }, R0, o.buried);
 }
 const capsules = (pts) => pts.slice(1).map((b, i) => [pts[i], b]);
-function field(caps, x, y, z) {
-  let d = 9;
+function field(caps, x, y, z, d = 9) {
   for (const [a, b] of caps) {
     const ax = b[0] - a[0], ay = b[1] - a[1], az = b[2] - a[2];
     const t = clamp01(((x - a[0]) * ax + (y - a[1]) * ay + (z - a[2]) * az) / (ax * ax + ay * ay + az * az));

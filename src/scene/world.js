@@ -6,6 +6,7 @@ import { createOccupancy, bakeLightVolume } from '../core/lightvolume.js';
 import { createCuller } from '../core/cull.js';
 import { createGround } from './ground.js';
 import { rng } from '../core/noise.js';
+import { createNear, taper } from '../core/near.js';
 
 const MODULES = {
   hardscape: () => import('./hardscape.js').then((m) => m.buildHardscape),
@@ -60,21 +61,18 @@ export async function buildWorld(ctx, onProgress = () => {}) {
     boxes.push({ c: new Vector3(...cm(k.p)), h: new Vector3(...cm(k.s)).multiplyScalar(0.5), q: world.rockRotation(yaw, pitch, roll).invert() });
   }
   const v = new Vector3();
-  /** Approximate signed distance to wood and rock at a point (negative inside). */
-  world.solid = (x, y, z) => {
-    let d = 1e9;
-    for (const [a, b] of caps) {
-      const ax = b[0] - a[0], ay = b[1] - a[1], az = b[2] - a[2];
-      const t = Math.max(0, Math.min(1, ((x - a[0]) * ax + (y - a[1]) * ay + (z - a[2]) * az) / (ax * ax + ay * ay + az * az)));
-      d = Math.min(d, Math.hypot(x - a[0] - ax * t, y - a[1] - ay * t, z - a[2] - az * t) - (a[3] + (b[3] - a[3]) * t));
-    }
-    for (const b of boxes) {
-      v.set(x, y, z).sub(b.c).applyQuaternion(b.q);
-      const l = Math.hypot(v.x / b.h.x, v.y / b.h.y, v.z / b.h.z);
-      d = Math.min(d, (l - 1) * Math.min(b.h.x, b.h.y, b.h.z));
-    }
-    return d;
+  const toCap = ([a, b], x, y, z) => {
+    const ax = b[0] - a[0], ay = b[1] - a[1], az = b[2] - a[2];
+    const t = Math.max(0, Math.min(1, ((x - a[0]) * ax + (y - a[1]) * ay + (z - a[2]) * az) / (ax * ax + ay * ay + az * az)));
+    return Math.hypot(x - a[0] - ax * t, y - a[1] - ay * t, z - a[2] - az * t) - (a[3] + (b[3] - a[3]) * t);
   };
+  const toBox = (b, x, y, z) => {
+    v.set(x, y, z).sub(b.c).applyQuaternion(b.q);
+    return (Math.hypot(v.x / b.h.x, v.y / b.h.y, v.z / b.h.z) - 1) * Math.min(b.h.x, b.h.y, b.h.z);
+  };
+  const toHard = (s, x, y, z) => (s.h ? toBox(s, x, y, z) : toCap(s, x, y, z)), near = createNear([...caps, ...boxes], toHard, (s) => (s.h ? 1 : taper(s)));
+  /** Approximate signed distance to wood and rock at a point (negative inside). */
+  world.solid = (x, y, z) => { let d = 1e9; for (const s of near(x, y, z)) d = Math.min(d, toHard(s, x, y, z)); return d; };
   /** Random points on registered hardscape. accept(p, n, id) filters. Returns [{ p, n, id }]. */
   world.scatterOnHard = (count, seed, accept = () => true, ids = null) => {
     const r = rng(seed), out = [];
@@ -95,19 +93,23 @@ export async function buildWorld(ctx, onProgress = () => {}) {
 
   const only = new URLSearchParams(location.search).get('only');
   const names = only ? only.split(',') : Object.keys(MODULES);
+  // All modules are fetched at once, and the light is baked in its worker as soon as the last plant stands.
+  const code = Object.fromEntries(names.map((n) => [n, (layout.modules?.[n] ?? MODULES[n])()])), t0 = performance.now(); let baked = null;
+  for (const f of Object.values(code)) f.catch(() => {}); // reported below, by the module it belongs to
   for (const n of names) {
+    if (n === 'life') { baked = bakeLightVolume(world.occ); baked.catch(() => {}); await new Promise((r) => setTimeout(r, 60)); } // a worker needs this thread for a moment to start
     onProgress(n);
     await new Promise((r) => setTimeout(r, 0));
     const t = performance.now();
-    try { await (await (layout.modules?.[n] ?? MODULES[n])())(world); } catch (e) { if (/imported module|module script|preload/i.test(e.message)) throw e; console.error(`module ${n} failed: ${e.stack}`); }
+    try { await (await code[n])(world); } catch (e) { if (/imported module|module script|preload/i.test(e.message)) throw e; console.error(`module ${n} failed: ${e.stack}`); }
     console.log(`${n}: ${(performance.now() - t).toFixed(0)} ms`);
+    world.warm();
   }
-  const t0 = performance.now();
   onProgress('light');
-  const baked = bakeLightVolume(world.occ);
+  baked ??= bakeLightVolume(world.occ);
   const t1 = performance.now();
   world.culler = await createCuller(scene, world.occ);
   const t2 = performance.now(); await baked;
-  console.log(`lod ${(t2 - t1).toFixed(0)} ms, light volume ${(performance.now() - t0).toFixed(0)} ms`);
+  console.log(`lod ${(t2 - t1).toFixed(0)} ms, waited ${(performance.now() - t2).toFixed(0)} ms for the light, whole tank ${(performance.now() - t0).toFixed(0)} ms`);
   return world;
 }

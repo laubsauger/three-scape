@@ -1,7 +1,7 @@
 // Lamp rig, window, room environment and the day cycle.
 import {
   DirectionalLight, SpotLight, Group, Mesh, BoxGeometry, SphereGeometry, PlaneGeometry, CylinderGeometry, MeshStandardNodeMaterial, MeshBasicNodeMaterial,
-  Scene, PMREMGenerator, BackSide, Color, Vector3,
+  Scene, PMREMGenerator, BackSide, Color, Vector3, SpotLightNode,
 } from 'three/webgpu';
 import { Fn, vec3, float, positionWorld, positionLocal, uniform, mix, smoothstep, uv, fract, floor, length, min, dot, sin, step, select, hash, vec2, cos, If, texture, interleavedGradientNoise, screenCoordinate } from 'three/tsl';
 import { LAMPS, LAYER, RIG } from '../config.js';
@@ -47,11 +47,23 @@ const DAY = [
   [24, 0.1, 19000, 0, 8000, 0.14, 16000, 4],
 ];
 
+// three writes the light of a shaped lamp down twice, once with the shape and once without, for either side of the edge of its picture. All of the shadow
+// went along both times, which made every shader of the tank half as long again. Here only the shape is chosen.
+class Lamp extends SpotLight {}
+class LampNode extends SpotLightNode {
+  static get type() { return 'LampNode'; }
+  setupDirect(builder) {
+    const d = super.setupDirect(builder), inside = this.getLightCoord(builder).mul(2).sub(1).abs().lessThan(1).all();
+    return { ...d, lightColor: d.lightColor.mul(inside.select(this.light.shape, vec3(1))) };
+  }
+}
+
 export function createLights(renderer, tier) {
+  Lamp.registerNode(LampNode);
   const group = new Group();
   // Three pendants. Each is a real spot light with its own shadow; medium.js shapes the light and sends it through the water.
   const lamps = lampPos.map((p, i) => {
-    const l = new SpotLight(0xffffff, 1, 0, 0.82, 0.5, 0);
+    const l = new Lamp(0xffffff, 1, 0, 0.82, 0.5, 0);
     l.position.copy(p); l.target.position.set(...(LAMPS.aim?.[i] ?? [p.x * 0.96, 0, p.z]));
     l.castShadow = true;
     l.shadow.mapSize.set(tier.shadow, tier.shadow);
@@ -60,7 +72,7 @@ export function createLights(renderer, tier) {
     l.shadow.bias = -0.0002; l.shadow.normalBias = 0.012; l.shadow.radius = 1.7;
     l.shadow.filterNode = softEdge;
     l.shadow.autoUpdate = false;
-    l.colorNode = Object.assign(() => U.keyColor.mul(lampAt[i](positionWorld)), { getCacheKey: () => i + 1 });
+    l.shape = U.keyColor.mul(lampAt[i](positionWorld));
     group.add(l, l.target);
     return l;
   });
