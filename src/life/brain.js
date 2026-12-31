@@ -36,7 +36,7 @@ export function makeAgent(M, species, i, slot, len, rand) {
     me: null, hesT: -1e9, hesTo: 0, tyOld: 0, glance: 0, lookTo: 0, snap: 0, snapW: 0, beatHz: 3, stroke: 0, push: 0, wagT: 0, digging: false, again: 0.6, shove: 0, stop: 0, steep: 0, pk: null, shimmy: false, escV: 0, esc0: 0, esc4: 0, // the motor
     h1: 1e9, h2: 0, h2v: 0, bendB: 0, sway: 0, swayV: 0, asym: 0, pl: 1e9, arch: 0, blinkT: -1e9, drift: [0, 0, 0], driftT: -1, wash: 0, manner: 'glide', mannerT: -1, even: false, quiet: false, lies: null, adrift: 0, asideT: 0, calmT: 0, tip: 0, lean: 0, idle: false, drawn: false, evenK: 1, evenTo: 1, evenT: -1, brake: 0, tilt: 0, low: false, air: 0, good: [0, 3, 0, 0], broke: 0,
     // What each kind adds for itself. Named here because an object that grows by too many names later becomes slow to read.
-    swims: undefined, gait: undefined, margin: undefined, top: undefined, q: undefined, home: undefined, shoal: undefined, resting: undefined, mark: undefined, trying: undefined, leafs: undefined, lost: undefined, deep: undefined, posed: undefined, balls: undefined, axes: undefined, wall: undefined, dare: undefined, draw: undefined, thick: undefined, slip: undefined, slipT: undefined, shift: undefined, stirT: undefined, wakeT: undefined, tx: undefined, ty: undefined, tz: undefined, pendS: undefined, escYaw: undefined, escDir: undefined, rival: undefined, scared: undefined, free: undefined, mate: undefined, goal: undefined, pausing: undefined, chew: undefined, target: undefined, round: undefined, rounds: undefined, route: undefined, lookT: undefined, met: undefined, homing: undefined, act: undefined, actT: undefined, heat: undefined, last: undefined, aim: undefined, met2: undefined, presses: undefined, flare: undefined, gape: undefined, wide: undefined, nipT: undefined, touched: undefined, seen: undefined, flickT: undefined, flick: undefined, crestT: undefined, crest: undefined, crestV: undefined, was: undefined, veer: undefined, brood: undefined, tight: false, over: 0, work: undefined, workT: undefined, stoodT: undefined, intruder: undefined, chased: undefined, leg: undefined, legT: undefined, rideOn: undefined, h: undefined, node: undefined, from: undefined, attached: undefined, nx: undefined, ny: undefined, nz: undefined, fly: undefined, ride: undefined, tn: undefined, turning: undefined, going: undefined, feel: undefined, off: undefined, anim: undefined, leafOn: undefined, vx: undefined, vy: undefined, vz: undefined, touch: undefined, hy: undefined, boutT: undefined, step: undefined, pace: undefined, rest: undefined, fall: undefined, flareT: undefined, flare: undefined, groomT: undefined, groomTo: undefined, prey: undefined, bump: undefined, bumpT: undefined, tint: undefined, clear: undefined, saddle: undefined, berried: undefined, rise: undefined, bury: undefined, buryT: undefined, gv: undefined, slope: undefined, pit: undefined, searched: undefined, did: undefined, gap: undefined, open: undefined, wedged: 0, mass: undefined,
+    swims: undefined, gait: undefined, margin: undefined, top: undefined, q: undefined, home: undefined, shoal: undefined, resting: undefined, mark: undefined, trying: undefined, leafs: undefined, lost: undefined, deep: undefined, posed: undefined, balls: undefined, axes: undefined, wall: undefined, wasV: undefined, rows: false, dare: undefined, draw: undefined, thick: undefined, slip: undefined, slipT: undefined, shift: undefined, stirT: undefined, wakeT: undefined, tx: undefined, ty: undefined, tz: undefined, pendS: undefined, escYaw: undefined, escDir: undefined, rival: undefined, scared: undefined, free: undefined, mate: undefined, goal: undefined, pausing: undefined, chew: undefined, target: undefined, round: undefined, rounds: undefined, route: undefined, lookT: undefined, met: undefined, homing: undefined, act: undefined, actT: undefined, heat: undefined, last: undefined, aim: undefined, met2: undefined, presses: undefined, flare: undefined, gape: undefined, wide: undefined, nipT: undefined, touched: undefined, seen: undefined, flickT: undefined, flick: undefined, crestT: undefined, crest: undefined, crestV: undefined, was: undefined, veer: undefined, brood: undefined, tight: false, over: 0, work: undefined, workT: undefined, stoodT: undefined, intruder: undefined, chased: undefined, leg: undefined, legT: undefined, rideOn: undefined, h: undefined, node: undefined, from: undefined, attached: undefined, nx: undefined, ny: undefined, nz: undefined, fly: undefined, ride: undefined, tn: undefined, turning: undefined, going: undefined, feel: undefined, off: undefined, anim: undefined, leafOn: undefined, vx: undefined, vy: undefined, vz: undefined, touch: undefined, hy: undefined, boutT: undefined, step: undefined, pace: undefined, rest: undefined, fall: undefined, flareT: undefined, flare: undefined, groomT: undefined, groomTo: undefined, prey: undefined, bump: undefined, bumpT: undefined, tint: undefined, clear: undefined, saddle: undefined, berried: undefined, rise: undefined, bury: undefined, buryT: undefined, gv: undefined, slope: undefined, pit: undefined, searched: undefined, did: undefined, gap: undefined, open: undefined, wedged: 0, mass: undefined,
   };
 }
 export const setState = (M, a, s, dwell = 3) => { if (a.state !== s) { a.state = s; a.stateT = 0; } a.until = M.t + dwell; };
@@ -125,11 +125,13 @@ function bout(a, peak, n) {
   const sp = a.gait, need = clamp((peak - a.speed) / 2, 0, 1); a.peak = peak; a.beatHz = clamp((peak / sp.stride) * (1 + 0.3 * need) * a.me.beat, sp.hz[0], sp.hz[1]);
   a.stroke = (sp.amp[0] + (sp.amp[1] - sp.amp[0]) * need) * a.me.amp; a.kick = n / (2 * a.beatHz); a.push = Math.max(0, peak - a.speed) / a.kick;
 }
+const KEEN = new Set(['drive', 'threaten', 'chase', 'court']); // face to face with another fish they whirl round and sidestep as they need to
 /** The motor. Strokes of the tail or the pectorals push, the water brakes, the head starts a turn and the body follows it. Values in motion.js. */
 export function swim(M, a, dt) {
   const L = a.len, sp = a.gait, me = (a.me ||= own(a)), r = a.rand, t = M.t * me.pace;
   if (a.pend > 0 && (a.pend -= dt) <= 0) { a.pend = 0; fireStartle(M, a); }
-  const still = a.face !== null || a.hover, flat = Math.hypot(a.wx, a.wz), flee = a.esc > 0; let want = still ? 0 : a.ws, ty = a.yaw, maxTurn = sp.turn * me.turn, gain = sp.gain, quick = sp.quick, ampT = sp.glide * (0.4 + 0.6 * clamp(a.speed, 0, 1)), freqT = 1.1 + 0.5 * a.speed;
+  const free = a.tight || KEEN.has(a.state), row1 = Math.max(0, -Math.cos(a.pec - 0.5)), work = 1 + 0.6 * Math.cos(12.566 * (1.1 - a.phase)); a.rows = false; // row1: the pectorals sweep back; work: the tail crosses the middle, twice a beat
+  const still = a.face !== null || a.hover, flat = Math.hypot(a.wx, a.wz), flee = a.esc > 0; let want = still ? 0 : a.ws * (1 - 0.5 * clamp(a.thick || 0, 0, 1)), /* thick: 0 in open water, 1 deep in plants */ ty = a.yaw, maxTurn = sp.turn * me.turn, gain = sp.gain, quick = sp.quick, ampT = sp.glide * (0.4 + 0.6 * clamp(a.speed, 0, 1)), freqT = 1.1 + 0.5 * a.speed;
   if (a.face !== null) ty = a.face; else if (flat > 0.2) ty = Math.atan2(a.wz, a.wx);
   if (!(a.hesT > M.t - 60)) a.hesT = M.t + r() * sp.pause[1];
   if (M.t > a.hesT) { a.hesT = M.t + (sp.pause[0] + r() * (sp.pause[1] - sp.pause[0])) * me.pace; a.hesTo = M.t + 0.25 + r() * 0.6; }
@@ -149,10 +151,10 @@ export function swim(M, a, dt) {
     a.kt -= dt; const row = sp.drive === 'row' && want <= sp.rowUp && !a.steep;
     if (a.snap > 0) { // the C: head round, tail still where it was, then the stroke that takes it away
       a.snap -= dt; ampT = 0.12; freqT = 2; if (a.snap <= 0) { a.snapW = 0.5 + r(); bout(a, Math.max(want, 0.9) + Math.min(Math.max(want, 0.9), 1.5) * (0.3 + 0.4 * r()), 2 + r()); a.phase = a.yr > 0 ? 0.55 : 0.05; }
-    } else if (a.kick > 0) { a.kick -= dt; a.speed += (a.push + a.speed / (sp.tau * me.tau)) * dt; ampT = a.stroke; freqT = a.beatHz; if (a.kick <= 0) { const q = r(); a.kt = (want > 2 ? 0.05 : 0.1) + r() * 0.25 * me.pace; a.again = (sp.again[0] + r() * (sp.again[1] - sp.again[0])) * (q < 0.15 ? 0.55 : 1); if (q > 0.85) { a.kt = 0.05; a.again = 1.1; } /* mostly even, now and then a long glide or two bouts in a row */ } }
-    else if (still) { a.speed += (sp.hold * me.hold * (Math.sin(t * 1.35 + me.t0) + 0.7 * Math.sin(t * 3.3 + me.t1)) - a.speed) * ease(2.2, dt); ampT = sp.idle[0] * me.amp * (a.resting ? 0.5 : 1) * (0.65 + 0.35 * Math.sin(t * 0.47 + me.t0 * 2)); freqT = sp.idle[1] * me.beat * (1 + 0.2 * Math.sin(t * 0.31 + me.t1)); } // holds its place, never quite, and the tail sculls on, now more, now less
+    } else if (a.kick > 0) { a.kick -= dt; a.speed += (a.push + a.speed / (sp.tau * me.tau)) * 1.2 * Math.min(1, a.amp / a.stroke) * work * dt; /* the tail pushes, and only once it is swinging */ ampT = a.stroke; freqT = a.beatHz; if (a.kick <= 0) { const q = r(); a.kt = (want > 2 ? 0.05 : 0.1) + r() * 0.25 * me.pace; a.again = (sp.again[0] + r() * (sp.again[1] - sp.again[0])) * (q < 0.15 ? 0.55 : 1); if (q > 0.85) { a.kt = 0.05; a.again = 1.1; } /* mostly even, now and then a long glide or two bouts in a row */ } }
+    else if (still) { a.speed += ((free ? 0 : 0.3 * clamp(Math.abs(err) - 0.35, 0, 0.8)) * (0.4 + 1.2 * row1) + sp.hold * me.hold * (Math.sin(t * 1.35 + me.t0) + 0.7 * Math.sin(t * 3.3 + me.t1)) - a.speed) * ease(2.2, dt); ampT = sp.idle[0] * me.amp * (a.resting ? 0.5 : 1) * (0.65 + 0.35 * Math.sin(t * 0.47 + me.t0 * 2)); freqT = sp.idle[1] * me.beat * (1 + 0.2 * Math.sin(t * 0.31 + me.t1)); } // holds its place, never quite, and the tail sculls on, now more, now less
     else if (row) { // each stroke of the pectorals shoves a little
-      const p = Math.max(0, Math.sin(a.pec)), go = want * (0.85 + 0.25 * Math.sin(t * 0.7 + me.t1)); a.speed += ((go / (sp.tau * me.tau)) * (0.2 + 3.2 * p * p) + Math.max(0, go - a.speed) * 0.8) * dt; ampT = sp.glide * (0.85 + 1.05 * clamp(a.speed, 0, 1.2)) * me.amp; freqT = (0.8 + a.speed * 1.05) * me.beat; // the tail joins in, the more the faster
+      a.rows = true; const p = row1, go = want * (0.85 + 0.25 * Math.sin(t * 0.7 + me.t1)); a.speed += ((go / (sp.tau * me.tau)) * (0.2 + 3.2 * p * p) + Math.max(0, go - a.speed) * 0.8) * dt; ampT = sp.glide * (0.85 + 1.05 * clamp(a.speed, 0, 1.2)) * me.amp; freqT = (0.8 + a.speed * 1.05) * me.beat; // the tail joins in, the more the faster
     } else if (a.even && want > 0.05) { // glides along evenly: the tail wriggles just as much as the pace needs, and the pace wanders
       const e = sp.even; if (M.t > a.evenT) { a.evenT = M.t + e.every[0] + r() * (e.every[1] - e.every[0]); a.evenTo = e.pace[0] + r() * (e.pace[1] - e.pace[0]); }
       a.evenK += (a.evenTo - a.evenK) * ease(1.6, dt); const go = want * a.evenK; a.speed += ((go - a.speed) * e.pull + a.speed / (sp.tau * me.tau)) * dt; ampT = (e.amp[0] + e.amp[1] * go) * me.amp; freqT = (e.hz[0] + e.hz[1] * go) * me.beat; a.kt = 0.2; a.again = 0.6;
@@ -163,7 +165,11 @@ export function swim(M, a, dt) {
     if (a.stop > 0) { a.stop -= dt; a.speed *= Math.exp(-dt * 9); } // the pectorals spread against the water
     // Steering.
     if (a.low) maxTurn = Math.min(maxTurn, 0.35 + a.speed * 1.5); // a fish on the ground turns by swimming, not on the spot
-    if (!still && !a.low && !(a.snap > 0) && a.snapW <= 0 && !(a.glance > 0) && Math.abs(err) > sp.snap.at) { a.snap = sp.snap.time * (0.7 + 0.35 * Math.abs(err)); a.kick = 0; }
+    if (!still && !a.low && !(a.snap > 0) && a.snapW <= 0 && !(a.glance > 0) && Math.abs(err) > sp.snap.at && (free || a.fear > 0.25 || a.speed > 1.1 || want > 1.2)) { a.snap = sp.snap.time * (0.7 + 0.35 * Math.abs(err)); a.kick = 0; }
+    if (!free && !a.low && !(a.snap > 0)) {
+      if (still) maxTurn = Math.min(maxTurn, sp.spin[1] * (0.45 + 1.1 * row1)); // it rows itself round, stroke by stroke
+      else { maxTurn = Math.min(maxTurn, sp.spin[0] + Math.max(0, a.speed) / sp.arc); if (sp.drive === 'burst' && Math.abs(err) > 0.5 && a.kick <= 0 && a.speed < want * 0.7) { a.kt = Math.min(a.kt, 0.02); a.again = 0.75; } } // its way follows its nose: a wide turn begins with a stroke, not with a twist on the spot
+    }
     if (a.snap > 0) { maxTurn = sp.snap.rate; gain = 12; quick = 16; }
     else { if (sp.drive === 'burst' && !still) maxTurn *= a.kick > 0 ? 1.3 : 1, gain *= a.kick > 0 || a.even || want > sp.steady ? 1 : sp.coastTurn; if (a.glance > 0) { a.glance -= dt; gain *= 0.1; } }
     if (a.speed > 3) maxTurn *= 3 / a.speed; // no sharp corners at speed
@@ -176,7 +182,7 @@ export function swim(M, a, dt) {
   if (a.shimmy) { ampT = 0.75; freqT = 5.5; }
   a.yaw = wrap(a.yaw + a.yr * dt);
   a.amp += (ampT - a.amp) * ease(ampT > a.amp ? 18 : 5.5, dt); a.freq += (freqT - a.freq) * ease(ampT > a.amp ? 14 : 5, dt); a.phase = (a.phase + a.freq * dt) % 1;
-  if (!a.shimmy) a.speed += (a.speed / sp.tau) * 0.9 * clamp(a.amp * 1.6, 0, 1) * Math.cos(12.566 * (0.8 - a.phase)) * dt; // two pushes a beat, when the tail crosses the middle
+  if (!a.shimmy && !(a.kick > 0)) a.speed += (a.speed / sp.tau) * (a.rows ? 0.5 : 0.9) * clamp(a.amp * 1.6, 0, 1) * (work - 1) * dt; // two pushes a beat, when the tail crosses the middle
   body(M, a, dt);
   // It tips only as far as it climbs or dives, and swings past a little.
   const climb = Math.asin(clamp(a.wy, -1, 1)), tp = (a.low ? 0 : a.steep ? clamp(climb, -a.steep, a.steep) * clamp(a.speed * 2 - 0.2, 0, 1) : still ? 0 : clamp(climb * clamp(a.speed * 0.6, 0, 1), -sp.pitch, sp.pitch)) + a.nose + (a.low ? a.tilt || 0 : 0) + (a.low ? 0 : 0.012 * Math.sin(t * 1.9 + me.t1)), pw = sp.pitchHz * (a.steep ? 1.25 : 1);
@@ -186,7 +192,7 @@ export function swim(M, a, dt) {
 
   // Travel: forward along the nose, plus small sculled corrections and the drift of the water.
   const cp = Math.cos(a.pitch), v = a.speed * L * dt;
-  const side = Math.min(a.ws, sp.scull) * L, kx = still ? a.wx * side : 0, kz = still ? a.wz * side : 0, ky = a.steep ? 0 : a.wy * (still ? side : a.ws * L * 0.35);
+  const side = Math.min(a.ws, sp.scull) * L, across = still && !free ? (sp.slip - 1) * (a.wz * Math.cos(a.yaw) - a.wx * Math.sin(a.yaw)) : 0, kx = still ? (a.wx - across * Math.sin(a.yaw)) * side : 0, kz = still ? (a.wz + across * Math.cos(a.yaw)) * side : 0, /* fins row a fish forward and back, hardly sideways */ ky = a.steep ? 0 : a.wy * (still ? side : a.ws * L * 0.35);
   const e = ease(2.6, dt);
   const clr = a.low ? M.nav.clearLow : M.nav.clear;
   const margin = a.tight ? 0.02 : a.free > M.t ? a.margin * (a.deep > 4 ? 0.02 : 0.45) : a.steep && a.pk ? a.margin * 0.3 : a.margin; // squeezing out of a tight spot
@@ -210,7 +216,7 @@ export function swim(M, a, dt) {
 }
 /** The body follows its head: each half takes over the heading of the one in front a little later, and the tail end swings past on a spring. */
 function body(M, a, dt) {
-  const sp = a.gait, lag = a.esc > 0 || a.snap > 0 ? sp.lag * 0.8 : sp.lag * clamp(1.7 / (0.7 + Math.max(0, a.speed)), 0.55, 1.5), F = sp.flex, w = sp.tail[0], z = sp.tail[1];
+  const sp = a.gait, lag = a.esc > 0 || a.snap > 0 ? sp.lag * 0.8 : sp.lag * clamp(2.5 / (0.6 + Math.max(0, a.speed)), 0.6, 2.2), F = sp.flex, w = sp.tail[0] * clamp(0.55 + 0.45 * a.speed, 0.65, 1.1) /* the body follows the head round the bend, the slower the later */, z = sp.tail[1];
   if (a.h1 === 1e9) a.h1 = a.h2 = a.yaw;
   a.h1 += wrap(a.yaw - a.h1) * ease(1 / lag, dt); let p = wrap(a.yaw - a.h1); if (Math.abs(p) > F) { p = Math.sign(p) * F; a.h1 = a.yaw - p; }
   a.h2v += (w * w * wrap(a.h1 - a.h2) - 2 * z * w * a.h2v) * dt; a.h2 = wrap(a.h2 + a.h2v * dt); let q = wrap(a.h1 - a.h2); if (Math.abs(q) > F) { q = Math.sign(q) * F; a.h2 = a.h1 - q; a.h2v = a.yr; }
@@ -220,16 +226,17 @@ function body(M, a, dt) {
   // The heading behind the pivot runs as bend * x - bendB * x^2 through both halves (0.29 and 0.64 lengths back), see spine() in fishpose.js.
   a.bendB = ((p + q) / 0.64 - p / 0.29) / 0.35; a.bend = p / 0.29 - a.bendB * 0.29;
   const fw = sp.fins[0], fz = sp.fins[1]; a.swayV += (fw * fw * (clamp(a.yr * 0.16, -0.8, 0.8) - a.sway) - 2 * fz * fw * a.swayV) * dt; a.sway += a.swayV * dt; // loose fin edges
-  a.asym = clamp(a.yr * 0.45, -0.5, 0.5) * clamp(1.3 - a.speed, 0, 1); // slow turns are rowed with one pectoral
+  a.asym = clamp(a.yr * 0.6, -0.6, 0.6) * clamp(1.6 - a.speed, 0, 1); // in a slow turn the outer pectoral rows and the inner one stands out as a brake, see finPose
 }
 /** Eyes, gills, mouth, fins, light adaptation. */
 export function small(M, a, dt, still) {
   const sp = a.gait;
   face(M, a, dt);
-  const slowK = clamp(1 - a.speed / 0.9, 0, 1), pecT = a.esc > 0 ? 0 : a.flut ?? Math.max(slowK, still ? 0.9 : 0) * sp.scullFin;
+  a.wasV ??= a.speed; a.wasV += (a.speed - a.wasV) * ease(4, dt); // slowing down, both spread
+  const slowK = clamp(1 - a.speed / 0.9, 0, 1), pecT = a.esc > 0 ? 0 : a.flut ?? Math.max(Math.max(slowK, still ? 0.9 : 0) * sp.scullFin, a.rows ? 0.95 : 0, Math.abs(a.asym) * 1.3);
   a.pecBeat += (pecT - a.pecBeat) * ease(5, dt);
   a.pec = (a.pec + dt * 6.283 * sp.pecHz * (0.75 + 0.4 * a.pecBeat + a.fear * 0.4)) % 6283.185;
-  a.pecOpen += ((a.esc > 0 ? 0 : clamp(0.16 + slowK * 0.42 + Math.abs(a.yr) * 0.12 + (a.brake || 0), 0, 1)) - a.pecOpen) * ease(6, dt);
+  a.pecOpen += ((a.esc > 0 ? 0 : clamp(0.16 + Math.max(slowK, a.rows ? 0.6 : 0) * 0.42 + clamp((a.wasV ?? a.speed) - a.speed, 0, 0.6) * 0.9 + Math.abs(a.yr) * 0.12 + (a.brake || 0), 0, 1)) - a.pecOpen) * ease(6, dt);
   a.spread += (clamp(a.spreadT + Math.abs(a.yr) * 0.08 - a.speed * 0.13 - (a.esc > 0 ? 1 : 0), 0, 1) - a.spread) * ease(5, dt);
   if (sp.flow) { // big soft fins: they open as it brakes or turns, breathe while it hangs, and the crest has a will of its own
     a.was ??= a.speed; a.was += (a.speed - a.was) * ease(3, dt); const t = M.t + a.seed * 50;
