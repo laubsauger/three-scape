@@ -77,10 +77,7 @@ What the owner asked for, in their order of weight. Tick only after it is on the
 - [ ] Hands in the tank: plant, pull out, trim, move stones and sand
 - [ ] Own scape from an empty tank, saved and shared as a link
 - [ ] Window mode that follows the head by webcam
-- [ ] Faster loading (measured cold on a busy Mac: ready after 24 to 32 s instead of 29 to 37 s). The work is kept in `shots/notes/faster-loading.patch (only on the Mac, not in the repository)`, made on 29 December at 05:50; it no longer applies cleanly to `main.js` and `hardscape.js` and has to be merged by hand:
-  - `src/core/warm.js` (new): after each part of the tank is built, tiny stand-ins with the same materials are drawn once, so their pipelines are asked for while building goes on
-  - `src/core/pipelines.js`: a `background` switch (off while textures are baked, or a bake misses its pipeline); front and back of the same glassy thing are compiled one after the other
-  - `src/scene/hardscape.js` and `src/scene/world.js`: call `world.warm()` after each part; all modules are fetched at once; the light bake starts before the animals. Keep the rethrow for modules that could not be loaded
-  - `src/main.js`: the frame, the glass and the picture size are set up before `buildWorld`, rig, UI and first view after it; `pipelines.background = true` at the end. Keep the choice of the quality level, the governor and the page without WebGPU as they are now
-  - Before it goes in: at least five cold loads in a row without an error, with animals and random seeds (no `?shot`), since two loads failed when it was first tried. The likely cause, shrimp without a place, has been fixed in `life.js` since, but that was not proven
-  - Then still to gain: about 8 s of waiting for pipelines after the build; stones and wood built in a worker; lighter shaders for the mirror picture
+- [x] Faster loading, 31 December (built and served on the Mac, busy, first visit without any shaders kept by the system): the first tank is ready after 22 s instead of 29 s, Low Tide after 13 s instead of 30 s; second visit 13 s instead of 15 s and 11 s instead of 25 s
+  - `src/core/near.js`: only shapes that can be nearest are asked for their distance; `src/core/warm.js`: after each part of the tank is built, tiny stand-ins with the same materials are drawn once, so that their pipelines are compiled while building goes on; the lamps' shadows are written into each shader once instead of twice
+  - tried and left out: giving the mirrors the same three pictures as the main view, so that both share pipelines. Saves about 3 s more on a first visit, costs 1 to 3 frames per second inside the first tank
+  - what is left: about 120 s of compile work for the first tank, spread over the cores. Fewer different materials would help most

@@ -79,8 +79,8 @@ scene.add(water.mesh(env));
 // How the time to the first picture is shared out, in seconds on a current laptop. The line of light follows this plan,
 // and its pace follows how fast this computer has really been so far.
 const PLAN = [
-  ['hardscape', 4.2, 'Stones and driftwood are finding their place.'], ['aquatic', 1.4, 'The plants are taking root.'], ['emersed', 1.4], ['life', 1, 'The fish are waking up.'], ['atmos', 0.6],
-  ['light', 1.6, 'The lamps are warming up.'], ['frames', 2.4], ['shaders', 8, 'The water is settling. Almost there.'],
+  ['hardscape', 3.4, 'Stones and driftwood are finding their place.'], ['aquatic', 2.5, 'The plants are taking root.'], ['emersed', 2.6], ['life', 1.8, 'The fish are waking up.'], ['atmos', 1.3],
+  ['light', 0.9, 'The lamps are warming up.'], ['frames', 0.5], ['shaders', 4, 'The water is settling. Almost there.'],
 ], whole = PLAN.reduce((a, x) => a + x[1], 0), began = performance.now();
 /** Step `name` has begun; `share` of it is known to be done. */
 function stage(name, share = 0) {
