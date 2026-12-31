@@ -31,14 +31,16 @@
 - Four eyes on each side sit in sockets. Six whiskers grow from the gaps between its jaws. At night faint broken marks glow on its back.
 - When a splinter passes within reach it strikes: three petals of a beak open, and it is over in half a second. Then it sinks back.
 
-**Splinters** (46; 2–3 cm)
-- Two strands wound about each other round a single eye, each with a frill. They have no tail: they turn, and screw themselves through the sea.
-- One shoal. Fright runs from one to the next, and so does a playful turn right over, which shows as a wave of light.
-- They go for spores and fan out round the legs of a stilt.
+**Splinters** (10; 7–10 cm)
+- A blade of skin between two strands, one dark and one pale, that part in front round a single eye.
+- A slow wave runs from the eye to the forked end and pushes the water back. After two to four strokes the animal stretches out and glides until it has lost its way.
+- To turn, the head leads, the blade tips over on its side, and the bend runs back along the body.
+- A loose company, not a school. Each stops now and then to look round and follows later. Fright runs from one to the next as light.
 
-**Kites** (3; 10–16 cm across)
-- Three wings round one body, that beat one after the other. There is no upper side, and they turn slowly as they fly. Three hooks lead spores into the mouth, and three streamers trail behind.
-- They fly round tall plants, not through them.
+**Kites** (2; 14–20 cm across)
+- Two wings that hang a little, a sail on the back that steers, three hooks round the mouth and three streamers behind.
+- Both wings strike down together: the body is thrown up and forward, and that runs back through the spine into the streamers. One to four strokes, then the kite sails with its wings held out and slows down.
+- They lean into every turn, and the outer wing works harder. They fly round tall plants, not through them.
 
 **Shingles** (8; 3–5 cm)
 - Nine plates that slide over each other. They plough the sand with their front edge and leave a furrow.
@@ -49,9 +51,10 @@
 - The eye goes first, in small quick glances, up to 30 degrees in its socket. The head follows slowly, and only when it has to.
 - They duck into the sand, and the fright runs through the group. They come up again one by one.
 
-**Threaders** (15, in three trains of five; 4.5 cm, 3 narrow, 6.5 wide)
+**Threaders** (6, in two trains of three; 4.5 cm, 3 narrow, 6.5 wide)
 - They feel the wake of the ring ahead. Skin rolls through the middle, pulling them along at 6 cm/s.
-- Every 4 s the last one narrows, slips through the others and widens in front.
+- Each draws its rim together and is thrown forward by that, in its own time, so the line is never even.
+- Every half minute or so the last one narrows, slips through the others and widens in front.
 - They feed spread wide, at 2 cm/s, for 40 s.
 - Under a sudden shadow the train stacks into a tube within 1 s and shoots 30 cm.
 - Two courting trains braid through each other for 12 s and exchange members.
