@@ -295,7 +295,9 @@ function materials(renderer, dug, groundSkin) {
     // Algae and moss film where the lamps reach the damp top.
     c = mix(c, mix(color(0x1d2a0e), color(0x4d6424), w3.x), smoothstep(0.55, 0.05, below.add(w3.y.sub(0.5).mul(0.6))).mul(smoothstep(0.44, 0.58, w2.y)).mul(0.6));
     const nn = tm.xy.sub(0.5).mul(2).mul(root.mul(-0.7).add(1));
-    return tankMaterial({ name: 'bank', solid: true, color: c, normal: normalize(N.add(U.mul(nn.x)).add(vec3(0, nn.y, 0))), ao: tm.z, roughness: mix(float(0.92), 0.6, m0.x), specular: mix(float(0.15), 0.45, max(m0.x, m0.y)) });
+    // The soil heaped against the glass is there for whoever looks in from that side. From within, it would stand behind the bed as a dark rim.
+    const outside = dot(normalWorldGeometry, cameraPosition.sub(positionWorld)).greaterThan(0);
+    return tankMaterial({ name: 'bank', solid: true, mask: outside.or(P.y.lessThan(attribute('aBed', 'float'))), color: c, normal: normalize(N.add(U.mul(nn.x)).add(vec3(0, nn.y, 0))), ao: tm.z, roughness: mix(float(0.92), 0.6, m0.x), specular: mix(float(0.15), 0.45, max(m0.x, m0.y)) });
   })();
 
   const sd = attribute('iSeed', 'vec4');
@@ -432,7 +434,7 @@ export function buildSubstrate(world) {
   strip(520, (t) => [-X + 2 * X * t, Z, -X + 2 * X * t], [0, 0, 1], top, 5);
   const bedTop = (x, z) => frontBed(x, z) + 0.012 + noise3(x * 14, 2, z * 14) * 0.02;
   { // The bank's own face, set back from the glass by the hollows.
-    const hollow = createHollow(layout, landTop), pos = [], aS = [], idx = [], rows = 96;
+    const hollow = createHollow(layout, landTop), pos = [], aS = [], bed = [], idx = [], rows = 96;
     const runs = layout.openFloor ? [[150, (t) => [X - 2 * X * t, -Z, 2]], [82, (t) => [-X, -Z + 2 * Z * t, 3]], [120, (t) => [X, Z - 2 * Z * t, 4]]] : [[132, (t) => [-3.2 - (X - 3.2) * t, -Z, 0]], [82, (t) => [-X, -Z + (Z + 0.95) * t, 1]],
       [150, (t) => [X - (X + 3.2) * t, -Z, 2]], [48, (t) => [-X, 0.95 + (Z - 0.95) * t, 3]], [120, (t) => [X, Z - 2 * Z * t, 4]]]; // the last three only carry the soil of the bed
     for (const [n, at] of runs) {
@@ -440,14 +442,14 @@ export function buildSubstrate(world) {
       for (let i = 0; i <= n; i++) {
         const [x, z, side] = at(i / n), left = side & 1, bare = side > 1, full = bare ? 0 : G.landEdge(x, z) > -0.05 ? landTop(x, z) + 0.01 : Math.min(landTop(x, z), 6.9);
         const slope = left ? sstep(0.95, 0.35, z) : sstep(-3.2, -3.8, x), h = bare ? top(x, z) : bedTop(x, z) + (full - bedTop(x, z)) * slope; // slumps to the bed behind its last stones
-        for (let k = 0; k <= rows; k++) { const y = (h * k) / rows, d = bare ? 0 : hollow(x, y, z); pos.push(left ? x + d : x, y, left ? z : z + d); aS.push(side === 4 ? 100 + z : left ? 80 + z : 40 - x, y, h, d); }
+        for (let k = 0; k <= rows; k++) { const y = (h * k) / rows, d = bare ? 0 : hollow(x, y, z); pos.push(left ? x + d : x, y, left ? z : z + d); aS.push(side === 4 ? 100 + z : left ? 80 + z : 40 - x, y, h, d); bed.push(frontBed(x, z) + (bare ? 0 : slope * 9)); }
       }
       for (let i = 0; i < n; i++) for (let k = 0; k < rows; k++) { const a = base + i * (rows + 1) + k, b = a + rows + 1; idx.push(a, b, a + 1, a + 1, b, b + 1); }
     }
     const p = Float32Array.from(pos), ix = Uint32Array.from(idx), nr = vertexNormals(p, ix), out = nr[2] > 0 || nr[(40 * ((layout.openFloor ? 6 : rows) + 1) + (layout.openFloor ? 3 : 40)) * 3 + 2] > 0 ? -1 : 1;
     if (out < 0) for (let i = 0; i < nr.length; i++) nr[i] = -nr[i];
     const g = new BufferGeometry();
-    g.setAttribute('position', new BufferAttribute(p, 3)); g.setAttribute('normal', new BufferAttribute(nr, 3)); g.setAttribute('aS', new BufferAttribute(Float32Array.from(aS), 4)); g.setIndex(new BufferAttribute(ix, 1));
+    g.setAttribute('position', new BufferAttribute(p, 3)); g.setAttribute('normal', new BufferAttribute(nr, 3)); g.setAttribute('aS', new BufferAttribute(Float32Array.from(aS), 4)); g.setAttribute('aBed', new BufferAttribute(Float32Array.from(bed), 1)); g.setIndex(new BufferAttribute(ix, 1));
     placeSplit(world, g, M.bank, 'bank', { shadow: false, order: -1 });
     world.hollow = hollow;
     /** Inside the earth, out of reach of any eye: behind the faces on the glass and below every surface. */
