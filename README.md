@@ -65,7 +65,7 @@ He takes care of everybody else. When a corydoras comes too close, he spreads hi
 A few of the young stay until they are half grown, and then they go their own way too.
 
 <p align="center">
-  <img src="docs/media/half.jpg" width="100%" alt="Both parents above nine half grown young, which look for food between small stones on the sand.">
+  <img src="docs/media/half.jpg" width="100%" alt="The yellow mother, the green father and eleven half grown young, looking for food on the sand and between small plants.">
 </p>
 
 One round takes about two hours, and it goes on while you are away. If you want to look in right now, open the tank [with eggs](https://laubsauger.github.io/three-scape/?tank=bank&brood=eggs), [with tiny young](https://laubsauger.github.io/three-scape/?tank=bank&brood=fry) or [with half grown ones](https://laubsauger.github.io/three-scape/?tank=bank&brood=young).
@@ -118,9 +118,18 @@ The icon with the small tank, or `T`, brings up the others. Each has its own wat
 
 ### And one from far away
 
-<img src="docs/media/tank-far.jpg" width="100%" alt="A plum coloured sea under a great arch, with glassy ring shaped animals, a tall five legged walker and a meadow of small red hoops.">
+<img src="docs/media/tank-far.jpg" width="100%" alt="A violet sea under a great arch, with red and orange grass, a drifting ring and a tall walker with a ribbed shell.">
 
-[Far From Here](https://laubsauger.github.io/three-scape/?tank=far) is a shallow sea on the moon of another planet, with its own light, plants and animals. How that world works is written down in [`docs/far/world.md`](docs/far/world.md).
+[Far From Here](https://laubsauger.github.io/three-scape/?tank=far) is a shallow sea on the moon of another planet. The oldest things in it have no beginning and no end: the grass grows in loops, and the old animals are rings. The others came later and grew a head, because speed needs one.
+
+<table>
+  <tr>
+    <td width="50%"><img src="docs/media/far-eel.jpg" alt="A pale eel with its neck raised between red and grey loops of grass."></td>
+    <td width="50%"><img src="docs/media/far-night.jpg" alt="A walker at night, with small lights along its legs and eyes under the rim of its shell."></td>
+  </tr>
+</table>
+
+The reed eel hides in the meadow with its neck up, swaying like the stalks, and waits. The walkers on five legs crop the grass. When it gets dark, one kind after another begins to glow. How it all fits together is written down in [`docs/far/world.md`](docs/far/world.md).
 
 ## Things to try
 
