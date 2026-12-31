@@ -202,7 +202,7 @@ export function buildAquatic(world) {
     return lee.get(key);
   };
   // Leaves that carry a shrimp, and the tops of the carpets.
-  const leaves = [], CX = 0.1, cn = Math.round((2 * HALF.x) / CX), cm = Math.round((2 * HALF.z) / CX), top = new Float32Array(cn * cm).fill(-1), mossTop = new Float32Array(cn * cm).fill(-1);
+  const leaves = [], CX = 0.1, cn = Math.round((2 * HALF.x) / CX), cm = Math.round((2 * HALF.z) / CX), top = new Float32Array(cn * cm).fill(-1), mossTop = new Float32Array(cn * cm).fill(-1), tall = new Float32Array(cn * cm).fill(-1);
   const raise = (map, x, y, z) => { const i = Math.floor((x + HALF.x) / CX), j = Math.floor((z + HALF.z) / CX); if (i >= 0 && j >= 0 && i < cn && j < cm) map[i + cn * j] = Math.max(map[i + cn * j], y); };
   const _m = new Matrix4(), _v = new Vector3(), _n = new Vector3(), _k = new Vector3();
   const room = (it) => roomOf(it.m.elements[12], it.m.elements[14]), packed = (list) => list.map((q) => [q.s[0], q.s[1], q.s[2], packRoom(q.s[3], room(q))]);
@@ -359,9 +359,9 @@ export function buildAquatic(world) {
       if (!list.length) return;
       let h = 0; for (let k = 1; k < f.p.length; k += 3) h = Math.max(h, f.p[k]);
       for (const q of list) { _k.set(0, h * 0.6, 0).applyMatrix4(q.m); q.s[3] = shelter(_k.x, _k.y, _k.z); if (opts.tread) tread(name, opts.motion, f, q); if (opts.hard) bar(f, q); }
-      if (opts.carpet) for (const q of list) {
+      if (opts.carpet || opts.tall) for (const q of list) {
         const y0 = q.m.elements[13], N = f.p.length / 3, hop = Math.max(1, Math.floor(N / 40));
-        for (let k = 0; k < N; k += hop) { _k.set(f.p[k * 3], f.p[k * 3 + 1], f.p[k * 3 + 2]).applyMatrix4(q.m); raise(top, _k.x, y0 + (_k.y - y0) * opts.carpet, _k.z); }
+        for (let k = 0; k < N; k += hop) { _k.set(f.p[k * 3], f.p[k * 3 + 1], f.p[k * 3 + 2]).applyMatrix4(q.m); raise(opts.tall ? tall : top, _k.x, y0 + (_k.y - y0) * (opts.carpet || opts.tall), _k.z); }
       }
       const m = world.instances((opts.shade === false ? f : f.shade(opts.shade)).build(opts.shortAt), material, list.map((q) => q.m), list[0].s ? packed(list) : null, 11 + i * 7 + name.length);
       m.name = `aq_${name}_${i}`;
@@ -756,6 +756,7 @@ export function buildAquatic(world) {
       }
     }
     const read = (map, x, z) => { const i = Math.floor((x + HALF.x) / CX), j = Math.floor((z + HALF.z) / CX), y = i >= 0 && j >= 0 && i < cn && j < cm ? map[i + cn * j] : -1; return y >= 0 ? y : null; };
+    world.tallAt = (x, z) => read(tall, x, z); // grass that closes over whoever walks in it: nobody treads on its tips, but it is there
     /** Resting height of the carpet at (x, z), else of a moss cushion there, else null. With y, whichever of the two is closer to it. */
     world.canopy = (x, z, y = null) => { const a = read(top, x, z), b = read(mossTop, x, z); return a === null ? b : b === null || y === null ? a : Math.abs(b - y) < Math.abs(a - y) ? b : a; };
     report.perch = `${out.length}/${leaves.length}`; report.links = out.reduce((s, q) => s + q.link.length - 1, 0); report.lee = lee.size;

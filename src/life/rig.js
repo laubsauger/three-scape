@@ -27,7 +27,7 @@ export function createRig(world) {
   const half = MAX * STRIDE * 4;
   let used = 0; const lods = [];
   const rig = {
-    data, tris: () => lods.reduce((n, l) => n + l.near.instanceCount * l.full + l.mid.instanceCount * l.half + l.far.instanceCount * l.short + l.tiny.instanceCount * l.least, 0),
+    renderer: world.renderer, data, tris: () => lods.reduce((n, l) => n + l.near.instanceCount * l.full + l.mid.instanceCount * l.half + l.far.instanceCount * l.short + l.tiny.instanceCount * l.least, 0),
     table: () => lods.map((l) => [l.nearMesh.name, l.near.instanceCount, l.full, l.mid.instanceCount, l.half, l.far.instanceCount, l.short, l.tiny.instanceCount, l.least].join(' ')),
     fullTris: () => lods.reduce((n, l) => n + l.count * l.full, 0),
     alloc(n) { const b = used; used += n; if (used > MAX) throw new Error('life rig is full'); return b; },
@@ -42,20 +42,20 @@ export function createRig(world) {
         return Z < r && Math.abs(P[0] * X + P[8] * Z) < r * px - Z && Math.abs(P[5] * Y + P[9] * Z) < r * py - Z;
       };
       for (const l of lods) { // whoever is large on screen gets the full mesh. Out of the picture the far one is enough for reflections and side panes
-        let n = 0, m = 0, f = 0, y = 0; const N = l.near.attributes.who.array, M = l.mid.attributes.who.array, F = l.far.attributes.who.array, Y = l.tiny.attributes.who.array;
-        for (let i = 0; i < l.count; i++) { const o = (l.base + i) * STRIDE * 4, s = data[o + 3]; if (!s) continue; const d = Math.hypot(data[o] - c.x, data[o + 1] - c.y, data[o + 2] - c.z); const big = (s * zoom) / d; if (big > l.midAt && inView(data[o], data[o + 1], data[o + 2], s)) { if (big > l.nearAt) N[n++] = i; else M[m++] = i; } else if (big > (inView(data[o], data[o + 1], data[o + 2], s) ? 0.085 : 0.24)) F[f++] = i; else Y[y++] = i; }
+        let n = 0, m = 0, f = 0, y = 0; const was = (l.was ??= new Uint8Array(l.count)), N = l.near.attributes.who.array, M = l.mid.attributes.who.array, F = l.far.attributes.who.array, Y = l.tiny.attributes.who.array;
+        for (let i = 0; i < l.count; i++) { const o = (l.base + i) * STRIDE * 4, s = data[o + 3]; if (!s) continue; const d = Math.hypot(data[o] - c.x, data[o + 1] - c.y, data[o + 2] - c.z); const big = (s * zoom) / d, seen = inView(data[o], data[o + 1], data[o + 2], s), w = was[i], k = (at, c) => big > at * (w >= c ? 0.88 : 1); /* it keeps its mesh until it is clearly too small for it: on the edge it would change to and fro, and flicker */ if (seen && k(l.midAt, 2)) { if (k(l.nearAt, 3)) { was[i] = 3; N[n++] = i; } else { was[i] = 2; M[m++] = i; } } else if (k(seen ? 0.085 : 0.24, 1)) { was[i] = 1; F[f++] = i; } else { was[i] = 0; Y[y++] = i; } }
         l.near.instanceCount = n; l.mid.instanceCount = m; l.far.instanceCount = f; l.tiny.instanceCount = y; l.tinyMesh.visible = y > 0 && !l.hidden; l.near.attributes.who.needsUpdate = l.mid.attributes.who.needsUpdate = l.tiny.attributes.who.needsUpdate = l.far.attributes.who.needsUpdate = true;
         l.nearMesh.visible = n > 0 && !l.hidden; l.midMesh.visible = m > 0 && !l.hidden; l.farMesh.visible = f > 0 && !l.hidden; l.allMesh.visible = !l.hidden;
         for (const [a, b] of l.twins) b.visible = a.visible;
       }
     },
     settle() { data.copyWithin(half, 0, half); attr.needsUpdate = true;  },
-    state: (base, prev = false) => (k) => buf.element(uint(attribute('who', 'float').add(0.5)).add(uint(base)).mul(STRIDE).add(k + (prev ? MAX * STRIDE : 0))),
+    state: (base, prev = false) => Object.assign((k) => buf.element(uint(attribute('who', 'float').add(0.5)).add(uint(base)).mul(STRIDE).add(k + (prev ? MAX * STRIDE : 0))), { prev }), // prev: a pose that also reads from elsewhere has to ask there for the same moment
     /**
      * One instanced draw. pose(state) returns { p, n, t } in world space (nodes); surface() returns tankMaterial options,
      * plus `alpha` (float node) for real blending, and `airy` (with `mask`) for things that are partly as clear as glass.
      */
-    draw({ name, geometry, base, count, pose, surface, where = 'wet', mirror = true, shadow = true, order = 0, organs = false }) {
+    draw({ name, geometry, base, count, pose, surface, where = 'wet', mirror = true, shadow = true, order = 0, organs = false, slow = false }) {
       if (!count) return {}; // not every tank has everybody
       const rich = geometry.index.count > 900, half = rich ? shortIndex(geometry, geometry.userData.mid || 0.3, 0.006) : geometry.index; // up to about 500 pixels long: the outline moves by less than half a pixel
       const short = geometry.index.count > 900 ? shortIndex(geometry, 0.3 * (geometry.userData.coarse || 1)) : geometry.index;
@@ -86,6 +86,8 @@ export function createRig(world) {
           const keep = new BlendMode(CustomBlending); keep.blendSrcAlpha = ZeroFactor; keep.blendDstAlpha = OneMinusSrcAlphaFactor; // colour by alpha, and the mark for moving things (alpha 0) likewise
           m.mrtNode = mrt({ ...m.mrtNode.outputNodes, normal: vec4(m.mrtNode.outputNodes.normal.xyz, select(o.tints, 0, 1)) }); m.mrtNode.setBlendMode('normal', keep);
         }
+        // slow: fine fringes that never hurry are smoothed over time like plants. Marked as an animal, a hair thinner than a pixel would start afresh in every frame, and flicker.
+        if (slow) m.mrtNode = mrt({ ...m.mrtNode.outputNodes, normal: vec4(m.mrtNode.outputNodes.normal.xyz, 0.15) });
         m.airy = !!o.airy; return m;
       };
       // The light in the water is added later, as far as the depth goes. Something clear must leave the depth alone, or it cuts
