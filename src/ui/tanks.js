@@ -17,7 +17,7 @@ export function createTanks(sound) {
   const choose = (id) => {
     if (id === TANK) return show(false);
     let kept = false; if (TANKS[id].ready) try { localStorage.dioTank = id; kept = true; } catch { /* private window: carry it in the address */ }
-    const to = withoutView(location.href); to.searchParams.delete('tank'); to.searchParams.delete('brood'); if (!kept) to.searchParams.set('tank', id);
+    const to = withoutView(new URL(location.search, new URL('.', document.baseURI)).href); to.searchParams.delete('tank'); to.searchParams.delete('brood'); if (!kept) to.searchParams.set('tank', id);
     show(false); sound.carry(); document.querySelector('#veil').classList.add('on'); setTimeout(() => (to.href === location.href ? location.reload() : location.assign(to)), 900); // needs a fresh start: dim first
   };
   for (const [id, t] of list) {
