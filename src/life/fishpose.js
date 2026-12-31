@@ -102,7 +102,7 @@ export const finPose = (sp) => (st) => {
   o.z.addAssign(flutter.add(sin(F.w.mul(7).add(f.y.mul(0.37))).mul(vv).mul(0.01)));
 
   // Paired fins: feather around their own length, then swing out.
-  const beat = f.z, ph = f.y.add(side.mul(0.35)).sub(v.mul(0.9));
+  const beat = f.z.mul(float(1).sub(st(6).z.mul(side).mul(1.4)).clamp(0.15, 1.7)).toVar(), ph = f.y.add(side.mul(0.35)).sub(v.mul(0.9));
   const pec = is(PART.pectoral);
   const open = select(pec, mix(0.14, 1.15, f.w).add(sin(ph).mul(beat).mul(0.55)).add(loose.z.mul(side)), mix(0.1, 0.5, spread).add(sin(ph.mul(0.31)).mul(0.05))).add(vv.mul(0.12)).toVar();
   const feather = select(pec, cos(ph).mul(beat).mul(0.75).add(0.45), float(0.75)).mul(side).toVar();
