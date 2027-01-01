@@ -6,6 +6,7 @@ import { mrt, vec3, vec4 } from 'three/tsl';
 import { MeshoptSimplifier, MeshoptEncoder } from 'meshoptimizer';
 import { HALF, WATER_Y, TANK, LAYER } from '../config.js';
 import { VOL } from './medium.js';
+import { pathMask } from './optics.js';
 
 const CELL = 2.4, NX = Math.ceil(TANK.w / CELL), NY = 6, NZ = Math.ceil(TANK.d / CELL), CELLS = NX * NY * NZ, SLOTS = 11;
 const clampI = (v, n) => Math.max(0, Math.min(n - 1, Math.floor(v)));
@@ -90,8 +91,9 @@ const rest = () => {};
 export const still = (m) => m.isMesh && !m.userData.noLod && !m.geometry.isInstancedBufferGeometry && (bit(m, LAYER.WET) || bit(m, LAYER.DRY) || bit(m, LAYER.MIRROR));
 
 // Everything here is cut out by a mask, so the graphics chip lights each layer of leaves before it knows which one is in front. So a first round only writes
-// the depth, mask and all. The second lights exactly what is in front, each pixel once: it asks for equal depth and needs no mask of its own, which lets the chip
-// sort out everything hidden before any light is worked out. For that both rounds must put every corner on the very same spot, to the last bit.
+// the depth, mask and all. The second lights exactly what is in front, each pixel once: it asks for equal depth and needs no mask of leaves, so the chip
+// sorts out everything hidden before any light is worked out. (It still asks whose side of the waterline a pixel is on: with the lens in the surface both worlds
+// put the same root on the same spot, and the second would paint over the fins in front of the first.) For that both rounds must put every corner on the very same spot, to the last bit.
 const exactly = (m) => { const setup = m.setup; m.setup = function (builder) { builder.context.invariant = true; return setup.call(this, builder); }; return m; };
 const rounds = new WeakMap();
 /** The two materials that draw `m` in the main picture: { depth, lit }. Mirrors and shadows keep `m` itself. */
@@ -103,7 +105,7 @@ export function roundsOf(m) {
     depth.mrtNode = mrt({ output: vec4(0), normal: vec4(0), velocity: vec4(0) });
     const lit = new m.constructor();
     for (const k of Object.keys(m)) if (k !== 'uuid' && k !== 'id') lit[k] = m[k];
-    lit.maskNode = null; lit.depthFunc = EqualDepth; lit.depthWrite = false;
+    lit.maskNode = pathMask(); lit.depthFunc = EqualDepth; lit.depthWrite = false;
     rounds.set(m, r = { depth: exactly(depth), lit: exactly(lit) });
   }
   return r;
