@@ -407,7 +407,12 @@ export function createFrame({ renderer, scene, camera, tier, water, lights, cull
         culler.prepare(i, p, camera, vp, h, H);
         setPath(p, paths.camWet, paths.split);
         layerOnly(...(p.wet ? [LAYER.WET] : [LAYER.DRY, LAYER.DEFAULT]));
+        // With the lens in the surface, both worlds are seen straight on, and a root that stands in both would lie on the very same depth twice. The second one's light
+        // (cull.js: equal depth, no mask) would then paint over the fins in front of the first. A hair of distance keeps them apart.
+        const e = camera.projectionMatrix.elements, z = e[14];
+        if (paths.split && !p.wet && !p.mode) e[14] *= 1.0002;
         renderer.render(scene, camera);
+        e[14] = z;
         renderer.autoClear = false;
       });
       renderer.setMRT(null);
