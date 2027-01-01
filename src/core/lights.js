@@ -54,7 +54,9 @@ class LampNode extends SpotLightNode {
   static get type() { return 'LampNode'; }
   setupDirect(builder) {
     const d = super.setupDirect(builder), inside = this.getLightCoord(builder).mul(2).sub(1).abs().lessThan(1).all();
-    return { ...d, lightColor: d.lightColor.mul(inside.select(this.light.shape, vec3(1))) };
+    const light = d.lightColor.toVar(), shape = vec3(1).toVar();
+    If(inside.and(light.x.greaterThan(0)), () => { shape.assign(this.light.shape); }); // in full shadow there is nothing to shape
+    return { ...d, lightColor: light.mul(shape) };
   }
 }
 

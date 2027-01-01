@@ -60,10 +60,11 @@ export function createFrame({ renderer, scene, camera, tier, water, lights, cull
   const uShadowM = LAMPS.x.map(() => uniform(new Matrix4()));
   const buildVol = () => {
     const shadowTex = lights.lamps.map((l) => texture(l.shadow.map.depthTexture));
-    const lampLight = (i, p) => {
+    // How much of lamp i reaches p past whatever stands in the way. Only where some does is the rest worth working out.
+    const reaches = (i, p) => {
       const c = uShadowM[i].mul(vec4(p, 1)).toVar(), s = c.xyz.div(c.w).toVar(), r = s.xy.sub(0.5).length();
       const lit = shadowTex[i].sample(vec2(s.x, s.y.oneMinus())).compare(s.z.sub(0.0003));
-      return lampAt[i](p).mul(lit).mul(smoothstep(0.5, 0.36, r)).mul(step(0, c.w));
+      return lit.mul(smoothstep(0.5, 0.36, r)).mul(step(0, c.w)).toVar();
     };
     // Beams stand where the surface gathers the light: the same caustics that lie on the ground, seen from so far that only the
     // broad patches remain. They are looked up where the light enters the water, so they fan out from the lamp.
@@ -99,10 +100,13 @@ export function createFrame({ renderer, scene, camera, tier, water, lights, cull
         Loop(N, ({ i }) => {
           const s = float(i).add(j).mul(ds).toVar(), p = start.add(rd.mul(s)).toVar();
           for (let q = 0; q < LAMPS.x.length; q++) {
-            // Focused light carries the visible shafts; the even part of it would only be haze.
-            const k = lampLight(q, p).toVar(); k.mulAssign(luminance(k).pow(2).mul(1.3).add(0.018)); k.divAssign(luminance(k).mul(0.45).add(1));
-            k.mulAssign(swell(q, p));
-            sum.addAssign(k.mul(transmit(s)).mul(phase(q, p, rd)));
+            const on = reaches(q, p);
+            If(on.greaterThan(0), () => {
+              // Focused light carries the visible shafts; the even part of it would only be haze.
+              const k = lampAt[q](p).mul(on).toVar(); k.mulAssign(luminance(k).pow(2).mul(1.3).add(0.018)); k.divAssign(luminance(k).mul(0.45).add(1));
+              k.mulAssign(swell(q, p));
+              sum.addAssign(k.mul(transmit(s)).mul(phase(q, p, rd)));
+            });
           }
         });
         sum.mulAssign(ds.mul(U.scatter).mul(U.godray).mul(0.36));
@@ -120,7 +124,7 @@ export function createFrame({ renderer, scene, camera, tier, water, lights, cull
             const p = C.add(dir.mul(t0.add(float(i).add(j).mul(ds)))).toVar(), T = U.time;
             const drift = sin(p.x.mul(0.7).add(T.mul(0.09)).add(sin(p.z.mul(0.8).sub(T.mul(0.05))).mul(1.4))).mul(sin(p.y.mul(0.9).sub(T.mul(0.12)).add(p.x.mul(0.35)))).mul(0.3).add(0.75);
             const damp = smoothstep(HALF.x + 1.5, HALF.x - 1, p.x.abs()).mul(smoothstep(HALF.z + 1.5, HALF.z - 0.5, p.z.abs())).mul(smoothstep(13, 8, p.y)).mul(1.3).add(1);
-            for (let q = 0; q < LAMPS.x.length; q++) airSum.addAssign(lampLight(q, p).mul(phase(q, p, dir)).mul(drift.mul(damp)));
+            for (let q = 0; q < LAMPS.x.length; q++) { const on = reaches(q, p); If(on.greaterThan(0), () => { airSum.addAssign(lampAt[q](p).mul(on).mul(phase(q, p, dir)).mul(drift.mul(damp))); }); }
           });
           airSum.mulAssign(ds.mul(U.mist));
         });
