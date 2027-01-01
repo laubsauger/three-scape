@@ -14,7 +14,7 @@ import { SOUND, MUSIC, WATER, maker } from './credits.js';
 const $ = (s) => document.querySelector(s), all = (s) => document.querySelectorAll(s), cls = document.body.classList;
 const VIEWS = ['hero', 'crossing', 'inside', 'split', 'high', 'macro', 'left'];
 
-export function createUI({ rig, world, lights, camera, canvas, sound, tierName, auto, frame }) {
+export function createUI({ rig, world, lights, camera, canvas, sound, tierName, auto, frame, smooth }) {
   const set = look;
   const eye = () => frame ?? window.__dio?.frame, coarse = matchMedia('(pointer: coarse)');
   if (!Object.hasOwn(MOODS, set.mood ?? '')) set.mood = null;
@@ -57,7 +57,7 @@ export function createUI({ rig, world, lights, camera, canvas, sound, tierName, 
   // What happens is told beside the animal it is about, only while names are shown. The camera hears of it the same way.
   const M = world.life?.M; if (M) { const h = M.highlight; M.highlight = (at, radius, label, score, seconds) => { names.tell(at, label, seconds); h(at, radius, label, score, seconds); }; }
   const SWITCHES = {
-    stats: [() => true, (v) => gauge.show(v)], names: [() => !!world.life, (v) => names.show(v)],
+    smooth: [() => true, smooth], stats: [() => true, (v) => gauge.show(v)], names: [() => !!world.life, (v) => names.show(v)],
     table: [() => world.studio?.set, (v) => world.studio.set('table', v)], fixture: [() => world.studio?.set, (v) => world.studio.set('fixture', v)],
     dof: [() => eye()?.ui?.dof, (v) => { eye().ui.dof.value = v ? 1 : 0; }],
   };
@@ -118,7 +118,7 @@ export function createUI({ rig, world, lights, camera, canvas, sound, tierName, 
   const MEANS = { low: 'fewer plants and softer shadows, the easiest on phone and battery', medium: 'more plants, finer shadows', high: 'nearly everything, for most laptops', ultra: 'every plant and the finest light, for strong computers' };
   let told = 0; const explain = (now) => {
     if (now - told < 1000 || !cls.contains('open')) return; told = now;
-    const text = `${LEVEL[tierName]}${auto ? ', chosen for this device' : ''}: ${MEANS[tierName]}.${window.__dio.stats().governor === 'lowered' ? ' A little softer just now, to stay smooth.' : ''}`; if ($('#doing').textContent !== text) $('#doing').textContent = text;
+    const text = `${LEVEL[tierName]}${auto ? ', chosen for this device' : ''}: ${MEANS[tierName]}. At most ${Math.round(window.__dio.stats().limit)} frames a second.${window.__dio.stats().governor === 'lowered' ? ' A little softer just now, to stay smooth.' : ''}`; if ($('#doing').textContent !== text) $('#doing').textContent = text;
   };
 
   const press = (id, on) => $(id).setAttribute('aria-pressed', !!on);

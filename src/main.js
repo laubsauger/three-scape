@@ -115,21 +115,25 @@ world.touch = createTouch(renderer);
 frame.ground = world.life?.agents.filter((a) => a.grounded || a.species === 'cory' || a.species === 'kuhli') ?? [];
 const rig = createRig({ camera, canvas, world, layout, frame, veil: (on) => veil.classList.toggle('on', on) });
 createTanks(sound);
-const ui = createUI({ rig, world, lights, camera, canvas, sound, tierName, auto: !chosen, frame });
+// More than about 40 frames a second shows little that is new in a calm tank and heats the device. So it draws on every second or third refresh, whatever divides
+// the rate of this screen evenly (120 to 40, 60 to 30, 50 stays): frames that come at an uneven beat look worse than fewer. Who wants more can ask for 60.
+const gaps = []; let tick = 0, beat = 1000 / 60, every = 1;
+function aim() {
+  const off = (k) => Math.abs(1000 / (beat * k) - goal); every = 1;
+  for (let k = 2; 1000 / (beat * k) > 29; k++) if (off(k) < off(every)) every = k;
+}
+let goal = 40; // frames a second, see listen()
+const ui = createUI({ smooth: (on) => { goal = on ? 60 : 40; gaps.length = 0; aim(); }, rig, world, lights, camera, canvas, sound, tierName, auto: !chosen, frame });
 let manual = shotMode;
 function setView(name) { rig.view(name, true); rig.update(0); }
 setView(q.get('view') || (shotMode ? 'hero' : 'home')); if (shared.cam?.p) { rig.place(shared.cam); rig.update(0); }
 
 // A sharp picture at 30 frames is calmer than a blurred one at 60: resolution is given up late, never far, and comes back soon
 // after a busy spell. Smaller tiers run on weaker machines and may go lower.
-// More than about 40 frames a second shows nothing new in a calm tank and only heats the device. So it draws on every second or third refresh, whatever divides
-// the rate of this screen evenly (120 to 40, 60 to 30, 50 stays): frames that come at an uneven beat look worse than fewer.
-const gaps = []; let tick = 0, beat = 1000 / 60, every = 1;
 function listen(now) {
   gaps.push(now - tick); tick = now; if (gaps.length < 60) return;
   beat = Math.max(2, gaps.sort((a, b) => a - b)[12]); gaps.length = 0; // a busy frame makes some gaps longer, never shorter
-  const off = (k) => Math.abs(1000 / (beat * k) - 40); every = 1;
-  for (let k = 2; 1000 / (beat * k) > 29; k++) if (off(k) < off(every)) every = k;
+  aim();
 }
 const FLOOR = tierName === 'ultra' ? 0.85 : 0.72;
 let slow = 0, calm = 0, weary = 0, wait = 20, raised = false;

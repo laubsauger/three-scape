@@ -65,6 +65,8 @@ for (const [k, get] of [['warmth', () => __dio.lights.warmth], ['level', () => _
 if (await p.locator('#dof').isVisible()) { const x = await p.evaluate(() => __dio.frame.ui.dof.value); await p.locator('#dof').click(); ok('lens blur switches', await p.evaluate(() => __dio.frame.ui.dof.value) !== x); await p.locator('#dof').click(); }
 if (await p.locator('#table').isVisible()) { await p.locator('#table').click(); ok('the table choice is remembered', (await stored(p)).table === false); await p.locator('#table').click(); }
 
+// The calm rate is there to spare the device, so more of it must be asked for, and really arrive.
+{ const was = (await cam(p)).s.limit; await p.locator('#smooth').click(); await p.waitForTimeout(2500); const s = (await cam(p)).s; ok('more frames come only when asked for, and it is remembered', was < 51 && s.limit > was * 1.4 && (await stored(p)).smooth === true, `${was} > ${s.limit}`); }
 // Statistics: silent until asked for, and then they must agree with what the engine does.
 ok('statistics are off by default', !await seen(p, '#gauge'));
 await p.keyboard.press('i'); await p.waitForTimeout(2500);
@@ -79,7 +81,7 @@ await p.locator('#credits').click(); await p.waitForTimeout(500); ok('the credit
 // Reset: everything a visitor can change goes back, and the opening shot starts again.
 await p.locator('#warmth').focus(); await p.keyboard.press('End'); await p.locator('#dof').click(); await p.locator('#fixture').click();
 await p.locator('#reset').click(); await p.waitForTimeout(2500);
-{ const r = await p.evaluate(() => ({ w: __dio.lights.warmth, dof: __dio.frame.ui.dof.value })), c = await cam(p); ok('reset brings the defaults and the opening view back', r.w === 0 && r.dof === 0 && c.mode === 'drift' && Math.hypot(c.p[0] - 14, c.p[1] - 3.1, c.p[2] - 27) < 2, JSON.stringify([r, c])); }
+{ const r = await p.evaluate(() => ({ w: __dio.lights.warmth, dof: __dio.frame.ui.dof.value, smooth: document.querySelector('#smooth').getAttribute('aria-pressed') })), c = await cam(p); ok('reset brings the defaults and the opening view back', r.w === 0 && r.dof === 0 && r.smooth === 'false' && c.mode === 'drift' && Math.hypot(c.p[0] - 14, c.p[1] - 3.1, c.p[2] - 27) < 2, JSON.stringify([r, c])); }
 
 // Food, also on the smaller picture.
 await p.keyboard.press('1'); await p.waitForTimeout(2500);
