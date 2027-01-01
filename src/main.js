@@ -122,12 +122,23 @@ setView(q.get('view') || (shotMode ? 'hero' : 'home')); if (shared.cam?.p) { rig
 
 // A sharp picture at 30 frames is calmer than a blurred one at 60: resolution is given up late, never far, and comes back soon
 // after a busy spell. Smaller tiers run on weaker machines and may go lower.
+// More than about 40 frames a second shows nothing new in a calm tank and only heats the device. So it draws on every second or third refresh, whatever divides
+// the rate of this screen evenly (120 to 40, 60 to 30, 50 stays): frames that come at an uneven beat look worse than fewer.
+const gaps = []; let tick = 0, beat = 1000 / 60, every = 1;
+function listen(now) {
+  gaps.push(now - tick); tick = now; if (gaps.length < 60) return;
+  beat = Math.max(2, gaps.sort((a, b) => a - b)[12]); gaps.length = 0; // a busy frame makes some gaps longer, never shorter
+  const off = (k) => Math.abs(1000 / (beat * k) - 40); every = 1;
+  for (let k = 2; 1000 / (beat * k) > 29; k++) if (off(k) < off(every)) every = k;
+}
 const FLOOR = tierName === 'ultra' ? 0.85 : 0.72;
-let slow = 0, calm = 0, weary = 0;
+let slow = 0, calm = 0, weary = 0, wait = 20, raised = false;
 function setScale(s) { scale = s; frame.ui.scale = share() * s; slow = calm = 0; }
 function pace(dt) {
-  slow = ms > 36 ? slow + dt : 0; calm = ms < 27 ? calm + dt : 0;
-  if (slow > 5 && scale * 0.85 >= FLOOR - 0.01) setScale(scale * 0.85); else if (calm > 20 && scale < 1) setScale(Math.min(1, scale / 0.85));
+  slow = ms > 36 ? slow + dt : 0; calm = ms < Math.max(27, every * beat * 1.04) ? calm + dt : 0;
+  // At an even beat nobody can tell how much is left in reserve. So full sharpness is tried again, and more rarely each time it did not last.
+  if (slow > 5 && scale * 0.85 >= FLOOR - 0.01) { if (raised) wait = Math.min(600, wait * 3); raised = false; setScale(scale * 0.85); }
+  else if (calm > wait && scale < 1) { raised = true; setScale(Math.min(1, scale / 0.85)); }
   // Below 22 frames for a minute although nothing is left to give: the next visit starts one level lower.
   weary = ms > 45 && scale * 0.85 < FLOOR - 0.01 ? weary + dt : 0; if (weary > 60 && !chosen) { eased(below(tierName)); weary = -1e9; }
 }
@@ -139,6 +150,7 @@ pipelines.background = true;
 let dark = 0, last = performance.now(), ms = 16, n = 0, still = 0, asked = 0, told = 0;
 stage('frames');
 renderer.setAnimationLoop((now) => {
+  if (!shotMode) { listen(now); if (still && now - last < (every - 0.5) * beat) return; }
   const raw = now - last, dt = Math.min(0.05, Math.max(0, raw / 1000)); last = now;
   if (raw < 400) ms += (raw - ms) * 0.05;
   // The first frames ask for every pipeline. Then wait for them, and only then show the tank.
@@ -163,7 +175,7 @@ if (shotMode) document.body.classList.add('bare');
 window.__dio = {
   scene,
   ready: false, setView, setHour: (h) => lights.setHour(h), U, camera, renderer, world, water, lights, frame, rig, ui, sound,
-  stats: () => ({ fps: +(1000 / ms).toFixed(1), calls: renderer.info.render.drawCalls, tris: renderer.info.render.triangles, scale,
+  stats: () => ({ fps: +(1000 / ms).toFixed(1), limit: +(1000 / (every * beat)).toFixed(1), calls: renderer.info.render.drawCalls, tris: renderer.info.render.triangles, scale,
     // Drawn is what the graphics chip really works out; the filter builds the picture up from it. The governor holds a smaller one, or is idle.
     drawn: [canvas.width, canvas.height].map((x) => Math.round(x * frame.ui.scale)), screen: [innerWidth, innerHeight].map((x) => Math.round(x * devicePixelRatio)), governor: scale < 0.999 ? 'lowered' : 'idle', tier: tierName }),
 };

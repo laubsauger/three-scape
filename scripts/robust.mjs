@@ -31,4 +31,12 @@ const t = await open(null, { width: 390, height: 844 }, 'hdr=0&still=1&tier=medi
 // A 50 Hz display: smaller pictures do not help, so sharpness must come back.
 const f = await open(() => { const raf = window.requestAnimationFrame.bind(window); window.requestAnimationFrame = (cb) => { const due = Math.floor(performance.now() / 20 + 1) * 20; const wait = () => (performance.now() >= due ? cb(due) : setTimeout(wait, 0)); return setTimeout(wait, Math.max(0, due - performance.now() - 3)); }; }, { width: 800, height: 450 }, 'hdr=0&still=1'); await ready(f);
 await f.waitForTimeout(30000); const s = await f.evaluate(() => __dio.stats()); ok('a slow display keeps full sharpness', s.scale === 1, JSON.stringify(s));
+await f.close();
+
+// A fast display: drawing on every refresh only heats the device. Every third is enough, at an even beat. A busy spell may cost sharpness, which must come back although the limit leaves no faster frames to tell by.
+const q = await open(() => { const raf = window.requestAnimationFrame.bind(window), T = 1000 / 120; window.requestAnimationFrame = (cb) => { const due = (Math.floor(performance.now() / T) + 1) * T; return setTimeout(() => cb(due), Math.max(0, due - performance.now())); }; }, { width: 800, height: 450 }, 'hdr=0&still=1'); await ready(q);
+await q.evaluate(() => { const r = __dio.frame.render; window._at = []; window._busy = 0; __dio.frame.render = (...a) => { _at.push(performance.now()); const end = performance.now() + _busy; while (performance.now() < end); return r.apply(__dio.frame, a); }; }); await q.waitForTimeout(6000);
+const beat = await q.evaluate(() => { const t = _at.slice(-120), d = t.slice(1).map((x, i) => x - t[i]).sort((a, b) => a - b); return { limit: __dio.stats().limit, middle: d[60], p90: d[107] }; }); ok('a fast display is drawn at 40, evenly', Math.abs(beat.limit - 40) < 3 && Math.abs(beat.middle - 25) < 2 && beat.p90 < 32, JSON.stringify(beat));
+await q.evaluate(() => { _busy = 60; }); const less = await q.waitForFunction(() => __dio.stats().scale < 1, null, { timeout: 20000 }).then(() => true, () => false); await q.evaluate(() => { _busy = 0; });
+ok('a busy spell costs some sharpness, and it comes back', less && await q.waitForFunction(() => __dio.stats().scale === 1, null, { timeout: 60000 }).then(() => true, () => false), JSON.stringify(await q.evaluate(() => __dio.stats())));
 await b.close(); process.exit(failed ? 1 : 0);
